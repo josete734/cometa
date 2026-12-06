@@ -1,0 +1,103 @@
+# Cometa RS
+
+Clon en **Rust** de [Cometa](../ally-neo/) (ally-neo 1.7.2): controlador y visor
+**1080p 30 fps HEVC** para el **DJI Neo 1** desde la **Lenovo Legion Go (Windows 11)**,
+**macOS** o **Linux**, sin DJI Fly y sin Android.
+
+El original en Python no se toca: este directorio es un clon independiente.
+`port-base/` guarda una copia de solo lectura del Python original (snapshot del
+2026-12-07, commit base en `port-base/BASE_COMMIT.txt`) como referencia del port.
+
+## Por qué Rust (qué mejora)
+
+- **Binario nativo único** (~10 MB, sin runtime Python ni PyInstaller/Wine).
+- **Sin GIL**: el lazo de vuelo (3 ms), el decode HEVC, la RX de UDP y la UI son
+  hilos reales en paralelo; los ACK a 30 Hz nunca compiten con el decode.
+- **UI GPU (egui/eframe)**: HUD a 60 fps sobre textura de vídeo, vsync, HiDPI
+  nítido; el Tkinter original escalaba con PIL en el hilo de la UI (~40 ms/frame).
+- **Vídeo zero-copy**: decode → textura GPU; el escalado YUV→RGB ocurre en
+  swscale dentro del hilo de decode, nunca en la UI.
+- **Protocolo tipado**: tramas DUML inválidas no se pueden construir; CRC-8/16
+  verificados en cada parse; ventanas de 16 bits seguras ante wrap por tipos.
+- **Misma seguridad que el original**, portada byte a byte y con tests:
+  SEGURO por defecto, interbloqueo de neutral 250 ms, failsafe de enlace >8 s,
+  aterrizaje por throttle mínimo sostenido (cancelable), batería/geocerca
+  configurables, RTH con confirmación, ATERRIZAR YA con retención de 1 s.
+
+## Arquitectura
+
+```
+crates/
+├── core/   cometa-core: protocolo + motor de sesión (sin UI)
+│   ├── duml.rs      tramas DUML v1, CRCs, túnel 0x51/0x01, decoder incremental BLE
+│   ├── swudp.rs     transporte fiable 192.168.2.1:9003 (ventana, RTX, ACK, pcap)
+│   ├── flight.rs    WLM 0x51 (enganche + negociación en frío), mandos, cámaras,
+│   │                gimbal y decoders OSD/batería/gimbal/home
+│   ├── video.rs     reensamblado HEVC del Neo, filtro SEI, worker de decode + REC
+│   ├── decode.rs    decoder HEVC FFmpeg (flags2=+showall) y remux MP4
+│   ├── session.rs   motor de sesión: lazo 3 ms, seguridad, diagnóstico, CSV
+│   ├── ble.rs       QuickConnect BLE GATT 0xFFF0 (btleplug)
+│   ├── wifi.rs      AP oculto: netsh (Windows) / networksetup (macOS), baja latencia
+│   ├── gamepad.rs   mando XInput/gilrs (Legion Go, ROG Ally, mandos USB/BT)
+│   ├── sticks.rs    mapeo Modo 1/2, zona muerta, expo, inversión, gimbal por gatillos
+│   ├── telemetry.rs velocidad/distancia/rumbo, etiquetas ES, CSV 5 Hz
+│   ├── cred.rs      carpetas de datos, credenciales Wi-Fi, identidad BLE persistente
+│   ├── settings.rs  ajustes persistentes con clamps y migración v1→v2
+│   ├── logbuf.rs    ring de log + fichero rotado + crash.log
+│   ├── media.rs     QuickTransfer DUML 0x00/0x26/0x27 (desactivado en UI, como el original)
+│   ├── replay.rs    parser CSV para las gráficas de vuelo
+│   └── demo.rs      sesión simulada para revisar la interfaz sin dron
+└── cometa/ binario `cometa`: UI egui (HUD, raíles, menús, registro, replay, demo)
+```
+
+Hilos: UI (eframe) · sesión (lazo 3 ms, dueño del Link) · decode HEVC · escritor
+REC · sonda RF (5 s) · eventos gilrs · BLE/Wi-Fi (workers de conexión). La UI solo
+lee el `Snapshot` publicado y empuja acciones; nunca toca el socket.
+
+## Compilar y ejecutar
+
+Requisitos: Rust ≥ 1.85, FFmpeg ≥ 7 con pkg-config (macOS: `brew install ffmpeg
+pkg-config`; Windows: libs de desarrollo de FFmpeg; Linux: `libavcodec-dev` etc.).
+Sin FFmpeg se puede compilar con `--no-default-features` (solo vídeo desactivado).
+
+```bash
+cargo build --release
+cargo run -- --demo            # HUD simulado, sin dron
+cargo run -- --selftest        # udp loopback + conversión de vídeo + wlan
+cargo run -- --ble             # BLE QuickConnect -> Wi-Fi oculto -> UDP + HEVC
+cargo run -- --ssid DJI-NEO-XXXX --psk <pass>
+cargo run -- --no-wifi --dry   # ya conectado a mano, modo SEGURO
+```
+
+Datos: `%LOCALAPPDATA%\cometa-rs` / `~/.cometa-rs` (log, credenciales, ajustes);
+fotos/vídeos/CSV en `Documentos\cometa-rs`. Al primer arranque importa las
+credenciales Wi-Fi ya guardadas por el Cometa original (copia, nunca mueve).
+`COMETA_HOME` sustituye la carpeta de datos (tests/pruebas aisladas).
+
+## Tests
+
+```bash
+cargo test -p cometa-core --no-default-features   # protocolo + sesión (69 tests)
+cargo test -p cometa-core                         # + decode HEVC con fixtures reales
+cargo test --workspace
+```
+
+Vectores verificados contra el original: HELLO/type4/type5 exactos, INIT de 8
+tramas, hashes WLM públicos, OSD/batería/home, reensamblado con wrap de seq,
+puerta de neutral, máquina de aterrizaje, bloqueos de despegue/RTH.
+
+## Fuera de alcance del clon (v0.1)
+
+- Detección YOLO en vivo, avistamientos/fauna y censo (`detect.py`, `sightings.py`,
+  `encounters.py`, `forest/`): experimentales en el original, ajenos al vuelo.
+- Pod de sensores (`sensor_link.py`, firmware) y HID específico de Legion
+  (`legion_hid.py`): hardware externo, no son parte de la app de vuelo.
+- Extracción USB de credenciales (`pyusb` opcional del original).
+- Instalador Windows (Inno Setup del original): el clon es un .exe portable;
+  el empaquetado se portará después.
+
+## Licencia
+
+GPL-3.0-only (derivado de Cometa/ally-neo, GPL-3.0). Fuentes Geist (OFL) en
+`crates/cometa/assets/fonts/`. FFmpeg se enlaza dinámicamente (LGPL/GPL según
+build del sistema).

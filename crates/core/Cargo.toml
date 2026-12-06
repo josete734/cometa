@@ -1,0 +1,29 @@
+[package]
+name = "cometa-core"
+description = "Cometa RS: DJI Neo 1 flight core — DUML, SWUDP, WLM 0x51, HEVC video, BLE QuickConnect, Wi-Fi, session engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["ffmpeg"]
+ffmpeg = ["dep:ffmpeg-next"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+socket2.workspace = true
+btleplug.workspace = true
+gilrs.workspace = true
+ffmpeg-next = { workspace = true, optional = true }
+encoding_rs.workspace = true
+oem_cp.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+image.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]

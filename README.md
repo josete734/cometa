@@ -77,10 +77,18 @@ credenciales Wi-Fi ya guardadas por el Cometa original (copia, nunca mueve).
 ## Tests
 
 ```bash
-cargo test -p cometa-core --no-default-features   # protocolo + sesión (69 tests)
-cargo test -p cometa-core                         # + decode HEVC con fixtures reales
-cargo test --workspace
+cargo test -p cometa-core --no-default-features   # protocolo + sesión (128 tests)
+cargo test -p cometa-core                         # + decode HEVC real (133) + fixtures (15) + vídeo (11)
+cargo test --workspace                            # + UI (14) = 173 tests
+./scripts/verify.sh                               # arnés completo: checks, tests, release, selftest, demo
 ```
+
+Evidencia del port (2026-12-07, macOS): `scripts/verify.sh` termina en
+`VERIFICACIÓN COMPLETA`; binario release de **13 MB** (el instalador PyInstaller
+original pesa 43 MB); `--selftest` OK (UDP loopback, swscale 1080p→1030x579 en
+5,4 ms / 1,3 ms rápido); `--demo` con `COMETA_SCREENSHOT` deja capturas reales en
+[`docs/evidencia/`](docs/evidencia/) (HUD de vuelo, tarjeta sin enlace, menú de
+conexión, ajustes, registro, replay y prueba de mando).
 
 Vectores verificados contra el original: HELLO/type4/type5 exactos, INIT de 8
 tramas, hashes WLM públicos, OSD/batería/home, reensamblado con wrap de seq,

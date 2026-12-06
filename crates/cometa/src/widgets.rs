@@ -1,0 +1,513 @@
+//! Primitivas táctiles de Cometa: botón grande, chip, tarjeta, sección, stepper,
+//! interruptor y selector segmentado. Todo con la paleta de `theme`.
+
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    Ui, Vec2,
+};
+
+use crate::theme::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Normal,
+    Primary,
+    Danger,
+    Warn,
+    Alarm,
+    Ghost,
+    Selected,
+}
+
+fn look(kind: Kind, enabled: bool) -> (Color32, Color32, Color32, Color32) {
+    // (relleno, borde, texto, subtexto)
+    if !enabled {
+        return (G1, G2, MUT, MUT);
+    }
+    match kind {
+        Kind::Primary => (TXT, TXT, INK, Color32::from_rgb(0x4D, 0x4D, 0x4D)),
+        Kind::Danger => (RED_BG, RED, RED_HI, RED_HI),
+        Kind::Warn => (AMB_BG, AMB, AMB, AMB),
+        Kind::Alarm => (RED, RED, TXT, TXT),
+        Kind::Ghost => (G0, LINE, TXT, MUT),
+        Kind::Selected => (BLU_BG, BLU, BLU, BLU),
+        Kind::Normal => (G3, LINE, TXT, MUT),
+    }
+}
+
+/// Botón táctil grande con título, subtítulo y barra de retención opcional.
+/// `progress` en 0..1 (ATERRIZAR YA mantiene 1 s).
+#[allow(clippy::too_many_arguments)]
+pub fn touch(
+    ui: &mut Ui,
+    size: Vec2,
+    text: &str,
+    sub: &str,
+    kind: Kind,
+    font_size: f32,
+    progress: f64,
+    enabled: bool,
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let painter = ui.painter_at(rect);
+    let pressed = enabled && resp.is_pointer_button_down_on();
+    let (mut fill, line, fg, subfg) = look(kind, enabled);
+    if pressed {
+        fill = match fill {
+            TXT => Color32::from_rgb(0xC9, 0xC9, 0xC9),
+            BLU_BG => Color32::from_rgb(0x0F, 0x2A, 0x4D),
+            RED_BG => Color32::from_rgb(0x3A, 0x1A, 0x1D),
+            RED => Color32::from_rgb(0xC9, 0x28, 0x36),
+            AMB_BG => Color32::from_rgb(0x3B, 0x2A, 0x08),
+            other => {
+                if other == G3 {
+                    G4
+                } else {
+                    other
+                }
+            }
+        };
+    }
+    let radius = CornerRadius::same(RADIUS);
+    painter.rect(
+        rect,
+        radius,
+        fill,
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    if kind == Kind::Danger && enabled {
+        // Franja de rayas en la esquina: «esto no es un botón cualquiera».
+        let mut x = rect.left() + 14.0;
+        while x < rect.right() - 22.0 {
+            painter.line_segment(
+                [
+                    Pos2::new(x, rect.top() + 10.0),
+                    Pos2::new(x + 6.0, rect.top() + 4.0),
+                ],
+                Stroke::new(2.0, RED_LINE),
+            );
+            x += 11.0;
+        }
+    }
+    if progress > 0.0 {
+        let bar = match kind {
+            Kind::Danger => RED_HI,
+            Kind::Alarm => TXT,
+            _ => BLU,
+        };
+        let margin = 7.0;
+        let p_rect = Rect::from_min_max(
+            Pos2::new(rect.left() + margin, rect.bottom() - 10.0),
+            Pos2::new(
+                rect.left() + margin + (rect.width() - 2.0 * margin) * progress.min(1.0) as f32,
+                rect.bottom() - 5.0,
+            ),
+        );
+        painter.rect_filled(p_rect, CornerRadius::same(2), bar);
+    }
+    // Título (admite «\n») y subtítulo, centrados.
+    let title_font = head(font_size);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let line_h = ui
+        .painter()
+        .layout_no_wrap("Ag".into(), title_font.clone(), fg)
+        .size()
+        .y;
+    let sub_font = mono((font_size - 3.0).max(10.0));
+    let sub_h = if sub.is_empty() {
+        0.0
+    } else {
+        ui.painter()
+            .layout_no_wrap(sub.into(), sub_font.clone(), subfg)
+            .size()
+            .y
+    };
+    let total = line_h * lines.len() as f32 + sub_h;
+    let mut y = rect.center().y - total / 2.0 + line_h / 2.0;
+    for line in &lines {
+        painter.text(
+            Pos2::new(rect.center().x, y),
+            Align2::CENTER_CENTER,
+            line,
+            title_font.clone(),
+            fg,
+        );
+        y += line_h;
+    }
+    if !sub.is_empty() {
+        painter.text(
+            Pos2::new(rect.center().x, y),
+            Align2::CENTER_CENTER,
+            sub,
+            sub_font,
+            subfg,
+        );
+    }
+    resp
+}
+
+/// Chip de estado: ancho según el texto, alto fijo, tono por significado.
+pub fn chip(ui: &mut Ui, text: &str, tone: Tone, height: f32, font: FontId) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), tone.fg());
+    let size = Vec2::new((galley.size().x + 20.0).min(ui.available_width()), height);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    let (fill, line, fg) = tone.colors();
+    paint_chip(ui, rect, text, fill, line, fg, &font);
+    resp
+}
+
+pub fn paint_chip(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    fill: Color32,
+    line: Color32,
+    fg: Color32,
+    font: &FontId,
+) {
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(5),
+        fill,
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
+}
+
+/// Tarjeta redondeada con el contenido dentro.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    egui::Frame::new()
+        .fill(G1)
+        .stroke(Stroke::new(1.0, G2))
+        .corner_radius(CornerRadius::same(RADIUS_PANEL))
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, add)
+}
+
+/// Título de bloque discreto con filete.
+pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.label(egui::RichText::new(title).font(head(11.0)).color(MUT));
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        ui.cursor().top(),
+        Stroke::new(1.0, G2),
+    );
+    ui.add_space(4.0);
+    add(ui)
+}
+
+/// Etiqueta + explicación + valor numérico con − / +.
+pub fn stepper(
+    ui: &mut Ui,
+    label: &str,
+    hint: &str,
+    value: f64,
+    lo: f64,
+    hi: f64,
+    step: f64,
+    fmt: &dyn Fn(f64) -> String,
+) -> Option<f64> {
+    let mut changed = None;
+    ui.label(egui::RichText::new(label).font(medium(12.0)).color(TXT));
+    if !hint.is_empty() {
+        ui.label(
+            egui::RichText::new(hint)
+                .font(proportional(10.0))
+                .color(MUT),
+        );
+    }
+    ui.horizontal(|ui| {
+        let h = 44.0;
+        let bw = 54.0;
+        let avail = ui.available_width();
+        if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+            changed = Some((value - step).clamp(lo, hi));
+        }
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(avail - 2.0 * (bw + 12.0), h), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            rect,
+            CornerRadius::same(RADIUS),
+            G0,
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            fmt(value),
+            mono_bold(16.0),
+            TXT,
+        );
+        if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+            changed = Some((value + step).clamp(lo, hi));
+        }
+    });
+    ui.add_space(6.0);
+    changed
+}
+
+/// Interruptor SÍ/NO grande a la derecha.
+pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool> {
+    let mut changed = None;
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - 104.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(width, 46.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.label(egui::RichText::new(label).font(medium(12.0)).color(TXT));
+                if !hint.is_empty() {
+                    ui.label(
+                        egui::RichText::new(hint)
+                            .font(proportional(10.0))
+                            .color(MUT),
+                    );
+                }
+            },
+        );
+        let kind = if value { Kind::Selected } else { Kind::Normal };
+        if touch(
+            ui,
+            Vec2::new(96.0, 46.0),
+            if value { "SÍ" } else { "NO" },
+            "",
+            kind,
+            12.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            changed = Some(!value);
+        }
+    });
+    ui.add_space(6.0);
+    changed
+}
+
+/// Selector de una opción entre varias.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, options: &[(String, T)], value: T) -> Option<T> {
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        for (label, val) in options {
+            let kind = if *val == value {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if touch(ui, Vec2::new(104.0, 42.0), label, "", kind, 11.0, 0.0, true).clicked() {
+                picked = Some(*val);
+            }
+        }
+    });
+    ui.add_space(6.0);
+    picked
+}
+
+/// Fila «etiqueta … valor».
+pub fn kv(ui: &mut Ui, label: &str, value: &str, value_color: Color32, mono_font: bool) {
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(label)
+                .font(proportional(10.0))
+                .color(MUT),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let font = if mono_font {
+                mono(10.0)
+            } else {
+                proportional(11.0)
+            };
+            ui.label(egui::RichText::new(value).font(font).color(value_color));
+        });
+    });
+}
+
+/// Icono de trazo vectorial centrado, en la rejilla de 24 del diseño C2.
+pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color: Color32) {
+    let k = size / 24.0;
+    let lw = (2.0 * k).max(1.2);
+    let p = |x: f32, y: f32| Pos2::new(center.x + (x - 12.0) * k, center.y + (y - 12.0) * k);
+    let stroke = Stroke::new(lw, color);
+    match name {
+        "dot" => {
+            painter.circle_filled(center, 4.5 * k, color);
+        }
+        "stop" => {
+            painter.rect_filled(
+                Rect::from_min_max(p(7.0, 7.0), p(17.0, 17.0)),
+                CornerRadius::ZERO,
+                color,
+            );
+        }
+        "up" => {
+            painter.line_segment([p(12.0, 19.0), p(12.0, 5.0)], stroke);
+            painter.line_segment([p(5.0, 12.0), p(12.0, 5.0)], stroke);
+            painter.line_segment([p(12.0, 5.0), p(19.0, 12.0)], stroke);
+        }
+        "down" => {
+            painter.line_segment([p(12.0, 5.0), p(12.0, 19.0)], stroke);
+            painter.line_segment([p(5.0, 12.0), p(12.0, 19.0)], stroke);
+            painter.line_segment([p(12.0, 19.0), p(19.0, 12.0)], stroke);
+        }
+        "lock" => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(5.0, 11.0), p(19.0, 21.0)),
+                CornerRadius::same((2.0 * k) as u8),
+                stroke,
+                StrokeKind::Inside,
+            );
+            painter.add(Shape::line(
+                vec![
+                    p(8.0, 11.0),
+                    p(8.0, 8.0),
+                    p(12.0, 4.5),
+                    p(16.0, 8.0),
+                    p(16.0, 11.0),
+                ],
+                stroke,
+            ));
+        }
+        "camera" => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(2.0, 7.0), p(22.0, 20.0)),
+                CornerRadius::same((3.0 * k) as u8),
+                stroke,
+                StrokeKind::Inside,
+            );
+            painter.circle_stroke(center + Vec2::new(0.0, 2.0 * k), 4.0 * k, stroke);
+            painter.line_segment([p(8.0, 7.0), p(10.0, 4.0)], stroke);
+            painter.line_segment([p(10.0, 4.0), p(14.0, 4.0)], stroke);
+            painter.line_segment([p(14.0, 4.0), p(16.0, 7.0)], stroke);
+        }
+        "rth" => {
+            let mut pts = Vec::new();
+            for i in 0..=24 {
+                let a = std::f32::consts::PI * (0.5 + 1.5 * i as f32 / 24.0);
+                pts.push(center + Vec2::new(a.cos(), a.sin()) * 8.5 * k);
+            }
+            painter.add(Shape::line(pts, stroke));
+            painter.add(Shape::convex_polygon(
+                vec![
+                    p(13.0, 3.0),
+                    p(8.0, 5.0),
+                    p(4.0, 9.0),
+                    p(9.0, 9.5),
+                    p(9.0, 5.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        "bluetooth" => {
+            painter.add(Shape::line(
+                vec![
+                    p(6.5, 6.5),
+                    p(17.5, 17.5),
+                    p(12.0, 22.0),
+                    p(12.0, 2.0),
+                    p(17.5, 6.5),
+                    p(6.5, 17.5),
+                ],
+                stroke,
+            ));
+        }
+        "wifi" => {
+            painter.circle_filled(p(12.0, 18.0), 1.6 * k, color);
+            let mut pts1 = Vec::new();
+            for i in 0..=12 {
+                let a = std::f32::consts::PI * (0.75 + 0.5 * i as f32 / 12.0);
+                pts1.push(p(12.0, 20.0) + Vec2::new(a.cos(), a.sin()) * 13.0 * k);
+            }
+            painter.add(Shape::line(pts1, stroke));
+            let mut pts2 = Vec::new();
+            for i in 0..=12 {
+                let a = std::f32::consts::PI * (0.75 + 0.5 * i as f32 / 12.0);
+                pts2.push(p(12.0, 20.0) + Vec2::new(a.cos(), a.sin()) * 8.0 * k);
+            }
+            painter.add(Shape::line(pts2, stroke));
+        }
+        "globe" => {
+            painter.circle_stroke(center, 9.0 * k, stroke);
+            painter.line_segment([p(3.0, 12.0), p(21.0, 12.0)], stroke);
+            painter.line_segment([p(12.0, 3.0), p(12.0, 21.0)], stroke);
+        }
+        "plane" => {
+            painter.add(Shape::convex_polygon(
+                vec![p(3.0, 11.0), p(22.0, 2.0), p(13.0, 21.0), p(11.0, 13.0)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        "check" => {
+            painter.add(Shape::line(
+                vec![p(5.0, 12.5), p(10.0, 17.5), p(19.5, 7.0)],
+                stroke,
+            ));
+        }
+        "alert" | "info" => {
+            painter.circle_stroke(center, 9.0 * k, stroke);
+            let (y0, y1, yd) = if name == "info" {
+                (11.0, 16.5, 7.5)
+            } else {
+                (7.0, 12.5, 16.5)
+            };
+            painter.line_segment([p(12.0, y0), p(12.0, y1)], stroke);
+            painter.circle_filled(p(12.0, yd), 1.4 * k, color);
+        }
+        "ring" => {
+            painter.circle_stroke(center, 9.0 * k, Stroke::new(lw.max(1.0), color));
+        }
+        _ => {}
+    }
+}
+
+/// Marca de Cometa: cometa facetada con la cola en azul.
+pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
+    let s = size / 2.0;
+    let c = center;
+    let top = c + Vec2::new(1.5 * s, -1.0 * s);
+    let right = c + Vec2::new(1.0 * s, -0.2 * s);
+    let bottom = c + Vec2::new(0.0, 1.0 * s);
+    let left = c + Vec2::new(-1.0 * s, -0.2 * s);
+    let cross = c + Vec2::new(0.1 * s, -0.2 * s);
+    painter.add(Shape::convex_polygon(
+        vec![top, left, cross],
+        Color32::WHITE,
+        Stroke::NONE,
+    ));
+    painter.add(Shape::convex_polygon(
+        vec![top, right, cross],
+        Color32::from_rgb(0xC9, 0xC9, 0xC9),
+        Stroke::NONE,
+    ));
+    painter.add(Shape::convex_polygon(
+        vec![left, bottom, cross],
+        Color32::from_rgb(0x96, 0x96, 0x96),
+        Stroke::NONE,
+    ));
+    painter.add(Shape::convex_polygon(
+        vec![right, bottom, cross],
+        Color32::from_rgb(0x64, 0x64, 0x64),
+        Stroke::NONE,
+    ));
+    let tail = vec![
+        bottom,
+        bottom + Vec2::new(-3.0, 4.0) * s,
+        bottom + Vec2::new(-5.5, 2.5) * s,
+        bottom + Vec2::new(-8.0, 5.5) * s,
+    ];
+    painter.add(Shape::line(tail, Stroke::new(2.0 * s / 5.0, BLU)));
+}

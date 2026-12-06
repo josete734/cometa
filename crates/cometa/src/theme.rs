@@ -1,0 +1,262 @@
+//! Estética «Cometa»: paleta Geist, fuentes embebidas y helpers de pintado.
+//!
+//! Paleta del rediseño C2 (diciembre 2026): neutros casi negros con un punto azul y
+//! color solo cuando significa algo (azul = acción/selección, verde = en vivo,
+//! ámbar = atención, rojo = peligro). Todo el texto va en Geist.
+
+use std::sync::Arc;
+
+use egui::{Color32, FontFamily, FontId};
+
+// ---- Neutros ----
+pub const G0: Color32 = Color32::from_rgb(0x0C, 0x12, 0x17); // fondo de la app
+pub const G1: Color32 = Color32::from_rgb(0x12, 0x1A, 0x20); // paneles y tarjetas
+pub const G2: Color32 = Color32::from_rgb(0x25, 0x31, 0x3A); // bordes decorativos
+pub const G3: Color32 = Color32::from_rgb(0x1A, 0x24, 0x2C); // botones en reposo
+pub const G4: Color32 = Color32::from_rgb(0x22, 0x30, 0x3A); // pulsado / seleccionado
+pub const LINE: Color32 = Color32::from_rgb(0x3D, 0x4B, 0x55); // borde de lo que se toca
+pub const TXT: Color32 = Color32::from_rgb(0xF1, 0xF4, 0xF6); // texto principal
+pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xBC, 0xC2); // texto secundario
+pub const DIM: Color32 = Color32::from_rgb(0x8B, 0x97, 0x9E); // solo decorativo
+pub const INK: Color32 = Color32::from_rgb(0x09, 0x0F, 0x14); // texto sobre relleno claro
+
+// ---- Color con significado ----
+pub const BLU: Color32 = Color32::from_rgb(0x52, 0xA8, 0xFF);
+pub const BLU_BG: Color32 = Color32::from_rgb(0x0E, 0x24, 0x38);
+pub const BLU_LINE: Color32 = Color32::from_rgb(0x2F, 0x6F, 0xB8);
+pub const GRN: Color32 = Color32::from_rgb(0x4C, 0xC3, 0x8A);
+pub const GRN_BG: Color32 = Color32::from_rgb(0x0F, 0x2A, 0x1E);
+pub const GRN_LINE: Color32 = Color32::from_rgb(0x2A, 0x80, 0x54);
+pub const AMB: Color32 = Color32::from_rgb(0xF5, 0xA5, 0x24);
+pub const AMB_BG: Color32 = Color32::from_rgb(0x2B, 0x21, 0x09);
+pub const AMB_LINE: Color32 = Color32::from_rgb(0x96, 0x68, 0x1A);
+pub const RED: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
+pub const RED_HI: Color32 = Color32::from_rgb(0xFF, 0x61, 0x66);
+pub const RED_BG: Color32 = Color32::from_rgb(0x31, 0x15, 0x1A);
+pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
+
+pub const RADIUS: u8 = 8;
+pub const RADIUS_PANEL: u8 = 12;
+
+/// Tono de estado de chips y avisos: (relleno, borde, texto).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Quiet,
+    Off,
+    Info,
+    Ok,
+    Warn,
+    Danger,
+    Time,
+    TimeIdle,
+}
+
+impl Tone {
+    pub fn colors(self) -> (Color32, Color32, Color32) {
+        match self {
+            Tone::Neutral => (G1, G2, TXT),
+            Tone::Quiet => (G1, G2, MUT),
+            Tone::Off => (G0, G2, MUT),
+            Tone::Info => (BLU_BG, BLU_LINE, BLU),
+            Tone::Ok => (GRN_BG, GRN_LINE, GRN),
+            Tone::Warn => (AMB_BG, AMB_LINE, AMB),
+            Tone::Danger => (RED_BG, RED_LINE, RED_HI),
+            Tone::Time => (BLU_BG, G2, TXT),
+            Tone::TimeIdle => (BLU_BG, G2, MUT),
+        }
+    }
+
+    pub fn fg(self) -> Color32 {
+        self.colors().2
+    }
+}
+
+// ---- Fuentes Geist embebidas ----
+const GEIST_REGULAR: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+const GEIST_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Geist-Medium.ttf");
+const GEIST_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
+const GEIST_BOLD: &[u8] = include_bytes!("../assets/fonts/Geist-Bold.ttf");
+const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/GeistMono-Regular.ttf");
+const GEIST_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/GeistMono-Medium.ttf");
+const GEIST_MONO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf");
+
+pub fn family(name: &str) -> FontFamily {
+    FontFamily::Name(Arc::from(name))
+}
+
+pub fn proportional(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, family("GeistMedium"))
+}
+
+pub fn head(size: f32) -> FontId {
+    FontId::new(size, family("GeistSemiBold"))
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, family("GeistBold"))
+}
+
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+pub fn mono_bold(size: f32) -> FontId {
+    FontId::new(size, family("GeistMonoSemiBold"))
+}
+
+/// Carga Geist y fija el estilo oscuro de Cometa. Se llama una vez al arrancar.
+pub fn install(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, data) in [
+        ("geist-regular", GEIST_REGULAR),
+        ("geist-medium", GEIST_MEDIUM),
+        ("geist-semibold", GEIST_SEMIBOLD),
+        ("geist-bold", GEIST_BOLD),
+        ("geistmono-regular", GEIST_MONO),
+        ("geistmono-medium", GEIST_MONO_MEDIUM),
+        ("geistmono-semibold", GEIST_MONO_SEMIBOLD),
+    ] {
+        fonts.font_data.insert(
+            name.to_string(),
+            Arc::new(egui::FontData::from_static(data)),
+        );
+    }
+    let regular = vec!["geist-regular".to_string()];
+    let fallbacks = vec![
+        "geist-regular".to_string(),
+        "geist-medium".to_string(),
+        "geist-semibold".to_string(),
+        "geist-bold".to_string(),
+    ];
+    fonts
+        .families
+        .insert(FontFamily::Proportional, fallbacks.clone());
+    fonts.families.insert(
+        family("GeistMedium"),
+        vec!["geist-medium".into(), "geist-regular".into()],
+    );
+    fonts.families.insert(
+        family("GeistSemiBold"),
+        vec![
+            "geist-semibold".into(),
+            "geist-medium".into(),
+            "geist-regular".into(),
+        ],
+    );
+    fonts.families.insert(
+        family("GeistBold"),
+        vec![
+            "geist-bold".into(),
+            "geist-semibold".into(),
+            "geist-regular".into(),
+        ],
+    );
+    let mono_fallback = vec![
+        "geistmono-regular".to_string(),
+        "geistmono-medium".to_string(),
+        "geistmono-semibold".to_string(),
+    ];
+    fonts.families.insert(FontFamily::Monospace, mono_fallback);
+    fonts.families.insert(
+        family("GeistMonoSemiBold"),
+        vec!["geistmono-semibold".into(), "geistmono-regular".into()],
+    );
+    let _ = regular;
+    ctx.set_fonts(fonts);
+
+    let mut style = (*ctx.style()).clone();
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, proportional(13.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, head(13.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Small, proportional(10.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, head(18.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, mono(12.0));
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    // Legion Go: nada táctil por debajo de 38 px de alto.
+    style.spacing.interact_size.y = 38.0;
+    style.visuals = visuals();
+    ctx.set_style(style);
+}
+
+fn visuals() -> egui::Visuals {
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = G0;
+    v.window_fill = G1;
+    v.extreme_bg_color = INK;
+    v.faint_bg_color = G1;
+    v.window_stroke = egui::Stroke::new(1.0, G2);
+    v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
+    v.menu_corner_radius = egui::CornerRadius::same(RADIUS);
+    v.selection.bg_fill = BLU_BG;
+    v.selection.stroke = egui::Stroke::new(1.0, BLU);
+    v.hyperlink_color = BLU;
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = G1;
+    w.noninteractive.weak_bg_fill = G1;
+    w.noninteractive.bg_stroke = egui::Stroke::new(1.0, G2);
+    w.noninteractive.fg_stroke = egui::Stroke::new(1.0, TXT);
+    w.noninteractive.corner_radius = egui::CornerRadius::same(RADIUS);
+    w.inactive.bg_fill = G3;
+    w.inactive.weak_bg_fill = G3;
+    w.inactive.bg_stroke = egui::Stroke::new(1.0, LINE);
+    w.inactive.fg_stroke = egui::Stroke::new(1.0, TXT);
+    w.inactive.corner_radius = egui::CornerRadius::same(RADIUS);
+    w.hovered.bg_fill = G4;
+    w.hovered.weak_bg_fill = G4;
+    w.hovered.bg_stroke = egui::Stroke::new(1.0, BLU_LINE);
+    w.hovered.fg_stroke = egui::Stroke::new(1.0, TXT);
+    w.hovered.corner_radius = egui::CornerRadius::same(RADIUS);
+    w.active.bg_fill = BLU_BG;
+    w.active.weak_bg_fill = BLU_BG;
+    w.active.bg_stroke = egui::Stroke::new(1.0, BLU);
+    w.active.fg_stroke = egui::Stroke::new(1.0, BLU);
+    w.active.corner_radius = egui::CornerRadius::same(RADIUS);
+    w.open.bg_fill = G1;
+    w.open.bg_stroke = egui::Stroke::new(1.0, G2);
+    w.open.fg_stroke = egui::Stroke::new(1.0, TXT);
+    w.open.corner_radius = egui::CornerRadius::same(RADIUS);
+    v
+}
+
+/// Parpadeo a 2 Hz del indicador crítico (batería < 15 %).
+pub fn blink_crit(now: f64) -> bool {
+    (now * 2.0) as i64 % 2 == 0
+}
+
+/// Texto con «…» si no cabe en `max_w` (el mismo recorte que el Tk original).
+pub fn elide(ui: &egui::Ui, text: &str, font: &FontId, max_w: f32) -> String {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), TXT);
+    if galley.size().x <= max_w {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    while !out.is_empty() {
+        out.pop();
+        let candidate = format!("{}…", out.trim_end());
+        let g = ui
+            .painter()
+            .layout_no_wrap(candidate.clone(), font.clone(), TXT);
+        if g.size().x <= max_w {
+            return candidate;
+        }
+    }
+    "…".into()
+}

@@ -1,0 +1,2383 @@
+//! Ventana de Cometa (egui/eframe): barra superior, raíles de vuelo y cámara, vídeo
+//! con HUD, telemetría, tarjeta de conexión, menú en capa, confirmaciones y teclado.
+//! Port de `display.py` (Tkinter) manteniendo su disposición de 1280x800.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cometa_core::cred;
+use cometa_core::logbuf::{Level, LogLine};
+use cometa_core::session::{Snapshot, Stage};
+use cometa_core::settings::Settings;
+use cometa_core::sticks::{GamepadReading, };
+use cometa_core::telemetry::{battery_state, compass_label, fmt_clock};
+use cometa_core::video::{RgbFrame, VideoWorker};
+use egui::{
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+};
+
+use crate::cli::Args;
+use crate::controller::{ConnectEvent, ConnectKind, Controller};
+use crate::format;
+use crate::hud::{self, HudInfo};
+use crate::menu::{self, LogFilter, Tab};
+use crate::theme::*;
+use crate::widgets::{self, Kind};
+
+const TOPBAR_H: f32 = 62.0;
+const TELE_H: f32 = 80.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmAction {
+    GoHome,
+    ArmInFlight,
+    DisconnectInFlight,
+    ExitInFlight,
+    Steam,
+}
+
+#[derive(Debug, Clone)]
+pub struct Confirm {
+    pub title: String,
+    pub text: String,
+    pub ok: String,
+    pub danger: bool,
+    pub action: ConfirmAction,
+}
+
+#[derive(Clone)]
+pub struct Toast {
+    pub text: String,
+    pub tone: Tone,
+    pub until: Instant,
+}
+
+pub struct DemoState {
+    pub snapshot: Snapshot,
+    pub worker: Arc<VideoWorker>,
+    last_push: Instant,
+}
+
+pub struct AppOptions {
+    pub args: Args,
+    pub settings: Settings,
+    pub controller: Controller,
+    pub screenshot: Option<PathBuf>,
+    pub demo_close_s: Option<f64>,
+    pub settings_path: PathBuf,
+    /// Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
+    pub start_menu: Option<Tab>,
+    /// CSV precargado en REPLAY (COMETA_REPLAY, para capturas y pruebas).
+    pub start_replay: Option<PathBuf>,
+}
+
+pub struct CometaApp {
+    pub controller: Controller,
+    pub settings: Settings,
+    settings_path: PathBuf,
+    pub snapshot: Snapshot,
+    pub banner_stage: String,
+    pub banner_text: String,
+    pub video_live: bool,
+    pub fps: f32,
+    last_frame_at: Option<Instant>,
+    fps_counter: u32,
+    fps_t0: Instant,
+    video_tex: Option<egui::TextureHandle>,
+    /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
+    pub last_rgb: Option<Arc<RgbFrame>>,
+    /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
+    video_src: Option<(u32, u32)>,
+    pub menu_open: bool,
+    pub menu_tab: Tab,
+    pub log_lines: Vec<LogLine>,
+    log_seq: u64,
+    pub log_counts: (u64, u64),
+    pub log_filter: LogFilter,
+    errs_seen: u64,
+    pub replay: Option<menu::ReplayView>,
+    pub ssid: String,
+    pub psk: String,
+    pub dry: bool,
+    pub gimbal_target: f64,
+    gimbal_dragging: bool,
+    pub confirm: Option<Confirm>,
+    pub toasts: VecDeque<Toast>,
+    force_btn_hold: Option<Instant>,
+    f_hold: Option<Instant>,
+    f_fired: bool,
+    pub rec_since: Option<Instant>,
+    was_recording: bool,
+    pub pad_reading: Option<GamepadReading>,
+    pub pad_hogs: Vec<String>,
+    pad_hogs_at: Instant,
+    pub demo: Option<DemoState>,
+    started: Instant,
+    screenshot: Option<PathBuf>,
+    screenshot_done: bool,
+    screenshot_fallback_done: bool,
+    demo_close_s: Option<f64>,
+    pub fullscreen: bool,
+    pub ip: String,
+    pub port: u16,
+    record_path: Option<PathBuf>,
+    exit_ok: bool,
+    auto_connect: Option<AutoConnect>,
+    pub key_axes: [f64; 5],
+    pending_ctx: Option<egui::Context>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum AutoConnect {
+    Ble,
+    Udp,
+    Wifi,
+}
+
+impl CometaApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Self {
+        install(&cc.egui_ctx);
+        let mut snapshot = Snapshot::default();
+        snapshot.dry = opts.args.dry;
+        let dry = opts.args.dry;
+        let mut settings = opts.settings;
+        if let Some(g) = opts.args.gain {
+            settings.gain = g.clamp(0.1, 1.0);
+        }
+        let cached = cred::load_credentials(None);
+        let ssid = if opts.args.ssid.is_empty() {
+            cached.as_ref().map(|c| c.ssid.clone()).unwrap_or_default()
+        } else {
+            opts.args.ssid.clone()
+        };
+        let psk = if opts.args.psk.is_empty() {
+            cached
+                .as_ref()
+                .map(|c| c.passphrase.clone())
+                .unwrap_or_default()
+        } else {
+            opts.args.psk.clone()
+        };
+        let demo = if opts.args.demo {
+            let worker = VideoWorker::new(
+                |stats| Box::new(cometa_core::video::NullDecoder { stats }),
+                8,
+            );
+            worker.start();
+            let worker = Arc::new(worker);
+            let mut snap = cometa_core::demo::demo_snapshot();
+            snap.dry = dry;
+            snapshot = snap.clone();
+            Some(DemoState {
+                snapshot: snap,
+                worker,
+                last_push: Instant::now() - Duration::from_millis(40),
+            })
+        } else {
+            None
+        };
+        let now = Instant::now();
+        let auto_connect = if opts.args.demo {
+            None
+        } else if opts.args.ble {
+            Some(AutoConnect::Ble)
+        } else if opts.args.no_wifi {
+            Some(AutoConnect::Udp)
+        } else if !opts.args.ssid.is_empty() && !opts.args.psk.is_empty() {
+            Some(AutoConnect::Wifi)
+        } else {
+            None
+        };
+        let mut app = Self {
+            controller: opts.controller,
+            settings,
+            settings_path: opts.settings_path,
+            snapshot,
+            banner_stage: if opts.args.demo {
+                "demo".into()
+            } else {
+                "idle".into()
+            },
+            banner_text: if opts.args.demo {
+                "DEMO: sesión simulada (sin dron)".into()
+            } else {
+                "Enciende el Neo y pulsa CONECTAR".into()
+            },
+            video_live: false,
+            fps: 0.0,
+            last_frame_at: None,
+            fps_counter: 0,
+            fps_t0: now,
+            video_tex: None,
+            last_rgb: None,
+            video_src: if opts.args.demo {
+                Some((1920, 1080))
+            } else {
+                None
+            },
+            menu_open: false,
+            menu_tab: Tab::Connection,
+            log_lines: Vec::new(),
+            log_seq: 0,
+            log_counts: (0, 0),
+            log_filter: LogFilter::All,
+            errs_seen: 0,
+            replay: None,
+            ssid,
+            psk,
+            dry,
+            gimbal_target: -15.0,
+            gimbal_dragging: false,
+            confirm: None,
+            toasts: VecDeque::new(),
+            force_btn_hold: None,
+            f_hold: None,
+            f_fired: false,
+            rec_since: None,
+            was_recording: false,
+            pad_reading: None,
+            pad_hogs: Vec::new(),
+            pad_hogs_at: now,
+            demo,
+            started: now,
+            screenshot: opts.screenshot,
+            screenshot_done: false,
+            screenshot_fallback_done: false,
+            demo_close_s: opts.demo_close_s,
+            fullscreen: cfg!(windows),
+            ip: opts.args.ip,
+            port: opts.args.port,
+            record_path: opts.args.record,
+            exit_ok: false,
+            auto_connect: None,
+            key_axes: [0.0; 5],
+            pending_ctx: None,
+        };
+        if let Some(tab) = opts.start_menu {
+            app.menu_open = true;
+            app.menu_tab = tab;
+        }
+        if let Some(csv) = opts.start_replay {
+            if let Some(view) = menu::load_replay(&csv) {
+                app.replay = Some(view);
+                app.menu_open = true;
+                app.menu_tab = Tab::Replay;
+            }
+        }
+        if auto_connect.is_some() {
+            app.auto_connect = auto_connect;
+        }
+        if app.demo.is_some() {
+            app.controller
+                .log
+                .info("[demo] sesión simulada: sin dron, sin Wi-Fi, sin Bluetooth");
+            app.controller
+                .set_banner("demo", "DEMO: sesión simulada (sin dron)");
+        }
+        app
+    }
+
+    // ------------------------------------------------------------------
+    // Estado por frame
+    // ------------------------------------------------------------------
+
+    fn pre_frame(&mut self, ctx: &egui::Context) {
+        // Banner del hilo de conexión.
+        let (stage, text) = self.controller.banner();
+        if stage != self.banner_stage || text != self.banner_text {
+            self.banner_stage = stage;
+            self.banner_text = text.clone();
+            if !matches!(self.banner_stage.as_str(), "idle" | "demo") && !text.is_empty() {
+                let tone = match self.banner_stage.as_str() {
+                    "error" => Tone::Danger,
+                    "ble_button" | "retry" => Tone::Warn,
+                    "demo" => Tone::Info,
+                    _ => Tone::Neutral,
+                };
+                self.toast(text, tone);
+            }
+        }
+        // Resultado de la conexión.
+        for event in self.controller.poll_connect() {
+            match event {
+                ConnectEvent::Done(ok) => {
+                    let creds = ok.creds.clone();
+                    let settings = self.settings.clone();
+                    self.controller.start_session(
+                        ok,
+                        &self.ip,
+                        self.port,
+                        self.dry,
+                        self.settings.gain,
+                        &settings,
+                        self.record_path.clone(),
+                    );
+                    if let Some(c) = creds {
+                        self.ssid = c.ssid;
+                        self.psk = c.passphrase;
+                    }
+                    self.toast("Sesión abierta: esperando datos del dron…", Tone::Info);
+                }
+                ConnectEvent::Failed(msg) => self.toast(msg, Tone::Danger),
+            }
+        }
+        for msg in self.controller.drain_notices() {
+            let tone = if msg.contains("No se pudo") || msg.contains("sin cerrar") {
+                Tone::Warn
+            } else {
+                Tone::Ok
+            };
+            self.toast(msg, tone);
+        }
+        // Auto-conexión pedida por la línea de comandos.
+        if let Some(kind) = self.auto_connect {
+            if self.started.elapsed() >= Duration::from_millis(150) {
+                self.auto_connect = None;
+                match kind {
+                    AutoConnect::Ble => self.connect(ConnectKind::Ble),
+                    AutoConnect::Udp => self.connect(ConnectKind::Udp),
+                    AutoConnect::Wifi => self.connect(ConnectKind::Wifi {
+                        ssid: self.ssid.clone(),
+                        psk: self.psk.clone(),
+                    }),
+                }
+            }
+        }
+        // Snapshot de la sesión (o de la demo).
+        if let Some(d) = &self.demo {
+            self.snapshot = d.snapshot.clone();
+        } else if let Some(snap) = self.controller.snapshot() {
+            self.snapshot = snap;
+        } else {
+            self.snapshot = Snapshot::default();
+            self.snapshot.dry = self.dry;
+        }
+        self.video_live = self
+            .last_frame_at
+            .map(|t| t.elapsed() < Duration::from_secs_f64(1.5))
+            .unwrap_or(false);
+        self.drain_log();
+        self.pad_reading = self.controller.gamepad.read_full();
+        if cfg!(windows) && self.pad_hogs_at.elapsed() > Duration::from_secs(2) {
+            self.pad_hogs_at = Instant::now();
+            self.pad_hogs = cometa_core::gamepad::running_gamepad_hogs();
+        }
+        let recording = self.snapshot.recording;
+        if recording && !self.was_recording {
+            self.rec_since = Some(Instant::now());
+        }
+        if !recording {
+            self.rec_since = None;
+        }
+        self.was_recording = recording;
+        self.tick_force_hold();
+        // Cierre pedido por la ventana: en vuelo se confirma.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok {
+            if self.maybe_flying() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                if self.confirm.is_none() {
+                    self.open_confirm(
+                        "¿SALIR EN VUELO?",
+                        "Los motores siguen en marcha. Al salir se cierra el enlace y el dron descenderá solo. Aterriza antes si puedes.",
+                        "SALIR",
+                        true,
+                        ConfirmAction::ExitInFlight,
+                    );
+                }
+            } else {
+                self.exit_ok = true;
+            }
+        }
+        self.maybe_screenshot(ctx);
+        if let Some(secs) = self.demo_close_s {
+            if self.demo.is_some() && self.started.elapsed() >= Duration::from_secs_f64(secs) {
+                self.demo_close_s = None;
+                self.exit_ok = true; // cierre automático de pruebas: no pide confirmación
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn maybe_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot.clone() else {
+            return;
+        };
+        let elapsed = self.started.elapsed();
+        if !self.screenshot_done && elapsed >= Duration::from_secs(2) {
+            self.screenshot_done = true;
+            let target = path.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                egui::ScreenshotCallback::new(move |image| {
+                    let [w, h] = image.resolution();
+                    if let Some(buf) =
+                        image::RgbaImage::from_raw(w as u32, h as u32, image.as_raw().to_vec())
+                    {
+                        let _ = buf.save(&target);
+                    }
+                }),
+            ));
+            ctx.request_repaint();
+        }
+        // Si la API de captura no dejara fichero (backend sin soporte), se deja al menos
+        // el último frame de vídeo como PNG para no romper la evidencia automática.
+        if self.screenshot_done
+            && !self.screenshot_fallback_done
+            && elapsed >= Duration::from_secs(4)
+        {
+            self.screenshot_fallback_done = true;
+            if !path.exists() {
+                if let Some(frame) = &self.last_rgb {
+                    let _ = crate::controller::save_png(frame, &path);
+                }
+            }
+        }
+    }
+
+    fn drain_log(&mut self) {
+        let (items, seq) = self.controller.log.buffer.drain_since(self.log_seq);
+        self.log_seq = seq;
+        let mut new_errs = 0u64;
+        for line in items {
+            match line.level {
+                Level::Warn => self.log_counts.0 += 1,
+                Level::Error | Level::Crit => {
+                    self.log_counts.1 += 1;
+                    new_errs += 1;
+                }
+                _ => {}
+            }
+            self.log_lines.push(line);
+        }
+        if self.log_lines.len() > 1500 {
+            let drop = self.log_lines.len() - 1500;
+            self.log_lines.drain(..drop);
+        }
+        if self.menu_open && self.menu_tab == Tab::Log {
+            self.errs_seen = self.log_counts.1;
+        } else if new_errs > 0 && self.errs_seen < self.log_counts.1 {
+            // Se abre solo al primer error (como el original).
+            self.menu_open = true;
+            self.menu_tab = Tab::Log;
+            self.errs_seen = self.log_counts.1;
+        }
+    }
+
+    fn tick_force_hold(&mut self) {
+        let now = Instant::now();
+        let can_land = self.can_land();
+        let mut progress = 0.0f64;
+        if let Some(t0) = self.force_btn_hold {
+            if can_land {
+                progress = progress.max((now - t0).as_secs_f64());
+            }
+        }
+        if let Some(t0) = self.f_hold {
+            progress = progress.max((now - t0).as_secs_f64());
+        }
+        progress = progress.max(self.snapshot.back_hold.clamp(0.0, 1.0));
+        if progress >= 1.0 && !self.f_fired {
+            self.f_fired = true;
+            self.force_btn_hold = None;
+            self.f_hold = None;
+            self.force_land();
+        }
+    }
+
+    fn force_progress(&self) -> f64 {
+        let now = Instant::now();
+        let mut p = self.snapshot.back_hold.clamp(0.0, 1.0);
+        if let Some(t0) = self.force_btn_hold {
+            p = p.max((now - t0).as_secs_f64().min(1.0));
+        }
+        if let Some(t0) = self.f_hold {
+            p = p.max((now - t0).as_secs_f64().min(1.0));
+        }
+        p
+    }
+
+    fn link_up(&self) -> bool {
+        format::in_link(self.snapshot.stage) || self.demo.is_some()
+    }
+
+    fn flying(&self) -> bool {
+        self.snapshot.motors_running()
+    }
+
+    fn maybe_flying(&self) -> bool {
+        self.flying() || (self.snapshot.flew_this_session && self.snapshot.osd.is_none())
+    }
+
+    fn can_fly(&self) -> bool {
+        (self.snapshot.control_ready() || self.demo.is_some())
+            && !self.snapshot.awaiting_neutral
+            && !self.dry
+            && !self.snapshot.dry
+    }
+
+    fn can_land(&self) -> bool {
+        if self.demo.is_some() {
+            return true;
+        }
+        self.snapshot.stage == Stage::Live && (!self.snapshot.dry || self.snapshot.motors_running())
+    }
+
+    // ------------------------------------------------------------------
+    // Acciones
+    // ------------------------------------------------------------------
+
+    pub fn toast(&mut self, text: impl Into<String>, tone: Tone) {
+        let text = text.into();
+        self.controller.log.info(&format!("[ui] aviso: {text}"));
+        self.toasts.push_back(Toast {
+            text,
+            tone,
+            until: Instant::now() + Duration::from_secs(5),
+        });
+        while self.toasts.len() > 3 {
+            self.toasts.pop_front();
+        }
+    }
+
+    fn current_toast(&self) -> Option<(String, Tone)> {
+        let now = Instant::now();
+        self.toasts
+            .iter()
+            .rev()
+            .find(|t| t.until > now)
+            .map(|t| (t.text.clone(), t.tone))
+    }
+
+    fn trim_toasts(&mut self) {
+        let now = Instant::now();
+        while self.toasts.front().map(|t| t.until <= now).unwrap_or(false) {
+            self.toasts.pop_front();
+        }
+    }
+
+    pub fn connect(&mut self, kind: ConnectKind) {
+        if self.maybe_flying() {
+            let label = match &kind {
+                ConnectKind::Ble => "CONECTAR BLE",
+                ConnectKind::Wifi { .. } => "CONECTAR WI-FI",
+                ConnectKind::Udp => "CONECTAR UDP",
+            };
+            self.open_confirm(
+                "¿RECONECTAR EN VUELO?",
+                "Se corta la sesión y el dron queda sin mando unos segundos. Aterriza antes si puedes.",
+                label,
+                true,
+                ConfirmAction::DisconnectInFlight,
+            );
+            return;
+        }
+        self.controller.connect(kind, self.ip.clone(), self.port);
+        self.menu_open = true;
+        self.menu_tab = Tab::Connection;
+    }
+
+    pub fn disconnect(&mut self) {
+        if self.maybe_flying() {
+            self.open_confirm(
+                "¿DESCONECTAR EN VUELO?",
+                "El dron perderá el enlace y aplicará su propia acción (sin verificar). Aterriza antes si puedes.",
+                "DESCONECTAR",
+                true,
+                ConfirmAction::DisconnectInFlight,
+            );
+            return;
+        }
+        self.controller.disconnect(true);
+        self.toast("Desconectado", Tone::Quiet);
+    }
+
+    pub fn repair_ble(&mut self) {
+        let moved = cred::forget_ble_identity(None);
+        self.controller.log.info(if moved {
+            "[ble] identidad apartada (.old): el Neo pedirá su botón"
+        } else {
+            "[ble] no había identidad BLE guardada"
+        });
+        if self.maybe_flying() {
+            self.open_confirm(
+                "¿REEMPAREJAR EN VUELO?",
+                "Reemparejar corta el enlace y el dron queda sin mando unos segundos. Aterriza antes si puedes.",
+                "REEMPAREJAR",
+                true,
+                ConfirmAction::DisconnectInFlight,
+            );
+            return;
+        }
+        self.toast("Emparejamiento olvidado: reconectando…", Tone::Info);
+        self.connect(ConnectKind::Ble);
+    }
+
+    pub fn request_dry(&mut self, dry: bool) {
+        if dry && !self.dry && self.flying() {
+            self.open_confirm(
+                "¿ASEGURAR EN VUELO?",
+                "Sticks a neutro hasta que vuelvas a armar. Un aterrizaje en curso continúa: sube el gas para cancelarlo.",
+                "ASEGURAR",
+                true,
+                ConfirmAction::ArmInFlight,
+            );
+            return;
+        }
+        self.set_dry(dry);
+    }
+
+    fn set_dry(&mut self, dry: bool) {
+        self.dry = dry;
+        self.controller.set_dry(dry);
+        self.controller.log.info(if dry {
+            "[ui] SEGURO activado (solo vídeo)"
+        } else {
+            "[ui] SEGURO desactivado (control armado)"
+        });
+    }
+
+    pub fn takeoff(&mut self) {
+        if !self.link_up() {
+            self.toast("Sin enlace con el dron: conecta primero", Tone::Warn);
+            return;
+        }
+        if self.snapshot.awaiting_neutral {
+            self.toast("CENTRA STICKS Y SUELTA BOTONES durante 0,25 s", Tone::Warn);
+            return;
+        }
+        if self.dry || self.snapshot.dry {
+            self.toast(
+                "SEGURO activo: tócalo para armar y vuelve a pulsar DESPEGAR",
+                Tone::Warn,
+            );
+            return;
+        }
+        if !self.can_fly() {
+            self.toast(
+                "El dron no está listo: falta su enlace Wi-Fi o telemetría reciente",
+                Tone::Warn,
+            );
+            return;
+        }
+        if let Some(false) = self.controller.request_takeoff() {
+            let why = self
+                .controller
+                .snapshot()
+                .map(|s| s.takeoff_refusal)
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "La sesión ha rechazado DESPEGAR".into());
+            self.toast(why, Tone::Warn);
+        } else {
+            self.controller.gamepad.rumble(0.7, 150);
+        }
+    }
+
+    pub fn land(&mut self) {
+        self.controller.request_land();
+        self.controller.gamepad.rumble(0.6, 160);
+    }
+
+    pub fn force_land(&mut self) {
+        self.controller.request_force_land();
+        self.controller.gamepad.rumble(1.0, 320);
+    }
+
+    pub fn go_home(&mut self) {
+        if self.dry || self.snapshot.dry {
+            self.toast(
+                "SEGURO activo: tócalo para armar y vuelve a pulsar RTH",
+                Tone::Warn,
+            );
+            return;
+        }
+        let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
+        if !home {
+            self.toast(
+                "RTH no disponible: el dron no tiene home point (necesita GPS)",
+                Tone::Warn,
+            );
+            return;
+        }
+        let dist = self
+            .snapshot
+            .dist_home_m
+            .map(|d| format!(" (a {d:.0} m)"))
+            .unwrap_or_default();
+        self.open_confirm(
+            "¿VOLVER A CASA?",
+            &format!("El dron volverá al home point{dist} y aterrizará allí."),
+            "VOLVER Y ATERRIZAR",
+            false,
+            ConfirmAction::GoHome,
+        );
+    }
+
+    pub fn toggle_sport(&mut self) {
+        self.controller.toggle_sport();
+    }
+
+    pub fn toggle_record(&mut self) {
+        let on = !self.snapshot.recording;
+        let msg = self.controller.toggle_record(on);
+        let tone = if msg.starts_with("Conecta") || msg.starts_with("No se pudo") {
+            Tone::Warn
+        } else if on {
+            Tone::Danger
+        } else {
+            Tone::Neutral
+        };
+        self.toast(msg, tone);
+    }
+
+    pub fn toggle_csv(&mut self) {
+        let on = !self.snapshot.csv_active;
+        let msg = self.controller.toggle_csv(on);
+        self.toast(msg, if on { Tone::Info } else { Tone::Neutral });
+    }
+
+    pub fn request_keyframe(&mut self) {
+        if !self.link_up() {
+            self.toast("Sin enlace: no se puede pedir keyframe", Tone::Warn);
+            return;
+        }
+        if let Some(s) = &self.controller.session {
+            s.request_keyframe();
+        }
+        self.toast("Keyframe pedido al dron", Tone::Info);
+    }
+
+    pub fn take_photo(&mut self) {
+        let fallback = self.last_rgb.as_deref().cloned();
+        let msg = self.controller.take_photo(fallback.as_ref());
+        self.toast(msg, Tone::Ok);
+    }
+
+    fn gimbal_set(&mut self, value: f64) {
+        self.gimbal_target = value.clamp(-90.0, 10.0);
+        if !self.link_up() {
+            self.toast("Sin enlace: gimbal no enviado", Tone::Warn);
+            return;
+        }
+        if self.snapshot.osd.is_some() && !self.flying() {
+            self.toast(
+                "En tierra el Neo 1 no mueve el gimbal (motores parados). Despega y repite.",
+                Tone::Warn,
+            );
+            return;
+        }
+        self.controller.request_gimbal(self.gimbal_target);
+    }
+
+    pub fn edit_settings(&mut self, edit: impl FnOnce(&mut Settings)) {
+        let before = self.settings.clone();
+        edit(&mut self.settings);
+        if let Err(e) = self.settings.save(&self.settings_path) {
+            self.toast(
+                format!("No se pudieron guardar los ajustes: {e}"),
+                Tone::Danger,
+            );
+        }
+        self.controller.apply_settings(&self.settings);
+        if before.capture_link != self.settings.capture_link {
+            self.controller.set_capture(self.settings.capture_link);
+        }
+        self.controller
+            .log
+            .info(&format!("[ui] ajustes: {}", self.settings.summary()));
+    }
+
+    pub fn copy_log(&mut self, ctx: &egui::Context) {
+        let text = self.diagnostics_text();
+        ctx.copy_text(text);
+        self.toast("Registro y diagnóstico copiados", Tone::Ok);
+    }
+
+    pub fn save_diagnostics(&mut self) {
+        let text = self.diagnostics_text();
+        let target = cred::user_dir().join(format!(
+            "diagnostico-{}.txt",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ));
+        match std::fs::write(&target, text + "\n") {
+            Ok(()) => self.toast(
+                format!(
+                    "Diagnóstico guardado · {}",
+                    target
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                ),
+                Tone::Ok,
+            ),
+            Err(e) => self.toast(
+                format!("No se pudo guardar el diagnóstico: {e}"),
+                Tone::Danger,
+            ),
+        }
+    }
+
+    fn diagnostics_text(&self) -> String {
+        let s = &self.snapshot;
+        let mut out = vec![
+            format!(
+                "=== {} {} · diagnóstico {} ===",
+                cometa_core::APP_NAME,
+                cometa_core::VERSION,
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            ),
+            format!(
+                "OS: {} {} · cometa-rs (Rust)",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+            format!(
+                "log: {} · crash: {}",
+                cred::config_dir().join("cometa.log").display(),
+                cred::config_dir().join("crash.log").display()
+            ),
+            format!("estado: {} · {}", self.banner_stage, self.banner_text),
+            format!("ajustes: {}", self.settings.summary()),
+            format!(
+                "mando: {} · vídeo {:.0} fps · {}x{}",
+                format::pad_diagnostics(self.pad_reading.and_then(|p| p.slot), &[], &self.pad_hogs),
+                self.fps,
+                self.video_src.map(|v| v.0).unwrap_or(0),
+                self.video_src.map(|v| v.1).unwrap_or(0)
+            ),
+            format!("sesión: {:?} · {}", s.stage, s.status_text),
+            format!(
+                "serial: {} · enlace: {:?}",
+                if s.serial_hex.is_empty() {
+                    "—".to_string()
+                } else {
+                    format!("…{}", &s.serial_hex[s.serial_hex.len().saturating_sub(4)..])
+                },
+                s.authority
+            ),
+            format!(
+                "dry={} sport={} pad={} gain={:.0}% grabando={}",
+                s.dry,
+                s.sport_mode,
+                s.pad_connected,
+                s.gain * 100.0,
+                s.recording
+            ),
+            format!(
+                "tx={} rx={} rtx={} txerr={}",
+                s.tx_packets, s.rx_packets, s.retransmits, s.tx_errors
+            ),
+            format!(
+                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={}",
+                s.video_packets,
+                s.video_kept,
+                s.video_decoded,
+                s.video_decode_errors,
+                s.video_dropped,
+                s.video_skipped,
+                s.video_synced
+            ),
+            format!(
+                "vuelo: alt={:?} vel={:?} vs={:?} dist={:?} rumbo={:?} t={:?}",
+                s.osd.as_ref().map(|o| o.height_m),
+                s.speed_ms,
+                s.vspeed_ms,
+                s.dist_home_m,
+                s.heading_deg,
+                s.flight_time_s
+            ),
+            format!("batería: {:?}", s.batt),
+            "=== log ===".to_string(),
+        ];
+        let tail: Vec<&LogLine> = self.log_lines.iter().rev().take(800).collect();
+        for line in tail.into_iter().rev() {
+            out.push(format!(
+                "{} {:5} {}",
+                line.stamp,
+                line.level.name(),
+                line.text
+            ));
+        }
+        out.join("\n")
+    }
+
+    pub fn clear_log(&mut self) {
+        self.controller.log.buffer.clear();
+        self.log_lines.clear();
+        self.log_counts = (0, 0);
+        self.log_seq = 0;
+        self.errs_seen = 0;
+        self.controller
+            .log
+            .info("[ui] registro en pantalla vaciado (el fichero se conserva)");
+    }
+
+    pub fn open_user_dir(&mut self) {
+        open_path(&cred::user_dir());
+    }
+
+    pub fn open_config_dir(&mut self) {
+        open_path(&cred::config_dir());
+    }
+
+    pub fn pick_replay(&mut self) {
+        let file = rfd::FileDialog::new()
+            .set_title("Abrir telemetría CSV")
+            .set_directory(cred::user_dir())
+            .add_filter("CSV de telemetría", &["csv"])
+            .add_filter("Todos", &["*"])
+            .pick_file();
+        let Some(path) = file else { return };
+        match menu::load_replay(&path) {
+            Some(view) => {
+                self.controller
+                    .log
+                    .info(&format!("[ui] replay cargado: {}", path.display()));
+                self.replay = Some(view);
+            }
+            None => self.toast(
+                "El CSV está vacío o no tiene el formato esperado",
+                Tone::Danger,
+            ),
+        }
+    }
+
+    pub fn confirm_steam(&mut self) {
+        self.open_confirm(
+            "¿CERRAR STEAM?",
+            "Se cierra del todo, con sus juegos y descargas. Cometa recupera el mando en unos segundos.",
+            "CERRAR STEAM",
+            false,
+            ConfirmAction::Steam,
+        );
+    }
+
+    /// Cerrar la app: en vuelo pide confirmación.
+    pub fn request_exit(&mut self) {
+        if self.maybe_flying() {
+            self.open_confirm(
+                "¿SALIR EN VUELO?",
+                "Los motores siguen en marcha. Al salir se cierra el enlace y el dron descenderá solo. Aterriza antes si puedes.",
+                "SALIR",
+                true,
+                ConfirmAction::ExitInFlight,
+            );
+        } else if let Some(ctx) = &self.pending_ctx {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn open_confirm(
+        &mut self,
+        title: &str,
+        text: &str,
+        ok: &str,
+        danger: bool,
+        action: ConfirmAction,
+    ) {
+        self.confirm = Some(Confirm {
+            title: title.into(),
+            text: text.into(),
+            ok: ok.into(),
+            danger,
+            action,
+        });
+    }
+
+    fn run_confirm(&mut self, action: ConfirmAction) {
+        match action {
+            ConfirmAction::GoHome => self.controller.request_go_home(),
+            ConfirmAction::ArmInFlight => self.set_dry(true),
+            ConfirmAction::DisconnectInFlight => {
+                self.controller.disconnect(true);
+                self.toast("Desconectado", Tone::Quiet);
+            }
+            ConfirmAction::ExitInFlight => {
+                self.controller.disconnect(true);
+                self.exit_ok = true;
+                if let Some(ctx) = self.pending_ctx.take() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            ConfirmAction::Steam => {
+                if cometa_core::gamepad::running_gamepad_hogs().is_empty() {
+                    self.toast("Steam ya está cerrado", Tone::Neutral);
+                } else if cometa_core::gamepad::shutdown_steam() {
+                    self.toast(
+                        "Cerrando Steam: el mando vuelve en unos segundos",
+                        Tone::Info,
+                    );
+                } else {
+                    self.toast("No pude cerrar Steam: ciérralo desde su icono", Tone::Warn);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Teclado
+    // ------------------------------------------------------------------
+
+    fn handle_keys(&mut self, ctx: &egui::Context) {
+        let typing = ctx.egui_wants_keyboard_input();
+        if typing {
+            self.key_axes = [0.0; 5];
+            return;
+        }
+        let (down, actions) = ctx.input(|i| {
+            let mut actions: Vec<egui::Key> = Vec::new();
+            for k in [
+                egui::Key::Escape,
+                egui::Key::T,
+                egui::Key::L,
+                egui::Key::R,
+                egui::Key::P,
+                egui::Key::K,
+                egui::Key::H,
+                egui::Key::M,
+                egui::Key::F1,
+                egui::Key::F2,
+                egui::Key::Tab,
+                egui::Key::F11,
+            ] {
+                if i.key_pressed(k) {
+                    actions.push(k);
+                }
+            }
+            (i.keys_down.clone(), actions)
+        });
+        self.key_axes = format::keyboard_axes(&down);
+        for key in actions {
+            match key {
+                egui::Key::Escape => {
+                    if self.confirm.is_some() {
+                        self.confirm = None;
+                    } else if self.menu_open {
+                        self.menu_open = false;
+                    } else if self.maybe_flying() {
+                        self.open_confirm(
+                            "¿SALIR EN VUELO?",
+                            "Los motores siguen en marcha. Al salir se cierra el enlace y el dron descenderá solo.",
+                            "SALIR",
+                            true,
+                            ConfirmAction::ExitInFlight,
+                        );
+                    } else {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+                egui::Key::T => {
+                    if self.confirm.is_none() {
+                        self.takeoff();
+                    }
+                }
+                egui::Key::L => self.land(),
+                egui::Key::R => self.toggle_record(),
+                egui::Key::P => self.take_photo(),
+                egui::Key::K => self.request_keyframe(),
+                egui::Key::H => self.edit_settings(|s| s.hud = !s.hud),
+                egui::Key::M | egui::Key::F2 => self.menu_open = !self.menu_open,
+                egui::Key::F1 => {
+                    self.menu_open = true;
+                    self.menu_tab = Tab::Log;
+                }
+                egui::Key::Tab => self.toggle_sport(),
+                egui::Key::F11 => {
+                    self.fullscreen = !self.fullscreen;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+                }
+                _ => {}
+            }
+        }
+        // ATERRIZAR YA con F: mantener 1 s.
+        if down.contains(&egui::Key::F) {
+            if self.f_hold.is_none() && !self.f_fired {
+                self.f_hold = Some(Instant::now());
+            }
+        } else {
+            if self.f_hold.is_some() && !self.f_fired {
+                self.toast("Mantén F 1 s para aterrizar ya", Tone::Warn);
+            }
+            self.f_hold = None;
+            self.f_fired = false;
+        }
+    }
+
+    fn write_keyboard(&mut self, ctx: &egui::Context) {
+        let typing = ctx.egui_wants_keyboard_input();
+        let axes = if typing {
+            [0.0; 5]
+        } else {
+            ctx.input(|i| format::keyboard_axes(&i.keys_down))
+        };
+        if let Some(shared) = self.controller.shared() {
+            *shared.keyboard.lock().unwrap() = axes;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Vídeo
+    // ------------------------------------------------------------------
+
+    fn video_worker(&self) -> Option<Arc<VideoWorker>> {
+        if let Some(d) = &self.demo {
+            Some(d.worker.clone())
+        } else {
+            self.controller.shared().map(|sh| sh.worker.clone())
+        }
+    }
+
+    fn pump_demo(&mut self, rect: Rect) {
+        let Some(demo) = &mut self.demo else { return };
+        if demo.last_push.elapsed() < Duration::from_millis(33) {
+            return;
+        }
+        demo.last_push = Instant::now();
+        // 30 fps a tamaño de pantalla: se limita para no gastar CPU en la demo.
+        let w = rect.width().max(64.0);
+        let h = rect.height().max(36.0);
+        let s = (1.0f32).min(960.0 / w).min(540.0 / h);
+        let (fw, fh) = ((w * s) as u32, (h * s) as u32);
+        let frame = cometa_core::demo::gradient_frame(fw.max(2), fh.max(2));
+        *demo.worker.frame_slot.lock().unwrap() = Some(frame);
+    }
+
+    fn take_frame(&mut self, ctx: &egui::Context, rect: Rect) {
+        let Some(worker) = self.video_worker() else {
+            return;
+        };
+        if let Some((sw, sh)) = self.video_src {
+            let target = format::video_target_size(
+                sw,
+                sh,
+                rect.width().max(1.0) as u32,
+                rect.height().max(1.0) as u32,
+                self.settings.video_fill,
+            );
+            *worker.size_provider.lock().unwrap() =
+                target.map(|(w, h)| (w, h, self.settings.fast_render));
+        }
+        let frame = worker.frame_slot.lock().unwrap().take();
+        let Some(frame) = frame else { return };
+        if self.video_src.is_none() {
+            self.video_src = Some((frame.width, frame.height));
+        }
+        self.last_frame_at = Some(Instant::now());
+        self.fps_counter += 1;
+        if self.fps_t0.elapsed() >= Duration::from_millis(500) {
+            self.fps = self.fps_counter as f32 / self.fps_t0.elapsed().as_secs_f32();
+            self.fps_counter = 0;
+            self.fps_t0 = Instant::now();
+        }
+        let opts = if self.settings.fast_render {
+            egui::TextureOptions::NEAREST
+        } else {
+            egui::TextureOptions::LINEAR
+        };
+        let image =
+            egui::ColorImage::from_rgb([frame.width as usize, frame.height as usize], &frame.rgb);
+        match &mut self.video_tex {
+            Some(t) => t.set(image, opts),
+            None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
+        }
+        self.last_rgb = Some(Arc::new(frame));
+    }
+}
+
+fn paint_video(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, fill: bool) {
+    let size = tex.resolution_vec2();
+    let (w, h) = (size.x.max(1.0), size.y.max(1.0));
+    let (rw, rh) = (rect.width(), rect.height());
+    if rw <= 0.0 || rh <= 0.0 {
+        return;
+    }
+    let s = if fill {
+        (rw / w).max(rh / h)
+    } else {
+        (rw / w).min(rh / h)
+    };
+    let disp = Vec2::new(w * s, h * s);
+    if fill {
+        let uv_w = (rw / disp.x).min(1.0);
+        let uv_h = (rh / disp.y).min(1.0);
+        let u0 = (1.0 - uv_w) / 2.0;
+        let v0 = (1.0 - uv_h) / 2.0;
+        painter.image(
+            tex.id(),
+            rect,
+            Rect::from_min_max(Pos2::new(u0, v0), Pos2::new(u0 + uv_w, v0 + uv_h)),
+            Color32::WHITE,
+        );
+    } else {
+        let dest = Rect::from_center_size(rect.center(), disp);
+        painter.image(
+            tex.id(),
+            dest,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+}
+
+pub fn open_path(path: &std::path::Path) {
+    let cmd = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(cmd).arg(path).spawn();
+}
+
+// ---------------------------------------------------------------------------
+// Dibujo de la ventana
+// ---------------------------------------------------------------------------
+
+impl CometaApp {
+    fn draw_topbar(&mut self, ui: &mut Ui) {
+        let rect = ui.max_rect();
+        let compact = rect.width() < 1180.0;
+        let margin = 12.0;
+        let gap = 8.0;
+        let (marca, tiempo, gps_w, modo, seguro, bat, reg, menu_w) = if compact {
+            (96.0, 78.0, 60.0, 90.0, 100.0, 92.0, 80.0, 96.0)
+        } else {
+            (124.0, 124.0, 78.0, 118.0, 130.0, 128.0, 108.0, 116.0)
+        };
+        let fixed = marca + tiempo + gps_w + modo + seguro + bat + reg + menu_w;
+        let link_w = (rect.width() - 2.0 * margin - 8.0 * gap - fixed).max(80.0);
+        let y = rect.top() + (rect.height() - 40.0) / 2.0;
+        let h = 40.0;
+        let mut x = rect.left() + margin;
+        let mut next = |w: f32| -> Rect {
+            let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
+            x += w + gap;
+            r
+        };
+        let r = next(marca);
+        self.draw_brand(ui, r);
+        let r = next(link_w);
+        self.draw_link(ui, r);
+        let r = next(tiempo);
+        self.draw_flight_chip(ui, r, compact);
+        let r = next(gps_w);
+        self.draw_gps_chip(ui, r, compact);
+        let r = next(modo);
+        self.draw_mode_chip(ui, r);
+        let r = next(seguro);
+        self.draw_safe_chip(ui, r);
+        let r = next(bat);
+        self.draw_battery(ui, r);
+        let r = next(reg);
+        let errs = self.log_counts.1.saturating_sub(self.errs_seen);
+        let (reg_text, reg_kind) = if errs > 0 {
+            (format!("{} ERR", errs.min(99)), Kind::Warn)
+        } else {
+            ("REGISTRO".to_string(), Kind::Normal)
+        };
+        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            if widgets::touch(ui, r.size(), &reg_text, "F1", reg_kind, 11.0, 0.0, true).clicked() {
+                self.menu_open = true;
+                self.menu_tab = Tab::Log;
+            }
+        });
+        let r = next(menu_w);
+        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            if widgets::touch(ui, r.size(), "MENÚ", "M", Kind::Normal, 11.0, 0.0, true).clicked() {
+                self.menu_open = !self.menu_open;
+            }
+        });
+    }
+
+    fn draw_brand(&self, ui: &Ui, rect: Rect) {
+        let p = ui.painter_at(rect);
+        widgets::logo(&p, Pos2::new(rect.left() + 14.0, rect.center().y), 26.0);
+        p.text(
+            Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
+            Align2::LEFT_CENTER,
+            "Cometa",
+            head(14.0),
+            TXT,
+        );
+        p.text(
+            Pos2::new(rect.left() + 32.0, rect.center().y + 9.0),
+            Align2::LEFT_CENTER,
+            "DJI NEO",
+            mono(9.0),
+            MUT,
+        );
+    }
+
+    fn draw_link(&mut self, ui: &mut Ui, rect: Rect) {
+        let (title, tone, _text) = format::connection_summary(
+            Some(&self.snapshot),
+            &self.banner_stage,
+            &self.banner_text,
+            self.video_live,
+            self.fps,
+        );
+        let short =
+            format::chip_summary(&title, Some(&self.snapshot), &self.banner_stage, self.fps);
+        let chip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 22.0));
+        paint_chip_icon(ui, chip, &short, tone, Some("dot"));
+        let p = ui.painter_at(rect);
+        let sub = theme_elide(ui, &self.banner_text, &mono(9.0), rect.width() - 4.0);
+        p.text(
+            Pos2::new(rect.left() + 2.0, chip.bottom() + 8.0),
+            Align2::LEFT_CENTER,
+            sub,
+            mono(9.0),
+            MUT,
+        );
+        let resp = ui.interact(rect, egui::Id::unique("link-chip"), Sense::click());
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            self.menu_open = true;
+            self.menu_tab = Tab::Connection;
+        }
+    }
+
+    fn draw_flight_chip(&self, ui: &Ui, rect: Rect, compact: bool) {
+        let flight = self.snapshot.flight_time_s;
+        let mut text = flight.map(|s| fmt_clock(Some(s))).unwrap_or_else(|| "00:00".into());
+        if !compact {
+            text = format!("VUELO {text}");
+        }
+        let tone = if flight.is_some() {
+            Tone::Time
+        } else {
+            Tone::TimeIdle
+        };
+        paint_chip_icon(ui, rect, &text, tone, Some("plane"));
+    }
+
+    fn draw_gps_chip(&self, ui: &Ui, rect: Rect, compact: bool) {
+        let lost =
+            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
+        let sats = self.snapshot.osd.as_ref().map(|o| o.sats);
+        let text = match sats {
+            Some(n) if compact => format!("{n}"),
+            Some(n) => format!("{n} sat"),
+            None if compact => "—".into(),
+            None => "GPS —".into(),
+        };
+        let tone = if lost || sats.is_none() {
+            Tone::Off
+        } else if sats.unwrap_or(0) >= 6 {
+            Tone::Ok
+        } else {
+            Tone::Warn
+        };
+        paint_chip_icon(ui, rect, &text, tone, Some("globe"));
+    }
+
+    fn draw_mode_chip(&self, ui: &Ui, rect: Rect) {
+        let text = format::mode_chip(Some(&self.snapshot));
+        let tone = if self.snapshot.sport_mode {
+            Tone::Warn
+        } else {
+            Tone::Quiet
+        };
+        paint_chip_icon(ui, rect, &text, tone, None);
+    }
+
+    fn draw_safe_chip(&self, ui: &Ui, rect: Rect) {
+        let dry = self.dry;
+        let tone = if dry {
+            Tone::Info
+        } else if self.link_up() {
+            Tone::Warn
+        } else {
+            Tone::Info
+        };
+        paint_chip_icon(
+            ui,
+            rect,
+            if dry { "SEGURO" } else { "ARMADO" },
+            tone,
+            if dry { Some("lock") } else { None },
+        );
+    }
+
+    fn draw_battery(&self, ui: &Ui, rect: Rect) {
+        let lost =
+            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
+        let batt = self.snapshot.batt;
+        let soc = batt.map(|b| b.soc);
+        let state = if lost { "none" } else { battery_state(soc) };
+        let blink = state == "crit" && blink_crit(ui.input(|i| i.time));
+        let volts = batt.map(|b| b.voltage_mv as f64 / 1000.0).unwrap_or(0.0);
+        let p = ui.painter_at(rect);
+        p.rect(
+            rect,
+            CornerRadius::same(5),
+            G1,
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+        let color = match state {
+            "ok" => GRN,
+            "warn" => AMB,
+            "crit" => RED_HI,
+            _ => MUT,
+        };
+        let x0 = rect.left() + 8.0;
+        let y0 = rect.center().y - 6.0;
+        p.rect_stroke(
+            Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(22.0, 12.0)),
+            CornerRadius::same(2),
+            Stroke::new(1.5, color),
+            StrokeKind::Inside,
+        );
+        p.rect_filled(
+            Rect::from_min_size(Pos2::new(x0 + 23.0, y0 + 3.0), Vec2::new(2.0, 6.0)),
+            CornerRadius::ZERO,
+            color,
+        );
+        if let Some(soc) = soc {
+            if !blink {
+                p.rect_filled(
+                    Rect::from_min_size(
+                        Pos2::new(x0 + 3.0, y0 + 3.0),
+                        Vec2::new(16.0 * soc.min(100) as f32 / 100.0, 6.0),
+                    ),
+                    CornerRadius::ZERO,
+                    color,
+                );
+            }
+        }
+        p.text(
+            Pos2::new(x0 + 30.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            soc.map(|s| format!("{s}%")).unwrap_or_else(|| "—".into()),
+            mono_bold(11.0),
+            if soc.is_some() && state != "none" {
+                TXT
+            } else {
+                MUT
+            },
+        );
+        if batt.is_some() && rect.width() >= 110.0 {
+            p.text(
+                Pos2::new(rect.right() - 8.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                format!("{volts:.2} V"),
+                mono(10.0),
+                MUT,
+            );
+        }
+    }
+
+    fn draw_left_rail(&mut self, ui: &mut Ui) {
+        ui.add_space(2.0);
+        ui.label(RichText::new("VUELO").font(head(10.0)).color(MUT));
+        ui.add_space(2.0);
+        let w = ui.available_width();
+        let link = self.link_up();
+        let (safe_kind, safe_sub) = if self.dry {
+            (Kind::Selected, "toca para armar")
+        } else if link {
+            (Kind::Warn, "mandos activos")
+        } else {
+            (Kind::Normal, "sin enlace")
+        };
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 64.0),
+            if self.dry { "SEGURO" } else { "ARMADO" },
+            safe_sub,
+            safe_kind,
+            14.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.request_dry(!self.dry);
+        }
+        ui.add_space(6.0);
+        let flying = self.flying();
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 76.0),
+            "DESPEGAR",
+            "Y · T",
+            if !flying && self.can_fly() {
+                Kind::Primary
+            } else {
+                Kind::Normal
+            },
+            13.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.takeoff();
+        }
+        ui.add_space(6.0);
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 60.0),
+            "VOLVER A CASA",
+            "RTH",
+            Kind::Normal,
+            12.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.go_home();
+        }
+        ui.add_space(6.0);
+        let room = ui.available_height() - 162.0;
+        if room > 0.0 {
+            ui.add_space(room);
+        }
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 72.0),
+            "ATERRIZAR",
+            "B · L",
+            if flying { Kind::Primary } else { Kind::Normal },
+            13.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.land();
+        }
+        ui.add_space(6.0);
+        let progress = self.force_progress();
+        let resp = widgets::touch(
+            ui,
+            Vec2::new(w, 72.0),
+            "ATERRIZAR\nYA",
+            "MANTENER 1 s",
+            Kind::Alarm,
+            13.0,
+            progress,
+            self.can_land(),
+        );
+        if resp.is_pointer_button_down_on() {
+            if self.force_btn_hold.is_none() {
+                self.force_btn_hold = Some(Instant::now());
+            }
+        } else if self.force_btn_hold.is_some() {
+            if self.force_progress() < 1.0 {
+                self.toast("Mantén ATERRIZAR YA 1 s · no probado en vuelo", Tone::Warn);
+            }
+            self.force_btn_hold = None;
+        }
+        if progress > 0.0 {
+            draw_hold_ring(ui, resp.rect, progress);
+        }
+    }
+
+    fn draw_right_rail(&mut self, ui: &mut Ui) {
+        ui.add_space(2.0);
+        ui.label(RichText::new("CÁMARA").font(head(10.0)).color(MUT));
+        ui.add_space(2.0);
+        let w = ui.available_width();
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 52.0),
+            "FOTO",
+            "A · P",
+            Kind::Normal,
+            13.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.take_photo();
+        }
+        ui.add_space(6.0);
+        let recording = self.snapshot.recording;
+        let rec_sub = self
+            .rec_since
+            .map(|t| fmt_clock(Some(t.elapsed().as_secs_f64())))
+            .unwrap_or_else(|| "X · R".into());
+        if widgets::touch(
+            ui,
+            Vec2::new(w, 52.0),
+            if recording { "STOP" } else { "REC" },
+            &rec_sub,
+            if recording {
+                Kind::Danger
+            } else {
+                Kind::Normal
+            },
+            13.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            self.toggle_record();
+        }
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(format!("GIMBAL {:+.0}°", self.gimbal_target).replace('-', "−"))
+                .font(head(10.0))
+                .color(MUT),
+        );
+        ui.add_space(2.0);
+        let avail = ui.available_height() - 92.0;
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(w, avail.max(100.0)), Sense::click_and_drag());
+        self.draw_gimbal(ui, rect, &resp);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let bw = (ui.available_width() - 6.0) / 2.0;
+            if widgets::touch(
+                ui,
+                Vec2::new(bw, 38.0),
+                "0°",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.gimbal_set(0.0);
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(bw, 38.0),
+                "−90°",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.gimbal_set(-90.0);
+            }
+        });
+    }
+
+    fn draw_gimbal(&mut self, ui: &Ui, rect: Rect, resp: &egui::Response) {
+        let top = rect.top() + 14.0;
+        let bottom = rect.bottom() - 14.0;
+        let cx = rect.center().x - 4.0;
+        let p = ui.painter_at(rect);
+        let y_of = |deg: f64| -> f32 { top + ((10.0 - deg as f32) / 100.0) * (bottom - top) };
+        for deg in [0.0, -30.0, -60.0, -90.0] {
+            let y = y_of(deg);
+            p.line_segment(
+                [Pos2::new(cx - 16.0, y), Pos2::new(cx - 8.0, y)],
+                Stroke::new(1.0, MUT),
+            );
+            p.text(
+                Pos2::new(cx - 20.0, y),
+                Align2::RIGHT_CENTER,
+                format!("{deg:.0}").replace('-', "−"),
+                mono(10.0),
+                MUT,
+            );
+        }
+        p.line_segment(
+            [Pos2::new(cx, top), Pos2::new(cx, bottom)],
+            Stroke::new(6.0, G2),
+        );
+        let y0 = y_of(0.0);
+        let yt = y_of(self.gimbal_target);
+        p.line_segment(
+            [Pos2::new(cx, y0), Pos2::new(cx, yt)],
+            Stroke::new(6.0, BLU),
+        );
+        p.rect(
+            Rect::from_center_size(Pos2::new(cx, yt), Vec2::new(44.0, 18.0)),
+            CornerRadius::same(5),
+            TXT,
+            Stroke::new(1.0, G0),
+            StrokeKind::Inside,
+        );
+        if let Some(g) = self.snapshot.gimbal {
+            let ya = y_of(g.pitch.clamp(-90.0, 10.0));
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(cx + 24.0, ya),
+                    Pos2::new(cx + 34.0, ya - 6.0),
+                    Pos2::new(cx + 34.0, ya + 6.0),
+                ],
+                TXT,
+                Stroke::NONE,
+            ));
+        }
+        if resp.dragged() {
+            if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
+                self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
+                self.gimbal_dragging = true;
+            }
+        } else if resp.drag_stopped() {
+            if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
+                self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
+            }
+            self.gimbal_dragging = false;
+            let v = self.gimbal_target;
+            self.gimbal_set(v);
+        } else if resp.clicked() {
+            if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
+                self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
+            }
+            let v = self.gimbal_target;
+            self.gimbal_set(v);
+        }
+    }
+
+    fn draw_telemetry(&mut self, ui: &mut Ui) {
+        let rect = ui.max_rect();
+        let w = rect.width();
+        let pad_w = (w * 0.13).clamp(120.0, 170.0);
+        let cells_w = w - pad_w;
+        let cw = cells_w / 6.0;
+        let p = ui.painter_at(rect);
+        p.hline(rect.x_range(), rect.top(), Stroke::new(1.0, G2));
+        let lost =
+            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
+        let osd_h = self.snapshot.osd.as_ref().map(|o| o.height_m);
+        let spd = self.snapshot.speed_ms;
+        let vs = self.snapshot.vspeed_ms;
+        let dist = self.snapshot.dist_home_m;
+        let hdg = self.snapshot.heading_deg;
+        let sats = self.snapshot.osd.as_ref().map(|o| o.sats);
+        let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
+        let rows: [(&str, Option<String>, &str); 6] = [
+            ("ALTITUD", osd_h.map(|v| format!("{v:.1}")), "m"),
+            ("VELOCIDAD", spd.map(|v| format!("{:.1}", v * 3.6)), "km/h"),
+            ("VERTICAL", vs.map(|v| format!("{v:+.1}")), "m/s"),
+            ("DISTANCIA", dist.map(|v| format!("{v:.0}")), "m"),
+            (
+                "RUMBO",
+                hdg.map(|v| format!("{v:03.0}°")),
+                compass_label(hdg),
+            ),
+            (
+                "GPS",
+                sats.map(|v| v.to_string()),
+                if home { "sat · casa ✓" } else { "sat" },
+            ),
+        ];
+        for (i, (label, value, unit)) in rows.iter().enumerate() {
+            let x = rect.left() + i as f32 * cw;
+            if i > 0 {
+                p.vline(
+                    x,
+                    rect.top() + 10.0..=rect.bottom() - 10.0,
+                    Stroke::new(1.0, G2),
+                );
+            }
+            p.text(
+                Pos2::new(x + 14.0, rect.top() + 16.0),
+                Align2::LEFT_CENTER,
+                *label,
+                head(10.0),
+                MUT,
+            );
+            let text = format::format_cell(value.as_deref());
+            let color = if value.is_some() && !lost { TXT } else { MUT };
+            let font = head(22.0);
+            let galley = p.layout_no_wrap(text.clone(), font.clone(), color);
+            let vw = galley.size().x;
+            p.galley(Pos2::new(x + 14.0, rect.top() + 38.0), galley, color);
+            p.text(
+                Pos2::new(x + 18.0 + vw, rect.top() + 56.0),
+                Align2::LEFT_BOTTOM,
+                *unit,
+                mono(10.0),
+                MUT,
+            );
+        }
+        // Bloque del mando: dos cruces + qué se está enviando.
+        let (vals, (head_text, head_tone), (detail, detail_tone)) = format::sticks_view(
+            Some(&self.snapshot),
+            self.pad_reading.as_ref(),
+            self.key_axes,
+            false,
+        );
+        let x0 = rect.left() + cells_w;
+        p.text(
+            Pos2::new(x0 + 12.0, rect.top() + 14.0),
+            Align2::LEFT_CENTER,
+            &head_text,
+            head(10.0),
+            head_tone.fg(),
+        );
+        for i in 0..2 {
+            let (sx, sy) = if i == 0 {
+                (vals[0], vals[1])
+            } else {
+                (vals[2], vals[3])
+            };
+            let r = Rect::from_min_size(
+                Pos2::new(x0 + 10.0 + i as f32 * 58.0, rect.top() + 24.0),
+                Vec2::new(52.0, 34.0),
+            );
+            p.rect(
+                r,
+                CornerRadius::same(6),
+                G1,
+                Stroke::new(1.0, G2),
+                StrokeKind::Inside,
+            );
+            let cx = r.center().x;
+            let cy = r.center().y;
+            p.line_segment(
+                [
+                    Pos2::new(r.left() + 6.0, cy),
+                    Pos2::new(r.right() - 6.0, cy),
+                ],
+                Stroke::new(1.0, G2),
+            );
+            p.line_segment(
+                [
+                    Pos2::new(cx, r.top() + 6.0),
+                    Pos2::new(cx, r.bottom() - 6.0),
+                ],
+                Stroke::new(1.0, G2),
+            );
+            let px = cx + sx.clamp(-1.0, 1.0) as f32 * (r.width() / 2.0 - 8.0);
+            let py = cy - sy.clamp(-1.0, 1.0) as f32 * (r.height() / 2.0 - 8.0);
+            let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
+            p.circle_filled(Pos2::new(px, py), 5.0, if moved { BLU } else { MUT });
+        }
+        p.text(
+            Pos2::new(x0 + 12.0, rect.top() + 64.0),
+            Align2::LEFT_CENTER,
+            theme_elide(ui, &detail, &mono(9.0), pad_w - 20.0),
+            mono(9.0),
+            detail_tone.fg(),
+        );
+    }
+
+    fn draw_center(&mut self, ui: &mut Ui, rect: Rect) {
+        let ctx = ui.ctx().clone();
+        self.pump_demo(rect);
+        self.take_frame(&ctx, rect);
+        if let Some(tex) = &self.video_tex {
+            paint_video(&ui.painter_at(rect), tex, rect, self.settings.video_fill);
+        }
+        {
+            let info = HudInfo {
+                snap: Some(&self.snapshot),
+                video_live: self.video_live,
+                fps: self.fps,
+                video_res: self.video_src.unwrap_or((0, 0)),
+                batt_land_soc: self.settings.batt_land_soc,
+                rec_secs: self.rec_since.map(|t| t.elapsed().as_secs_f64()),
+                hud_on: self.settings.hud,
+                sticks: format::sticks_view(
+                    Some(&self.snapshot),
+                    self.pad_reading.as_ref(),
+                    self.key_axes,
+                    false,
+                )
+                .0,
+                toast: None,
+                takeoff_refusal: &self.snapshot.takeoff_refusal,
+                dry: self.dry,
+            };
+            hud::draw(&ui.painter_at(rect), rect, &info);
+        }
+        if !self.video_live && !self.menu_open {
+            self.draw_connection_card(ui, rect);
+        }
+        if self.menu_open {
+            menu::show(self, ui, rect);
+        }
+        self.draw_confirm(ui, rect);
+        self.trim_toasts();
+        if let Some((text, tone)) = self.current_toast() {
+            hud::draw_toast_overlay(&ui.painter_at(rect), rect, &text, tone);
+        }
+    }
+
+    fn draw_connection_card(&mut self, ui: &mut Ui, rect: Rect) {
+        #[derive(Clone, Copy)]
+        enum CardAction {
+            Connect,
+            Advanced,
+            Cancel,
+            RecoverVideo,
+            Disconnect,
+            Repair,
+        }
+        let lost =
+            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
+        let mode = if self.snapshot.stage == Stage::Live {
+            if format::cold_recovery_required(Some(&self.snapshot)) {
+                "recovery"
+            } else if self.snapshot.control_ready() {
+                "video"
+            } else {
+                "connecting"
+            }
+        } else if format::in_link(self.snapshot.stage)
+            || (self.banner_stage != "idle"
+                && format::FLOW_STAGES.contains(&self.banner_stage.as_str()))
+        {
+            "connecting"
+        } else {
+            "idle"
+        };
+        let (mut title, tone, text) = format::connection_summary(
+            Some(&self.snapshot),
+            &self.banner_stage,
+            &self.banner_text,
+            self.video_live,
+            self.fps,
+        );
+        if mode == "idle" && (self.banner_stage == "error" || self.snapshot.stage == Stage::Error) {
+            title = "NO SE PUDO CONECTAR".into();
+        }
+        let frozen = self.snapshot.stage == Stage::Live && !self.video_live && !lost;
+        let no_ip = text.contains("No se obtuvo IP")
+            || self.snapshot.error.contains("No se obtuvo IP")
+            || self.banner_text.contains("No se obtuvo IP");
+        let recovery = format::cold_recovery_required(Some(&self.snapshot));
+        let steps = if recovery {
+            format::cold_recovery_steps(no_ip)
+        } else {
+            format::checklist_items(Some(&self.snapshot), &self.banner_stage)
+        };
+        let stages =
+            format::pipeline_states(Some(&self.snapshot), &self.banner_stage, self.video_live);
+        let card_w = 620.0f32.min(rect.width() - 16.0);
+        let card_h = 536.0f32.min(rect.height() - 16.0);
+        let card = Rect::from_center_size(rect.center(), Vec2::new(card_w, card_h));
+        let mut action: Option<CardAction> = None;
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(card)
+                .layout(Layout::top_down(egui::Align::Min)),
+            |ui| {
+                egui::Frame::new()
+                    .fill(G1)
+                    .stroke(Stroke::new(1.0, G2))
+                    .corner_radius(CornerRadius::same(RADIUS_PANEL))
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        let inner_w = card_w - 32.0;
+                        ui.set_width(inner_w);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&title).font(head(22.0)).color(tone.fg()));
+                            if frozen {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        widgets::chip(
+                                            ui,
+                                            "VÍDEO CONGELADO",
+                                            Tone::Warn,
+                                            24.0,
+                                            head(10.0),
+                                        );
+                                    },
+                                );
+                            }
+                        });
+                        ui.label(RichText::new(&text).font(proportional(12.0)).color(MUT));
+                        let actions_h = if mode == "idle" { 108.0 } else { 58.0 };
+                        let body_h = (ui.available_height() - actions_h - 6.0).max(120.0);
+                        ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .max_height(body_h)
+                            .show(ui, |ui| {
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    let col = (inner_w - 4.0 * 10.0) / 5.0;
+                                    for (name, ok) in stages {
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col, 30.0),
+                                            Layout::top_down(egui::Align::Min),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(name)
+                                                        .font(mono_bold(9.0))
+                                                        .color(if ok { GRN } else { MUT }),
+                                                );
+                                                let (r, _) = ui.allocate_exact_size(
+                                                    Vec2::new(col, 3.0),
+                                                    Sense::hover(),
+                                                );
+                                                ui.painter().rect_filled(
+                                                    r,
+                                                    CornerRadius::ZERO,
+                                                    if ok { GRN } else { G2 },
+                                                );
+                                            },
+                                        );
+                                        ui.add_space(10.0);
+                                    }
+                                });
+                                ui.add_space(10.0);
+                                for (item, state) in &steps {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(state.mark())
+                                                .font(mono_bold(11.0))
+                                                .color(state.color()),
+                                        );
+                                        ui.label(
+                                            RichText::new(item).font(proportional(11.0)).color(
+                                                if *state == format::CheckState::Pending {
+                                                    MUT
+                                                } else {
+                                                    TXT
+                                                },
+                                            ),
+                                        );
+                                    });
+                                }
+                            });
+                        ui.add_space(6.0);
+                        match mode {
+                            "idle" => {
+                                if widgets::touch(
+                                    ui,
+                                    Vec2::new(inner_w, 52.0),
+                                    "CONECTAR",
+                                    "Automático: Bluetooth + Wi-Fi + datos",
+                                    Kind::Primary,
+                                    13.0,
+                                    0.0,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    action = Some(CardAction::Connect);
+                                }
+                                ui.horizontal(|ui| {
+                                    let w = (inner_w - 6.0) / 2.0;
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 44.0),
+                                        "AVANZADO",
+                                        "Wi-Fi manual y solo UDP",
+                                        Kind::Ghost,
+                                        11.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::Advanced);
+                                    }
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 44.0),
+                                        "DESCONECTAR",
+                                        "",
+                                        Kind::Ghost,
+                                        11.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::Disconnect);
+                                    }
+                                });
+                            }
+                            "connecting" => {
+                                if widgets::touch(
+                                    ui,
+                                    Vec2::new(inner_w, 52.0),
+                                    "CANCELAR",
+                                    "desconectar",
+                                    Kind::Normal,
+                                    13.0,
+                                    0.0,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    action = Some(CardAction::Cancel);
+                                }
+                            }
+                            "video" => {
+                                ui.horizontal(|ui| {
+                                    let w = (inner_w - 6.0) / 2.0;
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 52.0),
+                                        "RECUPERAR VÍDEO",
+                                        "si no arranca o se congela",
+                                        Kind::Normal,
+                                        12.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::RecoverVideo);
+                                    }
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 52.0),
+                                        "DESCONECTAR",
+                                        "",
+                                        Kind::Normal,
+                                        12.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::Disconnect);
+                                    }
+                                });
+                            }
+                            _ => {
+                                ui.horizontal(|ui| {
+                                    let w = (inner_w - 6.0) / 2.0;
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 52.0),
+                                        "REINTENTAR BLUETOOTH",
+                                        "nueva autorización",
+                                        Kind::Primary,
+                                        12.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::Repair);
+                                    }
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(w, 52.0),
+                                        "DESCONECTAR",
+                                        "",
+                                        Kind::Normal,
+                                        12.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::Disconnect);
+                                    }
+                                });
+                            }
+                        }
+                    });
+            },
+        );
+        match action {
+            Some(CardAction::Connect) => self.connect(ConnectKind::Ble),
+            Some(CardAction::Advanced) => {
+                self.menu_open = true;
+                self.menu_tab = Tab::Connection;
+            }
+            Some(CardAction::Cancel) => {
+                self.controller.disconnect(true);
+                self.toast("Conexión cancelada", Tone::Quiet);
+            }
+            Some(CardAction::RecoverVideo) => self.request_keyframe(),
+            Some(CardAction::Disconnect) => self.disconnect(),
+            Some(CardAction::Repair) => self.repair_ble(),
+            None => {}
+        }
+    }
+
+    fn draw_confirm(&mut self, ui: &mut Ui, rect: Rect) {
+        let Some(c) = self.confirm.clone() else {
+            return;
+        };
+        ui.painter_at(rect)
+            .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
+        let card = Rect::from_center_size(
+            rect.center(),
+            Vec2::new(
+                544.0f32.min(rect.width() - 16.0),
+                300.0f32.min(rect.height() - 16.0),
+            ),
+        );
+        let mut cancel = false;
+        let mut ok = false;
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(card)
+                .layout(Layout::top_down(egui::Align::Min)),
+            |ui| {
+                egui::Frame::new()
+                    .fill(G1)
+                    .stroke(Stroke::new(1.0, if c.danger { RED } else { G2 }))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(egui::Margin::same(22))
+                    .show(ui, |ui| {
+                        ui.set_min_size(card.size() - Vec2::splat(44.0));
+                        ui.label(RichText::new(&c.title).font(head(24.0)).color(if c.danger {
+                            RED_HI
+                        } else {
+                            TXT
+                        }));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&c.text).font(proportional(13.0)).color(TXT));
+                        let y = ui.available_height() - 56.0;
+                        if y > 0.0 {
+                            ui.add_space(y);
+                        }
+                        ui.horizontal(|ui| {
+                            if widgets::touch(
+                                ui,
+                                Vec2::new(150.0, 56.0),
+                                "CANCELAR",
+                                "Esc",
+                                Kind::Ghost,
+                                13.0,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                cancel = true;
+                            }
+                            let w = ui.available_width().min(240.0);
+                            if widgets::touch(
+                                ui,
+                                Vec2::new(w, 56.0),
+                                &c.ok,
+                                "",
+                                if c.danger {
+                                    Kind::Danger
+                                } else {
+                                    Kind::Primary
+                                },
+                                14.0,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                ok = true;
+                            }
+                        });
+                    });
+            },
+        );
+        if cancel {
+            self.confirm = None;
+        }
+        if ok {
+            self.confirm = None;
+            self.run_confirm(c.action);
+        }
+    }
+}
+
+fn draw_hold_ring(ui: &Ui, rect: Rect, progress: f64) {
+    let p = ui.painter_at(rect);
+    let r = rect.shrink(3.0);
+    let center = r.center();
+    let radius = (r.width().min(r.height()) / 2.0).max(4.0);
+    let steps = 40;
+    let n = ((progress.clamp(0.0, 1.0) * steps as f64) as usize).max(1);
+    let mut pts = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let a = -std::f32::consts::FRAC_PI_2 + (i as f32 / steps as f32) * std::f32::consts::TAU;
+        pts.push(center + Vec2::new(a.cos(), a.sin()) * radius);
+    }
+    p.add(egui::Shape::line(pts, Stroke::new(3.0, RED_HI)));
+}
+
+fn paint_chip_icon(ui: &Ui, rect: Rect, text: &str, tone: Tone, icon: Option<&str>) {
+    let (fill, line, fg) = tone.colors();
+    let p = ui.painter_at(rect);
+    p.rect(
+        rect,
+        CornerRadius::same(5),
+        fill,
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    let font = head(10.0);
+    let icon_w = if icon.is_some() { 16.0 } else { 0.0 };
+    let room = (rect.width() - 16.0 - icon_w).max(20.0);
+    let shown = theme_elide(ui, text, &font, room);
+    let galley = p.layout_no_wrap(shown, font, fg);
+    let total = icon_w + galley.size().x;
+    let start = rect.center().x - total / 2.0;
+    if let Some(name) = icon {
+        widgets::icon(&p, name, Pos2::new(start + 6.0, rect.center().y), 12.0, fg);
+    }
+    p.galley(
+        Pos2::new(start + icon_w, rect.center().y - galley.size().y / 2.0),
+        galley,
+        fg,
+    );
+}
+
+fn theme_elide(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> String {
+    elide(ui, text, font, max_w)
+}
+
+impl eframe::App for CometaApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.pending_ctx = Some(ctx.clone());
+        self.pre_frame(&ctx);
+        self.handle_keys(&ctx);
+        self.write_keyboard(&ctx);
+        egui::Panel::top("topbar")
+            .exact_size(TOPBAR_H)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(G0))
+            .show(ui, |ui| self.draw_topbar(ui));
+        egui::Panel::bottom("telemetry")
+            .exact_size(TELE_H)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(G0))
+            .show(ui, |ui| self.draw_telemetry(ui));
+        egui::Panel::left("flight_rail")
+            .exact_size(crate::app::RAIL_L)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(G0)
+                    .inner_margin(egui::Margin::symmetric(8, 4)),
+            )
+            .show(ui, |ui| self.draw_left_rail(ui));
+        egui::Panel::right("camera_rail")
+            .exact_size(crate::app::RAIL_R)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(G0)
+                    .inner_margin(egui::Margin::symmetric(8, 4)),
+            )
+            .show(ui, |ui| self.draw_right_rail(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(G0))
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                self.draw_center(ui, rect);
+            });
+        ctx.request_repaint_after(Duration::from_millis(16));
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        G0.to_normalized_gamma_f32()
+    }
+}
+
+const RAIL_L: f32 = 136.0;
+const RAIL_R: f32 = 118.0;

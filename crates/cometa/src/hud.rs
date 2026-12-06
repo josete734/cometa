@@ -1,0 +1,461 @@
+//! HUD sobre el vídeo: esquinas del visor, cinta de rumbo, horizonte artificial,
+//! indicadores de sticks, avisos y mensajes de interbloqueo. Port de `_draw_hud`,
+//! `_draw_heading` y `_draw_horizon` de `display.py`.
+
+use cometa_core::session::Snapshot;
+use cometa_core::telemetry::{compass_label, mode_label};
+use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
+
+use crate::theme::*;
+
+pub struct HudInfo<'a> {
+    pub snap: Option<&'a Snapshot>,
+    pub video_live: bool,
+    pub fps: f32,
+    pub video_res: (u32, u32),
+    pub batt_land_soc: u8,
+    /// Segundos desde que empezó la grabación (None = no grabando).
+    pub rec_secs: Option<f64>,
+    pub hud_on: bool,
+    pub sticks: [f64; 4],
+    pub toast: Option<(&'a str, Tone)>,
+    /// Última orden de despegue rechazada por la sesión.
+    pub takeoff_refusal: &'a str,
+    pub dry: bool,
+}
+
+fn shadow_text(
+    painter: &Painter,
+    pos: Pos2,
+    align: Align2,
+    text: &str,
+    font: FontId,
+    color: Color32,
+) {
+    for d in [
+        Vec2::new(-1.0, -1.0),
+        Vec2::new(1.0, -1.0),
+        Vec2::new(-1.0, 1.0),
+        Vec2::new(1.0, 1.0),
+    ] {
+        painter.text(pos + d, align, text, font.clone(), Color32::BLACK);
+    }
+    painter.text(pos, align, text, font, color);
+}
+
+fn line(painter: &Painter, pts: &[Pos2], color: Color32, width: f32) {
+    painter.add(egui::Shape::line(
+        pts.to_vec(),
+        Stroke::new(width + 2.0, Color32::BLACK),
+    ));
+    painter.add(egui::Shape::line(pts.to_vec(), Stroke::new(width, color)));
+}
+
+fn boxed(painter: &Painter, rect: Rect, fill: Color32, outline: Color32) {
+    painter.rect(
+        rect,
+        CornerRadius::same(6),
+        fill,
+        Stroke::new(1.0, outline),
+        StrokeKind::Inside,
+    );
+}
+
+/// Dibuja todo el HUD dentro de `rect` (el área de vídeo).
+pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
+    let k = (rect.height() / 600.0).clamp(0.6, 2.5);
+    let m = 14.0 * k;
+    // Esquinas del visor: solo enmarcan.
+    let arm = 24.0 * k;
+    for (x, y, dx, dy) in [
+        (rect.left() + m, rect.top() + m, 1.0, 1.0),
+        (rect.right() - m, rect.top() + m, -1.0, 1.0),
+        (rect.left() + m, rect.bottom() - m, 1.0, -1.0),
+        (rect.right() - m, rect.bottom() - m, -1.0, -1.0),
+    ] {
+        let p0 = Pos2::new(x, y);
+        line(
+            painter,
+            &[Pos2::new(x, y + dy * arm), p0, Pos2::new(x + dx * arm, y)],
+            MUT,
+            2.0,
+        );
+    }
+
+    if info.video_live {
+        let h = info.video_res.1;
+        if let Some(osd) = info.snap.and_then(|s| s.osd.as_ref()) {
+            let label = mode_label(&osd.flyc_state_name(), 14);
+            let warn = matches!(
+                label.as_str(),
+                "ATERRIZANDO" | "ATERR. FORZADO" | "VOLVIENDO" | "DESPEGANDO"
+            );
+            let (fill, outline, fg) = if warn {
+                Tone::Warn.colors()
+            } else {
+                Tone::Quiet.colors()
+            };
+            let font = head(10.0 * k);
+            let galley = painter.layout_no_wrap(label, font, fg);
+            let r = Rect::from_min_size(
+                Pos2::new(
+                    rect.left() + m + 10.0 * k,
+                    rect.top() + m + 30.0 * k,
+                ),
+                galley.size() + Vec2::new(16.0 * k, 10.0 * k),
+            );
+            painter.rect(
+                r,
+                CornerRadius::same(5),
+                fill,
+                Stroke::new(1.0, outline),
+                StrokeKind::Inside,
+            );
+            painter.galley(r.min + Vec2::new(8.0 * k, 5.0 * k), galley, fg);
+        }
+        let label = if h > 0 {
+            format!("{h}p · {:.0} fps", info.fps)
+        } else {
+            format!("{:.0} fps", info.fps)
+        };
+        let font = mono(10.0 * k);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), TXT);
+        let r = Rect::from_min_size(
+            Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k),
+            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
+        );
+        boxed(painter, r, G0, G2);
+        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, TXT);
+    }
+    if let Some(secs) = info.rec_secs {
+        let label = format!("● REC {}", fmt_secs(secs));
+        let font = mono_bold(10.0 * k);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), RED_HI);
+        let r = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - m - 10.0 * k - galley.size().x - 16.0 * k,
+                rect.top() + m + 8.0 * k,
+            ),
+            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
+        );
+        boxed(painter, r, RED_BG, RED_LINE);
+        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, RED_HI);
+    }
+
+    let Some(snap) = info.snap else {
+        return;
+    };
+    if info.hud_on && info.video_live {
+        if let Some(heading) = snap.heading_deg {
+            draw_heading(painter, rect, heading, k);
+        }
+        if let Some(osd) = &snap.osd {
+            draw_horizon(painter, rect, osd.pitch, osd.roll, k);
+        }
+        draw_sticks(painter, rect, info.sticks, k);
+    }
+    // Avisos: siempre visibles (aunque el HUD esté apagado) porque son de vuelo.
+    let (msg, tone, lost) = crate::format::warning_message(Some(snap), info.batt_land_soc);
+    if !msg.is_empty() {
+        draw_warning(painter, rect, &msg, tone, lost, k);
+    } else if !info.takeoff_refusal.is_empty() {
+        draw_warning(painter, rect, info.takeoff_refusal, Tone::Warn, false, k);
+    }
+    if snap.awaiting_neutral && !info.dry {
+        // El HUD del original lo pinta dentro del aviso; aquí se refuerza como banda propia.
+        let culprit = if snap.neutral_culprit.is_empty() {
+            "CENTRA STICKS Y SUELTA BOTONES".to_string()
+        } else {
+            snap.neutral_culprit.to_uppercase()
+        };
+        draw_band(
+            painter,
+            rect,
+            &format!("{culprit} — 0,25 s en neutro para activar los controles"),
+            Tone::Warn,
+            k,
+            rect.top() + 148.0 * k,
+        );
+    }
+    draw_toast(painter, rect, info.toast, k);
+}
+
+fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool, k: f32) {
+    let (fill, outline, fg) = tone.colors();
+    let y = rect.top() + 104.0 * k;
+    if lost {
+        let band = Rect::from_min_max(
+            Pos2::new(rect.left() + 16.0 * k, y - 24.0 * k),
+            Pos2::new(rect.right() - 16.0 * k, y + 24.0 * k),
+        );
+        boxed(painter, band, fill, fg);
+        painter.text(
+            band.center(),
+            Align2::CENTER_CENTER,
+            msg,
+            head(17.0 * k),
+            fg,
+        );
+        return;
+    }
+    let font = head(13.0 * k);
+    let galley = painter.layout_no_wrap(msg.to_string(), font.clone(), fg);
+    let half = (galley.size().x / 2.0 + 20.0 * k).min(rect.width() / 2.0 - 8.0 * k);
+    let band = Rect::from_center_size(
+        Pos2::new(rect.center().x, y),
+        Vec2::new(half * 2.0, 36.0 * k),
+    );
+    boxed(painter, band, fill, outline);
+    painter.galley(
+        Pos2::new(
+            rect.center().x - galley.size().x / 2.0,
+            y - galley.size().y / 2.0,
+        ),
+        galley,
+        fg,
+    );
+}
+
+fn draw_band(painter: &Painter, rect: Rect, msg: &str, tone: Tone, k: f32, y: f32) {
+    let (fill, outline, fg) = tone.colors();
+    let font = head(12.0 * k);
+    let galley = painter.layout_no_wrap(msg.to_string(), font, fg);
+    let half = (galley.size().x / 2.0 + 16.0 * k).min(rect.width() / 2.0 - 8.0 * k);
+    let band = Rect::from_center_size(
+        Pos2::new(rect.center().x, y),
+        Vec2::new(half * 2.0, 32.0 * k),
+    );
+    boxed(painter, band, fill, outline);
+    painter.galley(
+        Pos2::new(
+            rect.center().x - galley.size().x / 2.0,
+            y - galley.size().y / 2.0,
+        ),
+        galley,
+        fg,
+    );
+}
+
+fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32) {
+    if let Some((text, tone)) = toast {
+        draw_toast_scaled(painter, rect, text, tone, k);
+    }
+}
+
+/// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).
+pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone) {
+    let k = (rect.height() / 600.0).clamp(0.6, 2.5);
+    draw_toast_scaled(painter, rect, text, tone, k);
+}
+
+fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32) {
+    let (fill, outline, fg) = tone.colors();
+    let font = proportional(13.0 * k);
+    let galley = painter.layout(
+        text.to_string(),
+        font,
+        fg,
+        (rect.width() - 120.0 * k).max(120.0),
+    );
+    let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
+    let center = Pos2::new(rect.center().x, rect.bottom() - 34.0 * k);
+    let r = Rect::from_center_size(
+        center,
+        size.min(Vec2::new(rect.width() - 24.0 * k, 80.0 * k)),
+    );
+    painter.rect(
+        r,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(1.0, outline),
+        StrokeKind::Inside,
+    );
+    painter.galley(
+        Pos2::new(r.left() + 12.0 * k, center.y - galley.size().y / 2.0),
+        galley,
+        fg,
+    );
+}
+
+fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
+    let cx = rect.center().x;
+    let cy = rect.top() + 30.0 * k;
+    let half = (230.0 * k).min(rect.width() / 4.0);
+    let ppd = half / 60.0;
+    let base = heading.floor() as i64;
+    for deg in (base - 60)..=(base + 60) {
+        if deg % 5 != 0 {
+            continue;
+        }
+        let dx = (deg as f64 - heading) * ppd as f64;
+        if dx.abs() > (half - 8.0 * k) as f64 {
+            continue;
+        }
+        let x = cx + dx as f32;
+        let major = deg % 15 == 0;
+        line(
+            painter,
+            &[
+                Pos2::new(x, cy + 15.0 * k),
+                Pos2::new(x, cy + if major { 5.0 } else { 10.0 } * k),
+            ],
+            if major { TXT } else { MUT },
+            1.0,
+        );
+        if deg % 30 == 0 {
+            let d = deg.rem_euclid(360);
+            let label = match d {
+                0 => "N".to_string(),
+                90 => "E".to_string(),
+                180 => "S".to_string(),
+                270 => "O".to_string(),
+                _ => format!("{d}"),
+            };
+            let cardinal = d % 90 == 0;
+            shadow_text(
+                painter,
+                Pos2::new(x, cy - 5.0 * k),
+                Align2::CENTER_CENTER,
+                &label,
+                if cardinal {
+                    head(11.0 * k)
+                } else {
+                    mono(10.0 * k)
+                },
+                if cardinal { TXT } else { MUT },
+            );
+        }
+    }
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(cx - 7.0 * k, cy + 17.0 * k),
+            Pos2::new(cx + 7.0 * k, cy + 17.0 * k),
+            Pos2::new(cx, cy + 7.0 * k),
+        ],
+        TXT,
+        Stroke::new(1.0, Color32::BLACK),
+    ));
+    let label = format!("{heading:03.0}° {}", compass_label(Some(heading)));
+    let font = mono_bold(10.0 * k);
+    let galley = painter.layout_no_wrap(label, font, TXT);
+    let r = Rect::from_center_size(
+        Pos2::new(cx, cy + 31.0 * k),
+        galley.size() + Vec2::new(20.0 * k, 12.0 * k),
+    );
+    boxed(painter, r, G0, G2);
+    painter.galley(r.center() - galley.size() / 2.0, galley, TXT);
+}
+
+fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let rad = (-roll as f32).to_radians();
+    let (cos, sin) = (rad.cos(), rad.sin());
+    let ppd = rect.height() / 90.0;
+
+    let seg = |offset: f64, x_in: f32, x_out: f32, width: f32, label: &str| {
+        let dy = offset as f32 * ppd;
+        if dy.abs() > rect.height() * 0.42 {
+            return;
+        }
+        for sgn in [-1.0f32, 1.0] {
+            let mut pts = Vec::new();
+            for along in [x_in, x_out] {
+                let a = sgn * along;
+                pts.push(Pos2::new(cx + a * cos + dy * sin, cy + a * sin - dy * cos));
+            }
+            line(painter, &pts, TXT, width);
+        }
+        if !label.is_empty() {
+            let a = x_out + 16.0 * k;
+            shadow_text(
+                painter,
+                Pos2::new(cx + a * cos + dy * sin, cy + a * sin - dy * cos),
+                Align2::CENTER_CENTER,
+                label,
+                mono(10.0 * k),
+                TXT,
+            );
+        }
+    };
+    let length = (rect.width() * 0.22).min(230.0 * k);
+    seg(-pitch, 60.0 * k, length, 2.0, "");
+    for step in [-20.0, -10.0, 10.0, 20.0] {
+        seg(
+            step - pitch,
+            34.0 * k,
+            70.0 * k,
+            2.0,
+            &format!("{:.0}", step.abs()),
+        );
+    }
+    // Retícula fija del dron.
+    let (a, b, d) = (48.0 * k, 20.0 * k, 10.0 * k);
+    let wings = [
+        Pos2::new(cx - a, cy),
+        Pos2::new(cx - b, cy),
+        Pos2::new(cx - d, cy + d),
+        Pos2::new(cx, cy),
+        Pos2::new(cx + d, cy + d),
+        Pos2::new(cx + b, cy),
+        Pos2::new(cx + a, cy),
+    ];
+    line(painter, &wings, TXT, 2.0);
+    let label = format!("R {roll:+.0}°  P {pitch:+.0}°").replace('-', "−");
+    let font = mono(10.0 * k);
+    let galley = painter.layout_no_wrap(label, font, TXT);
+    let r = Rect::from_center_size(
+        Pos2::new(cx, cy + 28.0 * k),
+        galley.size() + Vec2::new(20.0 * k, 10.0 * k),
+    );
+    boxed(painter, r, G0, G2);
+    painter.galley(r.center() - galley.size() / 2.0, galley, TXT);
+}
+
+fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
+    let pw = 65.0 * k;
+    let ph = 62.0 * k;
+    let inset = 8.0 * k;
+    let knob = 9.0 * k;
+    let y0 = rect.bottom() - ph - 22.0 * k;
+    for i in 0..2 {
+        let (sx, sy) = if i == 0 {
+            (vals[0], vals[1])
+        } else {
+            (vals[2], vals[3])
+        };
+        let x0 = rect.left() + 18.0 * k + i as f32 * (pw + 10.0 * k);
+        let r = Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(pw, ph));
+        painter.rect(
+            r,
+            CornerRadius::same(8),
+            Color32::from_black_alpha(120),
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+        let cx = r.center().x;
+        let cy = r.center().y;
+        painter.line_segment(
+            [
+                Pos2::new(r.left() + inset, cy),
+                Pos2::new(r.right() - inset, cy),
+            ],
+            Stroke::new(1.0, G2),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(cx, r.top() + inset),
+                Pos2::new(cx, r.bottom() - inset),
+            ],
+            Stroke::new(1.0, G2),
+        );
+        let px = cx + (sx.clamp(-1.0, 1.0) as f32) * (pw / 2.0 - 12.0 * k);
+        let py = cy - (sy.clamp(-1.0, 1.0) as f32) * (ph / 2.0 - 12.0 * k);
+        let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
+        painter.circle_filled(Pos2::new(px, py), knob, if moved { BLU } else { MUT });
+    }
+}
+
+fn fmt_secs(seconds: f64) -> String {
+    cometa_core::telemetry::fmt_clock(Some(seconds))
+}

@@ -98,10 +98,6 @@ pub fn head(size: f32) -> FontId {
     FontId::new(size, family("GeistSemiBold"))
 }
 
-pub fn bold(size: f32) -> FontId {
-    FontId::new(size, family("GeistBold"))
-}
-
 pub fn mono(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
 }
@@ -127,50 +123,52 @@ pub fn install(ctx: &egui::Context) {
             Arc::new(egui::FontData::from_static(data)),
         );
     }
-    let regular = vec!["geist-regular".to_string()];
-    let fallbacks = vec![
-        "geist-regular".to_string(),
-        "geist-medium".to_string(),
-        "geist-semibold".to_string(),
-        "geist-bold".to_string(),
-    ];
-    fonts
+    // Geist delante, pero conservando las fuentes de serie como respaldo: así no
+    // desaparecen glifos que Geist no trae (≤, ✓, flechas, emoji).
+    let prop_fallback = fonts
         .families
-        .insert(FontFamily::Proportional, fallbacks.clone());
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let mono_fallback = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let mut prop = vec!["geist-regular".to_string()];
+    prop.extend(prop_fallback.iter().cloned());
+    fonts.families.insert(FontFamily::Proportional, prop);
+    let mut mono_list = vec!["geistmono-regular".to_string()];
+    mono_list.extend(mono_fallback.iter().cloned());
+    fonts.families.insert(FontFamily::Monospace, mono_list);
+    let custom = |first: &str, second: &str| -> Vec<String> {
+        let mut list = vec![first.to_string(), second.to_string()];
+        list.extend(prop_fallback.iter().cloned());
+        list
+    };
     fonts.families.insert(
         family("GeistMedium"),
-        vec!["geist-medium".into(), "geist-regular".into()],
+        custom("geist-medium", "geist-regular"),
     );
     fonts.families.insert(
         family("GeistSemiBold"),
-        vec![
-            "geist-semibold".into(),
-            "geist-medium".into(),
-            "geist-regular".into(),
-        ],
+        custom("geist-semibold", "geist-medium"),
     );
-    fonts.families.insert(
-        family("GeistBold"),
-        vec![
-            "geist-bold".into(),
-            "geist-semibold".into(),
-            "geist-regular".into(),
-        ],
-    );
-    let mono_fallback = vec![
-        "geistmono-regular".to_string(),
-        "geistmono-medium".to_string(),
-        "geistmono-semibold".to_string(),
-    ];
-    fonts.families.insert(FontFamily::Monospace, mono_fallback);
-    fonts.families.insert(
-        family("GeistMonoSemiBold"),
-        vec!["geistmono-semibold".into(), "geistmono-regular".into()],
-    );
-    let _ = regular;
+    fonts
+        .families
+        .insert(family("GeistBold"), custom("geist-bold", "geist-semibold"));
+    fonts.families.insert(family("GeistMonoSemiBold"), {
+        let mut list = vec![
+            "geistmono-semibold".to_string(),
+            "geistmono-regular".to_string(),
+        ];
+        list.extend(mono_fallback.iter().cloned());
+        list
+    });
     ctx.set_fonts(fonts);
 
-    let mut style = (*ctx.style()).clone();
+    ctx.set_theme(egui::Theme::Dark);
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style
         .text_styles
         .insert(egui::TextStyle::Body, proportional(13.0));
@@ -191,7 +189,7 @@ pub fn install(ctx: &egui::Context) {
     // Legion Go: nada táctil por debajo de 38 px de alto.
     style.spacing.interact_size.y = 38.0;
     style.visuals = visuals();
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 fn visuals() -> egui::Visuals {

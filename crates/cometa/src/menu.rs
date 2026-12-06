@@ -1,0 +1,1099 @@
+//! Menú táctil en capa sobre el vídeo. Pestañas del port: CONEXIÓN · AJUSTES ·
+//! REGISTRO · REPLAY · MANDO. Los raíles siguen accesibles para poder aterrizar.
+
+use cometa_core::replay::load_csv;
+use cometa_core::sticks::BUTTON_NAMES;
+use cometa_core::video::RgbFrame;
+use egui::{
+    Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2,
+};
+
+use crate::app::CometaApp;
+use crate::controller::ConnectKind;
+use crate::format::{self, CheckState};
+use crate::theme::*;
+use crate::widgets::{self, Kind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Connection,
+    Settings,
+    Log,
+    Replay,
+    Pad,
+}
+
+impl Tab {
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Connection => "CONEXIÓN",
+            Tab::Settings => "AJUSTES",
+            Tab::Log => "REGISTRO",
+            Tab::Replay => "REPLAY",
+            Tab::Pad => "MANDO",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogFilter {
+    #[default]
+    All,
+    Info,
+    Warn,
+    Error,
+}
+
+impl LogFilter {
+    fn label(self) -> &'static str {
+        match self {
+            LogFilter::All => "TODOS",
+            LogFilter::Info => "INFO",
+            LogFilter::Warn => "AVISOS",
+            LogFilter::Error => "ERRORES",
+        }
+    }
+
+    fn min_level(self) -> cometa_core::logbuf::Level {
+        use cometa_core::logbuf::Level;
+        match self {
+            LogFilter::All => Level::Debug,
+            LogFilter::Info => Level::Info,
+            LogFilter::Warn => Level::Warn,
+            LogFilter::Error => Level::Error,
+        }
+    }
+}
+
+pub struct ReplayView {
+    pub name: String,
+    pub data: cometa_core::replay::ReplayData,
+}
+
+/// Dibuja el menú completo dentro de `rect` (el área central, sobre el vídeo).
+pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS_PANEL),
+        G0.gamma_multiply(0.96),
+        Stroke::new(1.0, G2),
+        StrokeKind::Inside,
+    );
+    let area = rect.shrink(12.0);
+    let nav_w = 150.0f32.min(area.width() * 0.28);
+    let nav = Rect::from_min_size(area.min, Vec2::new(nav_w, area.height()));
+    let body = Rect::from_min_max(Pos2::new(nav.right() + 12.0, area.top()), area.max);
+    // Columna de pestañas.
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(nav)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for tab in [
+                Tab::Connection,
+                Tab::Settings,
+                Tab::Log,
+                Tab::Replay,
+                Tab::Pad,
+            ] {
+                let kind = if app.menu_tab == tab {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                };
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), 44.0),
+                    tab.label(),
+                    "",
+                    kind,
+                    12.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.menu_tab = tab;
+                }
+            }
+            let y = nav.bottom() - 46.0;
+            let close = Rect::from_min_size(Pos2::new(nav.left(), y), Vec2::new(nav.width(), 46.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(close), |ui| {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), 46.0),
+                    "CERRAR",
+                    "Esc",
+                    Kind::Normal,
+                    13.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.menu_open = false;
+                }
+            });
+        },
+    );
+    // Contenido.
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(body)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            egui::Frame::new()
+                .fill(G1)
+                .stroke(Stroke::new(1.0, G2))
+                .corner_radius(CornerRadius::same(RADIUS_PANEL))
+                .inner_margin(egui::Margin::same(14))
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| match app.menu_tab {
+                            Tab::Connection => connection(app, ui),
+                            Tab::Settings => settings(app, ui),
+                            Tab::Log => log(app, ui),
+                            Tab::Replay => replay(app, ui),
+                            Tab::Pad => pad(app, ui),
+                        });
+                });
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
+// CONEXIÓN
+// ---------------------------------------------------------------------------
+
+fn connection(app: &mut CometaApp, ui: &mut Ui) {
+    let (title, tone, text) = format::connection_summary(
+        Some(&app.snapshot),
+        &app.banner_stage,
+        &app.banner_text,
+        app.video_live,
+        app.fps,
+    );
+    widgets::section(ui, "ESTADO", |ui| {
+        ui.label(egui::RichText::new(title).font(head(18.0)).color(tone.fg()));
+        ui.label(
+            egui::RichText::new(text)
+                .font(proportional(11.0))
+                .color(MUT),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (name, ok) in
+                format::pipeline_states(Some(&app.snapshot), &app.banner_stage, app.video_live)
+            {
+                widgets::chip(
+                    ui,
+                    &format!("● {name}"),
+                    if ok { Tone::Ok } else { Tone::Off },
+                    24.0,
+                    head(10.0),
+                );
+            }
+        });
+        ui.add_space(6.0);
+        for (item, state) in format::checklist_items(Some(&app.snapshot), &app.banner_stage) {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(state.mark())
+                        .font(mono_bold(11.0))
+                        .color(state.color()),
+                );
+                ui.label(egui::RichText::new(item).font(proportional(11.0)).color(
+                    if state == CheckState::Pending {
+                        MUT
+                    } else {
+                        TXT
+                    },
+                ));
+            });
+        }
+    });
+    ui.add_space(10.0);
+    widgets::section(ui, "CONECTAR", |ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), 56.0),
+            "CONECTAR POR BLUETOOTH",
+            "empareja y lee la Wi-Fi del dron",
+            Kind::Primary,
+            13.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.connect(ConnectKind::Ble);
+        }
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 6.0) / 2.0;
+            if widgets::touch(
+                ui,
+                Vec2::new(w, 46.0),
+                "DESCONECTAR",
+                "",
+                Kind::Ghost,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.disconnect();
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(w, 46.0),
+                "REEMPAREJAR",
+                "pide el botón del Neo",
+                Kind::Ghost,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.repair_ble();
+            }
+        });
+    });
+    ui.add_space(10.0);
+    widgets::section(ui, "OPCIONES AVANZADAS", |ui| {
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 6.0) / 2.0;
+            if widgets::touch(
+                ui,
+                Vec2::new(w, 50.0),
+                "WI-FI + UDP",
+                "con SSID y clave",
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.connect(ConnectKind::Wifi {
+                    ssid: app.ssid.trim().to_string(),
+                    psk: app.psk.trim().to_string(),
+                });
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(w, 50.0),
+                "SOLO UDP",
+                "ya en su Wi-Fi",
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.connect(ConnectKind::Udp);
+            }
+        });
+    });
+    ui.add_space(10.0);
+    widgets::section(ui, "WI-FI DEL DRON", |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("SSID")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut app.ssid)
+                    .font(mono(13.0))
+                    .desired_width(f32::INFINITY)
+                    .hint_text("DJI-NEO-XXXX"),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("CLAVE")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut app.psk)
+                    .font(mono(13.0))
+                    .password(true)
+                    .desired_width(f32::INFINITY),
+            );
+        });
+        if !cfg!(windows) {
+            ui.label(
+                egui::RichText::new("Teclado en pantalla: solo Windows")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// AJUSTES
+// ---------------------------------------------------------------------------
+
+fn settings(app: &mut CometaApp, ui: &mut Ui) {
+    let s = app.settings.clone();
+    widgets::section(ui, "RESPUESTA DE LOS STICKS", |ui| {
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Ganancia",
+            "Cuánto responde el dron a los sticks",
+            s.gain,
+            0.1,
+            1.0,
+            0.05,
+            &|v| format!("{:.0} %", v * 100.0),
+        ) {
+            app.edit_settings(|s| s.gain = v);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Expo",
+            "Suaviza el centro del stick (precisión)",
+            s.expo,
+            0.0,
+            0.6,
+            0.05,
+            &|v| format!("{:.0} %", v * 100.0),
+        ) {
+            app.edit_settings(|s| s.expo = v);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Zona muerta",
+            "Súbela si el punto se mueve con los sticks sueltos",
+            s.deadzone,
+            0.03,
+            0.25,
+            0.01,
+            &|v| format!("{:.0} %", v * 100.0),
+        ) {
+            app.edit_settings(|s| s.deadzone = v);
+        }
+        ui.label(
+            egui::RichText::new("Modo de sticks")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        if let Some(v) = widgets::segmented(
+            ui,
+            &[
+                ("MODO 2 · DJI".to_string(), 2u8),
+                ("MODO 1".to_string(), 1u8),
+            ],
+            s.mode,
+        ) {
+            app.edit_settings(|s| s.mode = v);
+        }
+        ui.label(
+            egui::RichText::new(if s.mode == 1 {
+                "Izq.  pitch ↕ · yaw ↔\nDer.  throttle ↕ · roll ↔"
+            } else {
+                "Izq.  throttle ↕ · yaw ↔\nDer.  pitch ↕ · roll ↔"
+            })
+            .font(mono(11.0))
+            .color(MUT),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new("Invertir ejes")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (label, key, value) in [
+                ("THROTTLE", 0, s.invert_throttle),
+                ("YAW", 1, s.invert_yaw),
+                ("PITCH", 2, s.invert_pitch),
+                ("ROLL", 3, s.invert_roll),
+            ] {
+                let kind = if value { Kind::Selected } else { Kind::Normal };
+                if widgets::touch(ui, Vec2::new(120.0, 42.0), label, "", kind, 11.0, 0.0, true)
+                    .clicked()
+                {
+                    app.edit_settings(|st| match key {
+                        0 => st.invert_throttle = !st.invert_throttle,
+                        1 => st.invert_yaw = !st.invert_yaw,
+                        2 => st.invert_pitch = !st.invert_pitch,
+                        _ => st.invert_roll = !st.invert_roll,
+                    });
+                }
+            }
+        });
+    });
+    ui.add_space(8.0);
+    widgets::section(ui, "SEGURIDAD", |ui| {
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Aterrizar al bajar de",
+            "Aterrizaje automático al llegar aquí",
+            s.batt_land_soc as f64,
+            5.0,
+            40.0,
+            1.0,
+            &|v| format!("{v:.0} %"),
+        ) {
+            app.edit_settings(|s| s.batt_land_soc = v.round() as u8);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Geocerca · altura máxima",
+            "",
+            s.geofence_alt_m,
+            10.0,
+            120.0,
+            5.0,
+            &|v| format!("{v:.0} m"),
+        ) {
+            app.edit_settings(|s| s.geofence_alt_m = v);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Geocerca · distancia máxima",
+            "Necesita GPS y home point",
+            s.geofence_dist_m,
+            10.0,
+            200.0,
+            5.0,
+            &|v| format!("{v:.0} m"),
+        ) {
+            app.edit_settings(|s| s.geofence_dist_m = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Descender fuera de la geocerca",
+            "Si se supera el límite en un 20 %",
+            s.geofence_land,
+        ) {
+            app.edit_settings(|s| s.geofence_land = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "SEGURO (solo vídeo)",
+            "Sin despegue ni sticks: vídeo y telemetría",
+            app.dry,
+        ) {
+            app.request_dry(v);
+        }
+    });
+    ui.add_space(8.0);
+    widgets::section(ui, "VÍDEO Y CAPTURA", |ui| {
+        if let Some(v) = widgets::switch(
+            ui,
+            "HUD sobre el vídeo",
+            "Horizonte, rumbo y avisos · tecla H",
+            s.hud,
+        ) {
+            app.edit_settings(|s| s.hud = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Vídeo a toda la pantalla",
+            "Recorta los bordes en vez de dejar franjas",
+            s.video_fill,
+        ) {
+            app.edit_settings(|s| s.video_fill = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Render rápido",
+            "Menos CPU y batería, pero el vídeo se ve pixelado",
+            s.fast_render,
+        ) {
+            app.edit_settings(|s| s.fast_render = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Captura del enlace (pcap)",
+            "Todo el tráfico con el dron, para Wireshark",
+            s.capture_link,
+        ) {
+            app.edit_settings(|s| s.capture_link = v);
+        }
+        let recording = app.snapshot.recording;
+        if let Some(_v) = widgets::switch(
+            ui,
+            "Grabar vídeo HEVC",
+            "Flujo crudo del dron · tecla R · botón X",
+            recording,
+        ) {
+            app.toggle_record();
+        }
+        let csv = app.snapshot.csv_active;
+        if let Some(_v) = widgets::switch(
+            ui,
+            "Telemetría CSV",
+            "Cinco registros por segundo para el replay",
+            csv,
+        ) {
+            app.toggle_csv();
+        }
+    });
+    ui.add_space(8.0);
+    widgets::section(ui, "SESIÓN", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(160.0, 46.0),
+                "SALIR DE COMETA",
+                "",
+                Kind::Danger,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.request_exit();
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(160.0, 46.0),
+                "CARPETA DE VUELOS",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.open_user_dir();
+            }
+        });
+    });
+    ui.add_space(8.0);
+    widgets::section(ui, "ACCIONES", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(150.0, 48.0),
+                "FOTO",
+                "A · P",
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.take_photo();
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(170.0, 48.0),
+                "RECUPERAR VÍDEO",
+                "pide un keyframe · K",
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.request_keyframe();
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(170.0, 48.0),
+                "CARPETA DE VUELOS",
+                "fotos, CSV y diagnósticos",
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.open_user_dir();
+            }
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------
+// REGISTRO
+// ---------------------------------------------------------------------------
+
+fn log(app: &mut CometaApp, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Registro").font(head(20.0)).color(TXT));
+        let (warns, errs) = app.log_counts;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} aviso{} · {} error{}",
+                    warns,
+                    if warns == 1 { "" } else { "s" },
+                    errs,
+                    if errs == 1 { "" } else { "es" }
+                ))
+                .font(proportional(12.0))
+                .color(if errs + warns > 0 { AMB } else { MUT }),
+            );
+        });
+    });
+    ui.horizontal_wrapped(|ui| {
+        for filter in [
+            LogFilter::All,
+            LogFilter::Info,
+            LogFilter::Warn,
+            LogFilter::Error,
+        ] {
+            let kind = if app.log_filter == filter {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if widgets::touch(
+                ui,
+                Vec2::new(92.0, 40.0),
+                filter.label(),
+                "",
+                kind,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.log_filter = filter;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    let body_h = (ui.available_height() - 64.0).max(120.0);
+    let body = egui::Frame::new()
+        .fill(G0)
+        .stroke(Stroke::new(1.0, G2))
+        .corner_radius(CornerRadius::same(RADIUS))
+        .inner_margin(egui::Margin::same(6));
+    body.show(ui, |ui| {
+        ui.set_min_height(body_h);
+        ScrollArea::vertical()
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .max_height(body_h)
+            .show(ui, |ui| {
+                let min = app.log_filter.min_level();
+                for line in &app.log_lines {
+                    if line.level < min {
+                        continue;
+                    }
+                    let color = match line.level {
+                        cometa_core::logbuf::Level::Debug => MUT,
+                        cometa_core::logbuf::Level::Info => TXT,
+                        cometa_core::logbuf::Level::Warn => AMB,
+                        _ => RED_HI,
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(egui::RichText::new(&line.stamp).font(mono(10.0)).color(MUT));
+                        ui.label(
+                            egui::RichText::new(&line.text)
+                                .font(mono(11.0))
+                                .color(color),
+                        );
+                    });
+                }
+            });
+    });
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        for (label, sub) in [
+            ("COPIAR", "al portapapeles"),
+            ("GUARDAR", "diagnóstico .txt"),
+            ("CARPETA", "de logs"),
+            ("LIMPIAR", "la vista"),
+        ] {
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, 46.0),
+                label,
+                sub,
+                if label == "LIMPIAR" {
+                    Kind::Ghost
+                } else {
+                    Kind::Normal
+                },
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                match label {
+                    "COPIAR" => app.copy_log(ui.ctx()),
+                    "GUARDAR" => app.save_diagnostics(),
+                    "CARPETA" => app.open_config_dir(),
+                    _ => app.clear_log(),
+                }
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// REPLAY
+// ---------------------------------------------------------------------------
+
+fn replay(app: &mut CometaApp, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(170.0, 44.0),
+            "ABRIR CSV…",
+            "",
+            Kind::Normal,
+            12.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.pick_replay();
+        }
+        if let Some(view) = &app.replay {
+            ui.label(egui::RichText::new(&view.name).font(mono(11.0)).color(MUT));
+        }
+    });
+    ui.add_space(6.0);
+    let Some(view) = &app.replay else {
+        ui.label(
+            egui::RichText::new(
+                "Elige un CSV de telemetría (telemetria-*.csv) para ver altitud, batería y enlace.",
+            )
+            .font(proportional(12.0))
+            .color(MUT),
+        );
+        return;
+    };
+    let data = &view.data;
+    if data.is_empty() {
+        ui.label(
+            egui::RichText::new("El CSV está vacío o no tiene el formato esperado.").color(RED_HI),
+        );
+        return;
+    }
+    let xs = &data.ts;
+    plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
+    plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
+    plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
+    let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
+    ui.label(
+        egui::RichText::new(format!("{duration:.1} s · {} muestras", xs.len()))
+            .font(mono(10.0))
+            .color(MUT),
+    );
+}
+
+fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
+    let t0 = xs.first().copied().unwrap_or(0.0);
+    let points: Vec<[f64; 2]> = xs.iter().zip(ys).map(|(x, y)| [x - t0, *y]).collect();
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for y in ys {
+        lo = lo.min(*y);
+        hi = hi.max(*y);
+    }
+    if !hi.is_finite() {
+        lo = 0.0;
+        hi = 1.0;
+    }
+    if hi - lo < 1e-9 {
+        hi = lo + 1.0;
+    }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).font(head(12.0)).color(TXT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new(format!("máx {hi:.1} · mín {lo:.1}"))
+                    .font(mono(10.0))
+                    .color(MUT),
+            );
+        });
+    });
+    egui_plot::Plot::new(id)
+        .height(150.0)
+        .allow_drag(false)
+        .allow_zoom(false)
+        .allow_scroll(false)
+        .show_axes([true, true])
+        .show(ui, |plot_ui| {
+            plot_ui.line(egui_plot::Line::new("", points).color(BLU).width(2.0));
+        });
+    ui.add_space(8.0);
+}
+
+// ---------------------------------------------------------------------------
+// MANDO
+// ---------------------------------------------------------------------------
+
+fn pad(app: &mut CometaApp, ui: &mut Ui) {
+    let reading = app.pad_reading;
+    let slot = reading.and_then(|p| p.slot);
+    ui.label(
+        egui::RichText::new(match (reading, slot) {
+            (Some(_), Some(slot)) => format!("● MANDO CONECTADO · XInput #{slot}"),
+            (Some(_), None) => "● MANDO CONECTADO".to_string(),
+            (None, _) => "● SIN MANDO (XInput)".to_string(),
+        })
+        .font(head(13.0))
+        .color(if reading.is_some() { GRN } else { AMB }),
+    );
+    if let Some(p) = reading {
+        ui.label(
+            egui::RichText::new(format!(
+                "paquete {} · LT {:.2} · RT {:.2} · botones {:#06x}",
+                p.packet, p.lt, p.rt, p.buttons
+            ))
+            .font(mono(10.0))
+            .color(MUT),
+        );
+    }
+    if let Some(snap) = app.controller.snapshot() {
+        let [r, pch, t, y] = snap.last_sticks;
+        ui.label(
+            egui::RichText::new(format!(
+                "SALIDA · roll {r} · pitch {pch} · gas {t} · yaw {y}\n{} {:.0} % · expo {:.0} % · MODO {} · {}",
+                if snap.sport_mode { "SPORT" } else { "NORMAL" },
+                snap.gain * 100.0,
+                app.settings.expo * 100.0,
+                app.settings.mode,
+                if snap.awaiting_neutral {
+                    "NEUTRO REQUERIDO"
+                } else {
+                    "NEUTRO CORRECTO"
+                }
+            ))
+            .font(mono(10.0))
+            .color(if snap.awaiting_neutral { AMB } else { MUT }),
+        );
+    }
+    // Rejilla de prueba en vivo.
+    let w = ui.available_width();
+    let h = 300.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        G0,
+        Stroke::new(1.0, G2),
+        StrokeKind::Inside,
+    );
+    let k = (w / 440.0).min(1.4);
+    let Some(p) = reading else {
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "Sin lectura XInput.\n\n• Mandos acoplados o encendidos (Legion L/R 3 s)\n• Luz del mando en verde fijo\n• Modo X-input: mantén Legion L + RB 1 s\n• Interruptor FPS del mando derecho en OFF\n\nMientras tanto: teclado (W/S A/D, flechas).",
+            proportional(11.0),
+            MUT,
+        );
+        return;
+    };
+    let dz = app.settings.deadzone as f32;
+    let r = 70.0 * k;
+    for (i, (sx, sy, name)) in [
+        (p.lx as f32, p.ly as f32, "IZQ."),
+        (p.rx as f32, p.ry as f32, "DER."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cx = rect.left() + (95.0 + i as f32 * 190.0) * k;
+        let cy = rect.top() + 105.0 * k;
+        painter.circle_stroke(Pos2::new(cx, cy), r, Stroke::new(2.0, G2));
+        painter.line_segment(
+            [Pos2::new(cx - r, cy), Pos2::new(cx + r, cy)],
+            Stroke::new(1.0, G2),
+        );
+        painter.line_segment(
+            [Pos2::new(cx, cy - r), Pos2::new(cx, cy + r)],
+            Stroke::new(1.0, G2),
+        );
+        painter.rect_stroke(
+            Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(2.0 * dz * r)),
+            CornerRadius::ZERO,
+            Stroke::new(1.0, DIM),
+            StrokeKind::Inside,
+        );
+        let live = sx.abs() > dz || sy.abs() > dz;
+        let px = cx + sx * r;
+        let py = cy - sy * r;
+        painter.circle_filled(Pos2::new(px, py), 9.0, if live { BLU } else { MUT });
+        painter.text(
+            Pos2::new(cx, cy + r + 14.0),
+            Align2::CENTER_CENTER,
+            format!("{name}  x {sx:+.2}  y {sy:+.2}"),
+            mono(10.0),
+            TXT,
+        );
+    }
+    for (i, (val, name)) in [(p.lt, "LT"), (p.rt, "RT")].into_iter().enumerate() {
+        let x0 = rect.left() + (392.0 + i as f32 * 26.0) * k;
+        let top = rect.top() + 35.0 * k;
+        let bottom = rect.top() + 175.0 * k;
+        painter.rect_stroke(
+            Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + 16.0 * k, bottom)),
+            CornerRadius::ZERO,
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+        let filled = (bottom - top) * val as f32;
+        painter.rect_filled(
+            Rect::from_min_max(
+                Pos2::new(x0, bottom - filled),
+                Pos2::new(x0 + 16.0 * k, bottom),
+            ),
+            CornerRadius::ZERO,
+            BLU,
+        );
+        painter.text(
+            Pos2::new(x0 + 8.0 * k, bottom + 12.0 * k),
+            Align2::CENTER_CENTER,
+            name,
+            mono(10.0),
+            TXT,
+        );
+    }
+    for (i, (mask, name)) in BUTTON_NAMES.iter().enumerate() {
+        let on = p.buttons & mask != 0;
+        let x = rect.left() + (10.0 + (i % 7) as f32 * 60.0) * k;
+        let y = rect.top() + (206.0 + (i / 7) as f32 * 24.0) * k;
+        let br = Rect::from_min_size(Pos2::new(x, y), Vec2::new(54.0 * k, 18.0 * k));
+        painter.rect(
+            br,
+            CornerRadius::same(3),
+            if on { BLU_BG } else { G1 },
+            Stroke::new(1.0, if on { BLU } else { G2 }),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            br.center(),
+            Align2::CENTER_CENTER,
+            *name,
+            mono_bold(10.0),
+            if on { BLU } else { MUT },
+        );
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(170.0, 46.0),
+            "PROBAR VIBRACIÓN",
+            "",
+            Kind::Ghost,
+            11.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.controller.gamepad.rumble(0.8, 300);
+        }
+    });
+    if cfg!(windows) {
+        let hogs = app.pad_hogs.clone();
+        if !hogs.is_empty() {
+            egui::Frame::new()
+                .fill(AMB_BG)
+                .stroke(Stroke::new(1.0, AMB_LINE))
+                .corner_radius(CornerRadius::same(RADIUS))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} está abierto y puede quedarse el mando (Steam Input). \
+                             Ciérralo para que XInput llegue a Cometa.",
+                            hogs.join(", ")
+                        ))
+                        .font(proportional(11.0))
+                        .color(AMB),
+                    );
+                    if widgets::touch(
+                        ui,
+                        Vec2::new(170.0, 48.0),
+                        "CERRAR STEAM",
+                        "devuelve el mando",
+                        Kind::Warn,
+                        12.0,
+                        0.0,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.confirm_steam();
+                    }
+                });
+        }
+    }
+    ui.add_space(8.0);
+    widgets::section(ui, "ASIGNACIÓN", |ui| {
+        for (key, action) in [
+            ("Stick izq.", "throttle ↕ · yaw ↔"),
+            ("Stick der.", "pitch ↕ · roll ↔"),
+            ("LT / LB", "gimbal abajo"),
+            ("RT / RB", "gimbal arriba"),
+            ("Y", "despegar"),
+            ("B", "aterrizar"),
+            ("Vista", "aterrizar ya"),
+            ("Menú", "sport"),
+            ("A", "foto"),
+            ("X", "grabar vídeo"),
+        ] {
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    Vec2::new(110.0, 18.0),
+                    egui::Label::new(egui::RichText::new(key).font(mono_bold(10.0)).color(TXT)),
+                );
+                ui.label(
+                    egui::RichText::new(action)
+                        .font(proportional(10.0))
+                        .color(MUT),
+                );
+            });
+        }
+        ui.label(
+            egui::RichText::new(
+                "En SEGURO los sticks no se envían al dron. Y1–Y3, M2, M3 y la rueda no llegan \
+                 por XInput: asígnalos a teclas en Legion Space.",
+            )
+            .font(proportional(10.0))
+            .color(MUT),
+        );
+    });
+}
+
+/// Carga un CSV en la vista de replay (ruta elegida con rfd).
+pub fn load_replay(path: &std::path::Path) -> Option<ReplayView> {
+    let data = load_csv(path);
+    if data.is_empty() {
+        return None;
+    }
+    Some(ReplayView {
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        data,
+    })
+}
+
+/// La foto de la sesión, si la hay, para el fallback del botón FOTO.
+pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
+    frame.cloned()
+}

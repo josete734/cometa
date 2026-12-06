@@ -184,16 +184,6 @@ pub fn paint_chip(
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
 }
 
-/// Tarjeta redondeada con el contenido dentro.
-pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
-    egui::Frame::new()
-        .fill(G1)
-        .stroke(Stroke::new(1.0, G2))
-        .corner_radius(CornerRadius::same(RADIUS_PANEL))
-        .inner_margin(egui::Margin::same(14))
-        .show(ui, add)
-}
-
 /// Título de bloque discreto con filete.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.label(egui::RichText::new(title).font(head(11.0)).color(MUT));
@@ -314,25 +304,6 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, options: &[(String, T)], valu
     });
     ui.add_space(6.0);
     picked
-}
-
-/// Fila «etiqueta … valor».
-pub fn kv(ui: &mut Ui, label: &str, value: &str, value_color: Color32, mono_font: bool) {
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(label)
-                .font(proportional(10.0))
-                .color(MUT),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let font = if mono_font {
-                mono(10.0)
-            } else {
-                proportional(11.0)
-            };
-            ui.label(egui::RichText::new(value).font(font).color(value_color));
-        });
-    });
 }
 
 /// Icono de trazo vectorial centrado, en la rejilla de 24 del diseño C2.

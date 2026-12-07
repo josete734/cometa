@@ -131,7 +131,7 @@ pub fn spawn_reader() -> std::thread::JoinHandle<()> {
         .spawn(|| loop {
             match read_until_gone() {
                 Ok(()) => {}
-                Err(e) => log_status(format!("error: {e}")),
+                Err(e) => log_status(&format!("error: {e}")),
             }
             std::thread::sleep(std::time::Duration::from_secs(5));
         })
@@ -200,7 +200,7 @@ fn read_until_gone() -> Result<(), String> {
                     note_move(mono_ms());
                 }
             }
-            Err(hidapi::HidError::HidApiError(_)) => {
+            Err(hidapi::HidError::HidApiError { .. }) => {
                 // ReadFile falló: p. ej. el mando se fue. Reabrir.
                 log_status("lectura interrumpida");
                 return Ok(());
@@ -213,7 +213,7 @@ fn read_until_gone() -> Result<(), String> {
 /// Abre la interfaz 0xFFA0 de un mando Lenovo 17EF:61Ex.
 /// Devuelve `(dispositivo, tamaño del informe)`, o `None` si no existe (otro PC).
 #[cfg(windows)]
-fn open_vendor_interface() -> Result<Option<(hidapi::DeviceHandle, usize)>, String> {
+fn open_vendor_interface() -> Result<Option<(hidapi::HidDevice, usize)>, String> {
     let api = HidApi::new().map_err(|e| e.to_string())?;
     for device in api.device_list() {
         if device.vendor_id() != 0x17EF || device.product_id() & 0xFFF0 != 0x61E0 {
@@ -222,7 +222,7 @@ fn open_vendor_interface() -> Result<Option<(hidapi::DeviceHandle, usize)>, Stri
         let Ok(handle) = device.open_device(&api) else {
             continue;
         };
-        let Some(info) = handle.get_device_info() else {
+        let Ok(info) = handle.get_device_info() else {
             continue;
         };
         if info.usage_page() == VENDOR_PAGE && info.max_input_report_size() > 0 {

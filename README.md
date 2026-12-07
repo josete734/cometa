@@ -113,3 +113,30 @@ puerta de neutral, máquina de aterrizaje, bloqueos de despegue/RTH.
 GPL-3.0-only (derivado de Cometa/ally-neo, GPL-3.0). Fuentes Geist (OFL) en
 `crates/cometa/assets/fonts/`. FFmpeg se enlaza dinámicamente (LGPL/GPL según
 build del sistema).
+## Instalar en Windows (Legion Go)
+
+Requiere Rust (rustup), Visual Studio Build Tools con el SDK de Windows,
+FFmpeg 9.1 *shared dev* y LLVM (libclang para bindgen).
+
+```powershell
+$env:FFMPEG_DIR = "C:\ruta\ffmpeg-n9.1-latest-win64-gpl-shared-9.1"
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+$env:LIB = "<MSVC>\lib\x64;<SDK>\Lib\<ver>\um\x64;<SDK>\Lib\<ver>\ucrt\x64"
+cargo build --release -p cometa
+cargo test  --workspace          # 201 tests en Windows
+```
+
+Instalación sin administrador (lo que usa la Legion):
+
+```powershell
+$dest = "$env:LOCALAPPDATA\Programs\cometa-rs"
+# copia cometa.exe + avcodec/avdevice/avfilter/avformat/avutil/swresample/swscale-*.dll
+install-legion.ps1               # crea accesos directos en Escritorio e Inicio
+```
+
+Ojo: el binario enlaza FFmpeg **dinámicamente**; sin las DLL junto al `.exe`
+arranca pero sin vídeo (`--selftest` lo dice: «compilado sin ffmpeg» no, sino
+«VÍDEO: vídeo n/a»). Comprueba `cometa.exe --selftest` tras instalar.
+
+El renderer es **glow (OpenGL)**: en la iGPU de la Legion, wgpu fallaba al crear
+el staging buffer de índices con la UI completa.

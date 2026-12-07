@@ -1,8 +1,10 @@
 name: CI
 
-# Cometa RS: fmt, clippy (-D warnings) y tests en Windows y macOS.
-# Windows es la plataforma de vuelo: allí compilan también los módulos cfg(windows)
-# (wifi, hidapi, netsh, nusb). Solo build y tests; nada se publica.
+# Cometa RS: fmt, clippy (-D warnings) y tests en la Legion (Windows self-hosted,
+# runner etiquetado "cometa") y en un runner de nube para macOS. La Legion es la
+# plataforma de vuelo: allí compilan también los módulos cfg(windows) (wifi, hidapi,
+# nusb) y con builds incrementales el ciclo entero baja de 5-16 min a 2-3.
+# Si la Legion está apagada el job de Windows queda en cola; se re-dispara al encenderla.
 # FFmpeg es obligatorio en ambos: el binario `cometa` depende del core con su feature
 # por defecto, así que --no-default-features no lo excluye.
 
@@ -23,8 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: windows
+            runs-on: [self-hosted, cometa]
+          - os: macos
+            runs-on: macos-latest
+    runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -46,17 +52,16 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Install FFmpeg (Windows)
+      - name: Locate FFmpeg (Windows: usa el dev local de la Legion)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $v = "7.1.1"
-          $url = "https://github.com/GyanD/codexffmpeg/releases/download/$v/ffmpeg-$v-full_build-shared.zip"
-          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
-          Expand-Archive ffmpeg.zip -DestinationPath .
-          $dir = (Resolve-Path "ffmpeg-$v-full_build-shared").Path
+          $dir = Get-ChildItem 'C:\Users\Usuario\ffmpeg-9.1-dev' -Directory |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $dir) { throw "No hay FFmpeg dev en la Legion" }
           "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          Write-Output "FFMPEG_DIR=$dir"
 
       - name: Install FFmpeg (macOS)
         if: runner.os == 'macOS'

@@ -97,8 +97,8 @@ fn read_from_usb_windows() -> Result<WifiCredentials, String> {
                         continue;
                     }
                     match ep.direction() {
-                        nusb::transfer::Direction::Out => out_addr = Some(ep.endpoint_address()),
-                        nusb::transfer::Direction::In => in_addr = Some(ep.endpoint_address()),
+                        nusb::transfer::Direction::Out => out_addr = Some(ep.address()),
+                        nusb::transfer::Direction::In => in_addr = Some(ep.address()),
                     }
                 }
                 if out_addr.is_some() && in_addr.is_some() {

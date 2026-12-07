@@ -2614,7 +2614,7 @@ impl eframe::App for CometaApp {
         G0.to_normalized_gamma_f32()
     }
 
-    fn on_exit(&mut self) {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Garantiza cierre limpio de sesión, espera al worker Wi-Fi (15 s) y completa remux pendientes.
         self.controller.shutdown();
     }

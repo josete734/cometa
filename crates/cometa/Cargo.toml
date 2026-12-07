@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 cometa-core.workspace = true
-eframe.workspace = true
+eframe = { workspace = true, default-features = false, features = ["glow", "default_fonts"] }
 egui.workspace = true
 egui_plot.workspace = true
 rfd.workspace = true

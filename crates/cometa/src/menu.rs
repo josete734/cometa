@@ -9,7 +9,7 @@ use egui::{Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKi
 use crate::app::CometaApp;
 use crate::controller::ConnectKind;
 use crate::format::{self, CheckState};
-use crate::theme::*;
+use crate::theme::{space, *};
 use crate::widgets::{self, Kind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -87,6 +87,9 @@ pub struct ReplayView {
     pub data: cometa_core::replay::ReplayData,
 }
 
+/// Sección de ajustes: (palabras clave del buscador, dibujado).
+type SettingsGroup = (&'static str, fn(&mut CometaApp, &mut Ui));
+
 /// Dibuja el menú completo dentro de `rect` (el área central, sobre el vídeo).
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
@@ -107,7 +110,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             .max_rect(nav)
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = SPACE_2;
             for tab in [
                 Tab::Connection,
                 Tab::Settings,
@@ -200,7 +203,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 .font(proportional(11.0))
                 .color(MUT),
         );
-        ui.add_space(4.0);
+        ui.add_space(space(1));
         ui.horizontal_wrapped(|ui| {
             for (name, ok) in
                 format::pipeline_states(Some(&app.snapshot), &app.banner_stage, app.video_live)
@@ -214,7 +217,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 );
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(space(1));
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.0;
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -364,6 +367,82 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new("Buscar ajuste")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut app.settings_query)
+                .hint_text("ganancia, batería, geocerca, vídeo, mando…")
+                .desired_width(280.0),
+        );
+        if !app.settings_query.is_empty()
+            && widgets::touch(
+                ui,
+                Vec2::new(92.0, 38.0),
+                "LIMPIAR",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+        {
+            app.settings_query.clear();
+        }
+    });
+    ui.add_space(space(2));
+    let q = app.settings_query.trim().to_lowercase();
+    let show = |keys: &str| {
+        q.is_empty()
+            || q.split_whitespace()
+                .all(|w| keys.to_lowercase().contains(w))
+    };
+    let groups: [SettingsGroup; 5] = [
+        (
+            "sticks mando ganancia expo zona muerta modo invertir ejes",
+            settings_sticks,
+        ),
+        (
+            "seguridad batería geocerca seguro descenso aterrizar",
+            settings_safety,
+        ),
+        (
+            "vídeo captura hud pcap telemetría csv grabar render",
+            settings_video,
+        ),
+        ("sesión salir logs carpeta", settings_session),
+        (
+            "acciones foto recuperar keyframe vuelos cámara",
+            settings_actions,
+        ),
+    ];
+    let mut shown = 0usize;
+    for (keys, draw) in groups {
+        if show(keys) {
+            shown += 1;
+            draw(app, ui);
+            ui.add_space(space(2));
+        }
+    }
+    let note = if shown == 0 {
+        format!("Sin resultados para «{}»", app.settings_query)
+    } else if q.is_empty() {
+        "Los cambios se guardan al momento".to_string()
+    } else {
+        format!("{shown} secciones para «{}»", app.settings_query)
+    };
+    ui.label(
+        egui::RichText::new(note)
+            .font(proportional(10.0))
+            .color(MUT),
+    );
+}
+
+fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
     widgets::section(ui, "RESPUESTA DE LOS STICKS", |ui| {
         if let Some(v) = widgets::stepper(
@@ -426,7 +505,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             .font(mono(11.0))
             .color(MUT),
         );
-        ui.add_space(4.0);
+        ui.add_space(space(1));
         ui.label(
             egui::RichText::new("Invertir ejes")
                 .font(medium(12.0))
@@ -453,7 +532,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
     });
-    ui.add_space(8.0);
+}
+
+fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
+    let s = app.settings.clone();
     widgets::section(ui, "SEGURIDAD", |ui| {
         if let Some(v) = widgets::stepper(
             ui,
@@ -508,7 +590,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.request_dry(v);
         }
     });
-    ui.add_space(8.0);
+}
+
+fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
+    let s = app.settings.clone();
     widgets::section(ui, "VÍDEO Y CAPTURA", |ui| {
         if let Some(v) = widgets::switch(
             ui,
@@ -561,7 +646,9 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.toggle_csv();
         }
     });
-    ui.add_space(8.0);
+}
+
+fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "SESIÓN", |ui| {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
@@ -594,7 +681,9 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
     });
-    ui.add_space(8.0);
+}
+
+fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "ACCIONES", |ui| {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
@@ -693,7 +782,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(space(1));
     // Reserva espacio para el margen del marco (12 px) + separación (6 px) + fila de botones (46 px) + margen inferior.
     let body_h = (ui.available_height() - 80.0).max(120.0);
     let body = egui::Frame::new()
@@ -731,7 +820,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                 }
             });
     });
-    ui.add_space(6.0);
+    ui.add_space(space(1));
     ui.horizontal_wrapped(|ui| {
         for (label, sub) in [
             ("COPIAR", "al portapapeles"),
@@ -790,7 +879,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(&view.name).font(mono(11.0)).color(MUT));
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(space(1));
     let Some(view) = &app.replay else {
         ui.label(
             egui::RichText::new(
@@ -857,7 +946,7 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
         .show(ui, |plot_ui| {
             plot_ui.line(egui_plot::Line::new("", points).color(BLU).width(2.0));
         });
-    ui.add_space(6.0);
+    ui.add_space(space(1));
 }
 
 // ---------------------------------------------------------------------------
@@ -1018,7 +1107,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 if on { BLU } else { MUT },
             );
         }
-        ui.add_space(8.0);
+        ui.add_space(space(2));
         ui.horizontal(|ui| {
             if widgets::touch(
                 ui,
@@ -1047,7 +1136,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
     if cfg!(windows) {
         let hogs = app.pad_hogs.clone();
         if !hogs.is_empty() {
-            ui.add_space(6.0);
+            ui.add_space(space(1));
             egui::Frame::new()
                 .fill(AMB_BG)
                 .stroke(Stroke::new(1.0, AMB_LINE))
@@ -1080,7 +1169,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 });
         }
     }
-    ui.add_space(8.0);
+    ui.add_space(space(2));
     widgets::section(ui, "ASIGNACIÓN", |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.0;
@@ -1111,7 +1200,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 });
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(space(1));
         ui.label(
             egui::RichText::new(
                 "En SEGURO los sticks no se envían al dron. Y1–Y3, M2, M3 y la rueda no llegan \

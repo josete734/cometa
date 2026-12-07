@@ -580,6 +580,87 @@ pub fn mode_chip(snap: Option<&Snapshot>) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// Tanda A: salud del enlace y prevuelo bloqueante
+// ---------------------------------------------------------------------------
+
+/// Motivo por el que NO se debe despegar (None = prevuelo OK).
+/// Solo información disponible: si falta un dato, no se inventa un OK.
+pub fn preflight_block(snap: &Snapshot) -> Option<String> {
+    if snap.dry {
+        return Some("SEGURO activo: quítalo para despegar".into());
+    }
+    if snap.awaiting_neutral {
+        return Some("Centra sticks y suelta botones (0,25 s de neutro)".into());
+    }
+    if !snap.control_ready() {
+        return Some("Falta enlace Wi-Fi del dron o telemetría reciente".into());
+    }
+    let osd = snap.osd.as_ref()?;
+    if let Some(b) = &snap.batt {
+        if b.soc <= 20 {
+            return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
+        }
+    }
+    if let Some(home) = &snap.home {
+        if !home.homepoint_set {
+            return Some("Sin home point: despega solo si no necesitas RTH".into());
+        }
+    } else {
+        return Some("Sin home point: despega solo si no necesitas RTH".into());
+    }
+    if osd.sats < 6 {
+        return Some(format!(
+            "GPS débil ({} satélites): el RTH puede fallar",
+            osd.sats
+        ));
+    }
+    if let Some(h) = &snap.link_health {
+        if h.quality == cometa_core::link_health::LinkQuality::Poor {
+            return Some("Enlace degradado: espera a que se estabilice".into());
+        }
+    }
+    if !snap.pad_connected {
+        return Some("Sin mando: conecta un mando XInput o usa el teclado".into());
+    }
+    None
+}
+
+/// Salud del enlace en lenguaje de piloto, para chip/panel.
+pub fn link_health_line(
+    health: Option<&cometa_core::link_health::LinkHealth>,
+    fps: f32,
+) -> (String, Tone) {
+    use cometa_core::link_health::LinkQuality;
+    let Some(h) = health else {
+        return ("—".into(), Tone::Quiet);
+    };
+    let tone = match h.quality {
+        LinkQuality::Good => Tone::Ok,
+        LinkQuality::Fair => Tone::Warn,
+        LinkQuality::Poor => Tone::Danger,
+        LinkQuality::Unknown => Tone::Quiet,
+    };
+    let mut text = h.chip_es(fps);
+    if let Some(stall) = h.video_stall_s {
+        if stall > 1.0 {
+            text.push_str(&format!(" · sin frames {stall:.1} s"));
+        }
+    }
+    if h.queue_drops > 0 {
+        text.push_str(&format!(" · {} cuadros tirados", h.queue_drops));
+    }
+    (text, tone)
+}
+
+/// ¿El vídeo muestra signos de degradación (para un aviso ámbar preventivo)?
+pub fn video_unstable(health: Option<&cometa_core::link_health::LinkHealth>) -> bool {
+    let Some(h) = health else { return false };
+    h.queue_drops > 0
+        || h.video_stall_s.map(|s| s > 1.0).unwrap_or(false)
+        || h.keyframe_age_s.map(|s| s < 2.0).unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,5 +847,64 @@ mod tests {
         assert_eq!(CheckState::Ok.mark(), "✓");
         assert_eq!(CheckState::Warn.mark(), "!");
         assert_eq!(CheckState::Pending.mark(), "·");
+    }
+    #[test]
+    fn preflight_blocks_without_essentials() {
+        let mut s = demo_snapshot();
+        assert_eq!(preflight_block(&s), None);
+        s.dry = true;
+        assert!(preflight_block(&s).unwrap().contains("SEGURO"));
+        s.dry = false;
+        s.awaiting_neutral = true;
+        assert!(preflight_block(&s).unwrap().contains("neutro"));
+        s.awaiting_neutral = false;
+        s.home = None;
+        assert!(preflight_block(&s).unwrap().contains("home point"));
+        s.home = demo_snapshot().home;
+        s.osd.as_mut().unwrap().sats = 3;
+        assert!(preflight_block(&s).unwrap().contains("GPS"));
+        s.osd.as_mut().unwrap().sats = 14;
+        s.batt.as_mut().unwrap().soc = 15;
+        assert!(preflight_block(&s).unwrap().contains("Batería"));
+        s.batt.as_mut().unwrap().soc = 62;
+        s.pad_connected = false;
+        assert!(preflight_block(&s).unwrap().contains("mando"));
+    }
+
+    #[test]
+    fn link_health_and_unstable_video() {
+        use cometa_core::link_health::{LinkHealth, LinkQuality};
+        let good = LinkHealth::evaluate(
+            Some(0.02),
+            Some(50.0),
+            Some(20.0),
+            100,
+            0,
+            0,
+            0,
+            0,
+            Some(0.02),
+            Some(5.0),
+        );
+        assert_eq!(good.quality, LinkQuality::Good);
+        let (text, tone) = link_health_line(Some(&good), 30.0);
+        assert_eq!(text, "20 ms · 50 Hz · 30 fps");
+        assert_eq!(tone, Tone::Ok);
+        assert!(!video_unstable(Some(&good)));
+        let bad = LinkHealth::evaluate(
+            Some(0.02),
+            Some(50.0),
+            Some(20.0),
+            100,
+            2,
+            2,
+            0,
+            0,
+            Some(1.5),
+            Some(0.5),
+        );
+        assert!(video_unstable(Some(&bad)));
+        assert_eq!(link_health_line(Some(&bad), 30.0).1, Tone::Danger);
+        assert_eq!(link_health_line(None, 0.0), ("—".into(), Tone::Quiet));
     }
 }

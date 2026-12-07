@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::duml::{hex, parse_frames, DumlPacket};
 use crate::flight::*;
+use crate::link_health::LinkHealth;
 use crate::logbuf::{level_from_msg, Level, LogBuffer, LogFile};
 use crate::media::{self, Chunk, MediaFile};
 use crate::settings::Settings;
@@ -125,6 +126,7 @@ pub struct Snapshot {
     pub video_synced: bool,
     pub video_decoded: u64,
     pub video_decode_errors: u64,
+    pub link_health: Option<LinkHealth>,
     pub last_sticks: [u16; 4],
     pub speed_ms: Option<f64>,
     pub vspeed_ms: Option<f64>,
@@ -175,6 +177,7 @@ impl Default for Snapshot {
             video_synced: false,
             video_decoded: 0,
             video_decode_errors: 0,
+            link_health: None,
             last_sticks: NEUTRAL_STICKS,
             speed_ms: None,
             vspeed_ms: None,
@@ -920,6 +923,7 @@ struct State {
     link_down_logged: bool,
     next_hb: Instant,
     hb_stat: Option<(u64, Instant)>,
+    stat_rate_sample: Option<(u64, Instant)>,
     csv_next: Instant,
     prev_dry: bool,
     last_geo_warn: Option<Instant>,
@@ -1006,6 +1010,7 @@ impl State {
             link_down_logged: false,
             next_hb: now,
             hb_stat: None,
+            stat_rate_sample: None,
             csv_next: now,
             prev_dry: dry,
             last_geo_warn: None,
@@ -3269,11 +3274,12 @@ impl Engine {
         }
     }
 
-    fn snapshot_now(&self) -> Snapshot {
+    fn snapshot_now(&mut self) -> Snapshot {
         self.build_snapshot(Instant::now())
     }
 
-    fn build_snapshot(&self, now: Instant) -> Snapshot {
+    fn build_snapshot(&mut self, now: Instant) -> Snapshot {
+        let link_health = self.link_health(now);
         let c = self.sh.controls.lock().unwrap();
         let gain = if c.sport_mode {
             SPORT_GAIN
@@ -3322,6 +3328,7 @@ impl Engine {
             video_synced: self.vs.synced,
             video_decoded: self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed),
             video_decode_errors: self.sh.worker.stats.decode_errors.load(Ordering::Relaxed),
+            link_health: Some(link_health),
             last_sticks: self.st.last_sticks,
             speed_ms: horizontal_speed_ms(osd.as_ref()),
             vspeed_ms: vertical_speed_ms(osd.as_ref()),
@@ -3344,7 +3351,58 @@ impl Engine {
         }
     }
 
-    fn publish_snapshot(&self) {
+    /// Métricas del transporte para el HUD. `stat_rate_sample` se actualiza por tick
+    /// para que el Hz de STAT sea real, no una media de toda la sesión.
+    fn link_health(&mut self, now: Instant) -> LinkHealth {
+        let age_s = self
+            .link
+            .last_rx_at
+            .map(|t| now.duration_since(t).as_secs_f64());
+        let stat_hz = match self.st.stat_rate_sample {
+            Some((n0, t0)) if now > t0 => {
+                let dt = now.duration_since(t0).as_secs_f64();
+                let hz = if dt > 0.05 {
+                    Some(((self.link.stat_windows.saturating_sub(n0)) as f64 / dt) as f32)
+                } else {
+                    None
+                };
+                self.st.stat_rate_sample = Some((self.link.stat_windows, now));
+                hz
+            }
+            _ => {
+                self.st.stat_rate_sample = Some((self.link.stat_windows, now));
+                None
+            }
+        };
+        let decoded = self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed);
+        let video_stall_s = if decoded == 0 {
+            None
+        } else {
+            Some(now.duration_since(self.st.last_decoded_ts).as_secs_f64())
+        };
+        let kf_age = self
+            .st
+            .last_keyframe_req
+            .map(|t| now.duration_since(t).as_secs_f64());
+        LinkHealth::evaluate(
+            age_s,
+            stat_hz,
+            if self.link.stat_windows > 0 {
+                Some(self.link.stat_gap_max * 1000.0)
+            } else {
+                None
+            },
+            self.vs.packets,
+            self.vs.dropped,
+            self.sh.worker.queue_drops.load(Ordering::Relaxed),
+            self.link.retransmits,
+            self.link.dropped_tx,
+            video_stall_s,
+            kf_age,
+        )
+    }
+
+    fn publish_snapshot(&mut self) {
         let snap = self.build_snapshot(Instant::now());
         *self.sh.snapshot.lock().unwrap() = snap;
     }

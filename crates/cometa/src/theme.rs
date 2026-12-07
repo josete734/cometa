@@ -38,6 +38,38 @@ pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
 pub const RADIUS: u8 = 8;
 pub const RADIUS_PANEL: u8 = 12;
 
+// ---- Tokens de diseño (UX/UI) ----
+/// Escala de espacio (px lógicos): 4, 8, 12, 16, 24, 32.
+pub const SPACE_1: f32 = 4.0;
+pub const SPACE_2: f32 = 8.0;
+pub const SPACE_3: f32 = 12.0;
+pub const SPACE_4: f32 = 16.0;
+pub const SPACE_5: f32 = 24.0;
+pub const SPACE_6: f32 = 32.0;
+
+/// Escala de espaciado de la UI: `space(n)` con n=1..6.
+pub fn space(n: u8) -> f32 {
+    match n {
+        1 => SPACE_1,
+        2 => SPACE_2,
+        3 => SPACE_3,
+        4 => SPACE_4,
+        5 => SPACE_5,
+        _ => SPACE_6,
+    }
+}
+/// Objetivo táctil mínimo (Apple HIG / Material): 44 px.
+pub const TOUCH_MIN: f32 = 44.0;
+/// Tipografía: cuerpo, etiqueta, título, cifra grande.
+pub const FONT_SMALL: f32 = 11.0;
+pub const FONT_BODY: f32 = 13.0;
+pub const FONT_TITLE: f32 = 16.0;
+pub const FONT_DISPLAY: f32 = 24.0;
+/// Altura de la barra superior y de los raíles laterales.
+pub const BAR_H: f32 = 52.0;
+pub const RAIL_W: f32 = 148.0;
+pub const TEXT_SCALE_MAX: f32 = 1.35;
+
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tone {
@@ -171,23 +203,24 @@ pub fn install(ctx: &egui::Context) {
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style
         .text_styles
-        .insert(egui::TextStyle::Body, proportional(13.0));
+        .insert(egui::TextStyle::Body, proportional(FONT_BODY));
     style
         .text_styles
-        .insert(egui::TextStyle::Button, head(13.0));
+        .insert(egui::TextStyle::Button, head(FONT_BODY));
     style
         .text_styles
         .insert(egui::TextStyle::Small, proportional(10.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Heading, head(18.0));
+        .insert(egui::TextStyle::Heading, head(FONT_TITLE + 2.0));
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(12.0));
+    let _ = (FONT_SMALL, FONT_DISPLAY, BAR_H, RAIL_W, TEXT_SCALE_MAX);
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
     // Legion Go: nada táctil por debajo de 38 px de alto.
-    style.spacing.interact_size.y = 38.0;
+    style.spacing.interact_size.y = TOUCH_MIN;
     style.visuals = visuals();
     ctx.set_global_style(style);
 }

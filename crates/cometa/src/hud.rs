@@ -110,11 +110,18 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             );
             painter.galley(r.min + Vec2::new(8.0 * k, 5.0 * k), galley, fg);
         }
-        let label = if h > 0 {
-            format!("{h}p · {:.0} fps", info.fps)
+        let (health_txt, _) = crate::format::link_health_line(
+            info.snap.and_then(|s| s.link_health.as_ref()),
+            info.fps,
+        );
+        let mut label = if h > 0 {
+            format!("{h}p · {health_txt}")
         } else {
-            format!("{:.0} fps", info.fps)
+            health_txt
         };
+        if crate::format::video_unstable(info.snap.and_then(|s| s.link_health.as_ref())) {
+            label = format!("⚠ {label}");
+        }
         let font = mono(10.0 * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), TXT);
         let r = Rect::from_min_size(

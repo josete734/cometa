@@ -11,6 +11,7 @@ pub mod demo;
 pub mod duml;
 pub mod flight;
 pub mod gamepad;
+pub mod link_health;
 pub mod logbuf;
 pub mod media;
 pub mod replay;

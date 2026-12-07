@@ -218,7 +218,7 @@ pub fn stepper(
         );
     }
     ui.horizontal(|ui| {
-        let h = 44.0;
+        let h = TOUCH_MIN;
         let bw = 54.0;
         let avail = ui.available_width();
         if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {

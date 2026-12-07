@@ -28,7 +28,7 @@ use crate::controller::{ConnectEvent, ConnectKind, Controller};
 use crate::format;
 use crate::hud::{self, HudInfo};
 use crate::menu::{self, LogFilter, Tab};
-use crate::theme::*;
+use crate::theme::{space, *};
 use crate::widgets::{self, Kind};
 
 const TOPBAR_H: f32 = 62.0;
@@ -99,6 +99,7 @@ pub struct CometaApp {
     video_src: Option<(u32, u32)>,
     pub menu_open: bool,
     pub menu_tab: Tab,
+    pub settings_query: String,
     pub log_lines: Vec<LogLine>,
     log_seq: u64,
     pub log_counts: (u64, u64),
@@ -238,6 +239,7 @@ impl CometaApp {
             },
             menu_open: false,
             menu_tab: Tab::Connection,
+            settings_query: String::new(),
             log_lines: Vec::new(),
             log_seq: 0,
             log_counts: (0, 0),
@@ -695,11 +697,12 @@ impl CometaApp {
         self.flying() || (self.snapshot.flew_this_session && self.snapshot.osd.is_none())
     }
 
-    fn can_fly(&self) -> bool {
-        (self.snapshot.control_ready() || self.demo.is_some())
-            && !self.snapshot.awaiting_neutral
-            && !self.dry
-            && !self.snapshot.dry
+    /// Primer motivo por el que no se debe despegar (None = prevuelo OK).
+    fn preflight_block(&self) -> Option<String> {
+        if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
+            return Some("Conecta primero con el dron".into());
+        }
+        format::preflight_block(&self.snapshot)
     }
 
     fn can_land(&self) -> bool {
@@ -847,11 +850,8 @@ impl CometaApp {
             );
             return;
         }
-        if !self.can_fly() {
-            self.toast(
-                "El dron no está listo: falta su enlace Wi-Fi o telemetría reciente",
-                Tone::Warn,
-            );
+        if let Some(why) = self.preflight_block() {
+            self.toast(why, Tone::Warn);
             return;
         }
         if let Some(false) = self.controller.request_takeoff() {
@@ -1518,7 +1518,7 @@ impl CometaApp {
     }
 
     fn draw_link(&mut self, ui: &mut Ui, rect: Rect) {
-        let (title, tone, _text) = format::connection_summary(
+        let (title, tone, text) = format::connection_summary(
             Some(&self.snapshot),
             &self.banner_stage,
             &self.banner_text,
@@ -1527,16 +1527,24 @@ impl CometaApp {
         );
         let short =
             format::chip_summary(&title, Some(&self.snapshot), &self.banner_stage, self.fps);
-        let chip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 22.0));
+        let chip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 26.0));
         paint_chip_icon(ui, chip, &short, tone, Some("dot"));
         let p = ui.painter_at(rect);
-        let sub = theme_elide(ui, &self.banner_text, &mono(9.0), rect.width() - 4.0);
+        // Subtítulo: en vuelo manda la salud del enlace; fuera, el detalle del estado.
+        let (sub, sub_color) = if self.snapshot.stage == Stage::Live {
+            let (txt, tone) =
+                format::link_health_line(self.snapshot.link_health.as_ref(), self.fps);
+            (txt, tone.fg())
+        } else {
+            (text, MUT)
+        };
+        let sub = theme_elide(ui, &sub, &mono(9.0), rect.width() - 4.0);
         p.text(
-            Pos2::new(rect.left() + 2.0, chip.bottom() + 8.0),
+            Pos2::new(rect.left() + 2.0, chip.bottom() + 9.0),
             Align2::LEFT_CENTER,
             sub,
             mono(9.0),
-            MUT,
+            sub_color,
         );
         let resp = ui.interact(rect, egui::Id::unique("link-chip"), Sense::click());
         if resp.hovered() {
@@ -1708,14 +1716,22 @@ impl CometaApp {
         {
             self.request_dry(!self.dry);
         }
-        ui.add_space(6.0);
+        ui.add_space(space(1));
         let flying = self.flying();
-        if widgets::touch(
+        let block = self.preflight_block();
+        let takeoff_sub = if flying {
+            "en vuelo".to_string()
+        } else if let Some(why) = &block {
+            why.clone()
+        } else {
+            "Y · T".into()
+        };
+        let resp = widgets::touch(
             ui,
             Vec2::new(w, 76.0),
             "DESPEGAR",
-            "Y · T",
-            if !flying && self.can_fly() {
+            &takeoff_sub,
+            if !flying && block.is_none() {
                 Kind::Primary
             } else {
                 Kind::Normal
@@ -1723,12 +1739,19 @@ impl CometaApp {
             13.0,
             0.0,
             true,
-        )
-        .clicked()
-        {
+        );
+        if resp.clicked() {
             self.takeoff();
         }
-        ui.add_space(6.0);
+        if let Some(why) = &block {
+            ui.add_space(2.0);
+            ui.label(
+                egui::RichText::new(format!("BLOQUEADO · {why}"))
+                    .size(10.0)
+                    .color(crate::theme::MUT),
+            );
+        }
+        ui.add_space(space(1));
         if widgets::touch(
             ui,
             Vec2::new(w, 60.0),
@@ -1743,7 +1766,7 @@ impl CometaApp {
         {
             self.go_home();
         }
-        ui.add_space(6.0);
+        ui.add_space(space(1));
         let room = ui.available_height() - 162.0;
         if room > 0.0 {
             ui.add_space(room);
@@ -1762,7 +1785,7 @@ impl CometaApp {
         {
             self.land();
         }
-        ui.add_space(6.0);
+        ui.add_space(space(1));
         let progress = self.force_progress();
         let resp = widgets::touch(
             ui,
@@ -1808,7 +1831,7 @@ impl CometaApp {
         {
             self.take_photo();
         }
-        ui.add_space(6.0);
+        ui.add_space(space(1));
         let recording = self.snapshot.recording;
         let rec_sub = self
             .rec_since
@@ -1832,7 +1855,7 @@ impl CometaApp {
         {
             self.toggle_record();
         }
-        ui.add_space(8.0);
+        ui.add_space(space(2));
         ui.label(
             RichText::new(format!("GIMBAL {:+.0}°", self.gimbal_target).replace('-', "−"))
                 .font(head(10.0))
@@ -1843,7 +1866,7 @@ impl CometaApp {
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(w, avail.max(100.0)), Sense::click_and_drag());
         self.draw_gimbal(ui, rect, &resp);
-        ui.add_space(4.0);
+        ui.add_space(space(1));
         ui.horizontal(|ui| {
             let bw = (ui.available_width() - 6.0) / 2.0;
             if widgets::touch(
@@ -2208,7 +2231,7 @@ impl CometaApp {
                             .auto_shrink([false, false])
                             .max_height(body_h)
                             .show(ui, |ui| {
-                                ui.add_space(8.0);
+                                ui.add_space(space(2));
                                 ui.horizontal(|ui| {
                                     let col = (inner_w - 4.0 * 10.0) / 5.0;
                                     for (name, ok) in stages {
@@ -2259,7 +2282,7 @@ impl CometaApp {
                                     }
                                 });
                             });
-                        ui.add_space(6.0);
+                        ui.add_space(space(1));
                         match mode {
                             "idle" => {
                                 if widgets::touch(
@@ -2443,7 +2466,7 @@ impl CometaApp {
                         } else {
                             TXT
                         }));
-                        ui.add_space(6.0);
+                        ui.add_space(space(1));
                         ui.label(RichText::new(&c.text).font(proportional(13.0)).color(TXT));
                         let y = ui.available_height() - 56.0;
                         if y > 0.0 {

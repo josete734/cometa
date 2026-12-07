@@ -134,9 +134,10 @@ $dest = "$env:LOCALAPPDATA\Programs\cometa-rs"
 install-legion.ps1               # crea accesos directos en Escritorio e Inicio
 ```
 
-Ojo: el binario enlaza FFmpeg **dinámicamente**; sin las DLL junto al `.exe`
-arranca pero sin vídeo (`--selftest` lo dice: «compilado sin ffmpeg» no, sino
-«VÍDEO: vídeo n/a»). Comprueba `cometa.exe --selftest` tras instalar.
+Ojo: el binario enlaza FFmpeg **dinámicamente**. Sin las DLL junto al `.exe`
+arranca, pero sin vídeo: `--selftest` lo delata con «VÍDEO: vídeo n/a».
+Comprueba `cometa.exe --selftest` tras instalar (debe decir
+«rgb 1080p->1030x579 … ms»).
 
 El renderer es **glow (OpenGL)**: en la iGPU de la Legion, wgpu fallaba al crear
 el staging buffer de índices con la UI completa.

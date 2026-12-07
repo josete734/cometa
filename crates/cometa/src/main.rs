@@ -93,6 +93,28 @@ fn run() -> i32 {
         return selftest();
     }
 
+    if args.usb {
+        return match cometa_core::cred_usb::read_from_usb() {
+            Ok(creds) => {
+                println!(
+                    "Credenciales leídas: SSID={} · MAC={} (guardadas en {})",
+                    creds.ssid,
+                    if creds.mac.is_empty() {
+                        "—"
+                    } else {
+                        &creds.mac
+                    },
+                    cometa_core::cred::credentials_path().display()
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("Cometa --usb: {e}");
+                1
+            }
+        };
+    }
+
     let settings_path = config.join("settings.json");
     let settings = Settings::load(&settings_path);
     log.info(&format!("[ajustes] {}", settings.summary()));

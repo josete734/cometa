@@ -18,6 +18,8 @@ pub struct Args {
     pub port: u16,
     pub headless: bool,
     pub selftest: bool,
+    /// Lee credenciales Wi-Fi del dron por USB-C (VID 0x2CA3) y sale.
+    pub usb: bool,
 }
 
 impl Default for Args {
@@ -37,6 +39,7 @@ impl Default for Args {
             port: 9003,
             headless: false,
             selftest: false,
+            usb: false,
         }
     }
 }
@@ -60,6 +63,7 @@ USO: cometa [opciones]
   --demo                HUD con una sesión simulada (sin dron ni Wi-Fi)
   --headless            sin ventana: sesión y registro por stdout (diagnóstico)
   --selftest            comprueba UDP/vídeo/WLAN y sale
+  --usb                 lee credenciales Wi-Fi del dron por USB-C y sale
   --version             versión y sale
   --help                esta ayuda
 
@@ -110,6 +114,7 @@ pub fn parse(args: Vec<String>) -> Result<Args, String> {
             }
             "--headless" => out.headless = true,
             "--selftest" => out.selftest = true,
+            "--usb" => out.usb = true,
             other => return Err(format!("opción desconocida: {other} (mira --help)")),
         }
     }

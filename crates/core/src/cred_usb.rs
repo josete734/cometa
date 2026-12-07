@@ -70,7 +70,8 @@ pub fn read_from_usb() -> Result<WifiCredentials, String> {
 
 #[cfg(windows)]
 fn read_from_usb_windows() -> Result<WifiCredentials, String> {
-    use nusb::transfer::{Buffer, Bulk, Direction, In, Out, TransferType};
+    use nusb::descriptors::TransferType;
+    use nusb::transfer::{Buffer, Bulk, In, Out};
     use nusb::MaybeFuture;
 
     let Some(device) = nusb::list_devices()
@@ -90,13 +91,18 @@ fn read_from_usb_windows() -> Result<WifiCredentials, String> {
     'configs: for cfg in device.configurations() {
         for intf in cfg.interfaces() {
             let (mut out_addr, mut in_addr) = (None, None);
-            for ep in intf.endpoints() {
-                if ep.transfer_type() != TransferType::Bulk {
-                    continue;
+            for setting in intf.alt_settings() {
+                for ep in setting.endpoints() {
+                    if ep.transfer_type() != TransferType::Bulk {
+                        continue;
+                    }
+                    match ep.direction() {
+                        nusb::transfer::Direction::Out => out_addr = Some(ep.endpoint_address()),
+                        nusb::transfer::Direction::In => in_addr = Some(ep.endpoint_address()),
+                    }
                 }
-                match ep.direction() {
-                    Direction::Out => out_addr = Some(ep.endpoint_address()),
-                    Direction::In => in_addr = Some(ep.endpoint_address()),
+                if out_addr.is_some() && in_addr.is_some() {
+                    break;
                 }
             }
             if let (Some(out), Some(in_)) = (out_addr, in_addr) {

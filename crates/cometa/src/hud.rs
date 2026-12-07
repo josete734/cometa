@@ -122,6 +122,27 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         if crate::format::video_unstable(info.snap.and_then(|s| s.link_health.as_ref())) {
             label = format!("⚠ {label}");
         }
+        // F1.4: el sangrado crónico se confunde con «vídeo OK» — un banner
+        // explícito es más barato e infalible que tocar la política de keyframes.
+        if info
+            .snap
+            .and_then(|s| s.link_health.as_ref())
+            .map(|h| h.video_stall_s.map(|s| s > 1.5).unwrap_or(false) || h.queue_drops > 8)
+            .unwrap_or(false)
+        {
+            painter.rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(120, 30, 0, 200),
+            );
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "VÍDEO VIEJO — pulsa K (pedir keyframe)",
+                FontId::proportional(14.0),
+                Color32::WHITE,
+            );
+        }
         let font = mono(10.0 * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), TXT);
         let r = Rect::from_min_size(

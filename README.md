@@ -168,3 +168,11 @@ Comprueba `cometa.exe --selftest` tras instalar (debe decir
 
 El renderer es **glow (OpenGL)**: en la iGPU de la Legion, wgpu fallaba al crear
 el staging buffer de índices con la UI completa.
+
+## Cambios de icono no se ven (Windows)
+
+Windows cachea los iconos por ruta. Tras reinstalar con un icono nuevo:
+refresca la caché (`SHChangeNotify(0x08000000, 0)` o reinicia el explorer) y
+re-aplica `IconLocation = exe,0` en los accesos directos de Escritorio e
+Inicio. Los scripts usados están en la historia del repo (`fix-lnks.ps1`,
+`startmenu.ps1`: re-aplican y borran el acceso directo viejo del Python).

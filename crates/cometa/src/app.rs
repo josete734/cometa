@@ -147,6 +147,7 @@ pub struct CometaApp {
     screenshot_fallback_done: bool,
     demo_close_s: Option<f64>,
     pub fullscreen: bool,
+    fullscreen_applied: bool,
     pub ip: String,
     pub port: u16,
     record_path: Option<PathBuf>,
@@ -294,6 +295,7 @@ impl CometaApp {
             screenshot_fallback_done: false,
             demo_close_s: opts.demo_close_s,
             fullscreen: cfg!(windows),
+            fullscreen_applied: false,
             ip: opts.args.ip,
             port: opts.args.port,
             record_path: opts.args.record,
@@ -332,6 +334,12 @@ impl CometaApp {
     // ------------------------------------------------------------------
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
+        // En la Legion, asegurar pantalla completa en el primer tick: el builder a
+        // veces llega a Windows como ventana normal (recuerdo del estado anterior).
+        if self.fullscreen && !self.fullscreen_applied {
+            self.fullscreen_applied = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        }
         self.tick_detection();
         // Banner del hilo de conexión.
         let (stage, text) = self.controller.banner();

@@ -2352,14 +2352,10 @@ impl Engine {
                     }
                 }
                 self.st.geo_cancelled = true;
-                // F1.7: si el failsafe estaba activo por link loss/batería/geo,
-                // cancelarlo con un toque de gas es una decisión de vuelo mayor
-                // que se pasaba por log. `status_text` es lo visible en el HUD.
-                if !self.snapshot.takeoff_refusal.is_empty()
-                    || self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false)
-                {
-                    self.st.status_text = "DESCENSO CANCELADO — cambió por throttle".into();
-                }
+                // F1.7: cancelar un descenso de failsafe con un toque de gas es
+                // una decisión de vuelo mayor que se pasaba por log. `status_text`
+                // es lo visible en el HUD.
+                self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
                 self.log("[vuelo] descenso cancelado por el piloto (throttle arriba)");
             } else {
                 if let Some(osd) = &self.st.osd {

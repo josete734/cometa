@@ -339,6 +339,8 @@ impl CometaApp {
         if self.fullscreen && !self.fullscreen_applied {
             self.fullscreen_applied = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            // Por si el fullscreen nativo tarda: cubrir de todos modos.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
         self.tick_detection();
         // Banner del hilo de conexión.

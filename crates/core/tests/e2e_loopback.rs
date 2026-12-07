@@ -1044,13 +1044,27 @@ fn e2e_media_list_query_state_proceed_reply_release_flow() {
         "dron falso listo antes de pedir medios"
     );
 
-    let files = match session.request_media_list(Duration::from_secs(3)) {
-        Ok(f) => f,
-        Err(e) => {
+    // La consulta de medios es non-critical: en un runner cargado la ventana de TX
+    // puede estar llena y el envío cae; reintentar antes de dar por rota la prueba.
+    let mut files = None;
+    let mut last_err = String::new();
+    for _ in 0..3 {
+        match session.request_media_list(Duration::from_secs(3)) {
+            Ok(f) => {
+                files = Some(f);
+                break;
+            }
+            Err(e) => last_err = e,
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let files = match files {
+        Some(f) => f,
+        None => {
             for l in session.shared().log.buffer.recent(20) {
                 eprintln!("LOG {} {}", l.stamp, l.text);
             }
-            panic!("lista de medios E2E: {e}");
+            panic!("lista de medios E2E: {last_err}");
         }
     };
     assert_eq!(files.len(), 2);

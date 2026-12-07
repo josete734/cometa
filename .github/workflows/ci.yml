@@ -63,15 +63,26 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
-      - name: Clippy
+      - name: Clippy (Windows, con FFmpeg)
+        if: matrix.ffmpeg
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Tests (workspace)
+      - name: Clippy (macOS, sin FFmpeg)
+        if: ${{ !matrix.ffmpeg }}
+        run: cargo clippy --workspace --no-default-features --all-targets -- -D warnings
+
+      - name: Tests (Windows, con FFmpeg)
+        if: matrix.ffmpeg
         run: cargo test --workspace
 
-      - name: Tests sin FFmpeg (solo macOS en CI)
+      - name: Tests (macOS, sin FFmpeg)
         if: ${{ !matrix.ffmpeg }}
         run: cargo test --workspace --no-default-features
 
-      - name: Build release
+      - name: Build release (Windows, con FFmpeg)
+        if: matrix.ffmpeg
         run: cargo build --release
+
+      - name: Build release (macOS, sin FFmpeg)
+        if: ${{ !matrix.ffmpeg }}
+        run: cargo build --release --no-default-features

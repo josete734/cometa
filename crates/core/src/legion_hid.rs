@@ -109,9 +109,9 @@ pub fn status_line() -> String {
     #[cfg(windows)]
     {
         match open_vendor_interface() {
-            Ok(Some((device, size))) => {
+            Ok(Some(device)) => {
                 drop(device);
-                format!("HID Legion: interfaz de {size} bytes")
+                "HID Legion: interfaz abierta (0xFFA0)".into()
             }
             Ok(None) => "HID Legion: sin interfaz".into(),
             Err(e) => format!("HID Legion: error {e}"),
@@ -178,7 +178,7 @@ pub fn status_text() -> String {
 /// Lee informes hasta que la interfaz desaparece (mando desconectado o suspensión).
 #[cfg(windows)]
 fn read_until_gone() -> Result<(), String> {
-    let Some((device, _size)) = open_vendor_interface()? else {
+    let Some(device) = open_vendor_interface()? else {
         log_status("sin interfaz");
         return Ok(());
     };
@@ -210,10 +210,9 @@ fn read_until_gone() -> Result<(), String> {
     }
 }
 
-/// Abre la interfaz 0xFFA0 de un mando Lenovo 17EF:61Ex.
-/// Devuelve `(dispositivo, tamaño del informe)`, o `None` si no existe (otro PC).
+/// Abre la interfaz 0xFFA0 de un mando Lenovo 17EF:61Ex (`None` si no existe: otro PC).
 #[cfg(windows)]
-fn open_vendor_interface() -> Result<Option<(hidapi::HidDevice, usize)>, String> {
+fn open_vendor_interface() -> Result<Option<hidapi::HidDevice>, String> {
     let api = HidApi::new().map_err(|e| e.to_string())?;
     for device in api.device_list() {
         if device.vendor_id() != 0x17EF || device.product_id() & 0xFFF0 != 0x61E0 {
@@ -225,9 +224,8 @@ fn open_vendor_interface() -> Result<Option<(hidapi::HidDevice, usize)>, String>
         let Ok(info) = handle.get_device_info() else {
             continue;
         };
-        if info.usage_page() == VENDOR_PAGE && info.max_input_report_size() > 0 {
-            let size = info.max_input_report_size() as usize;
-            return Ok(Some((handle, size)));
+        if info.usage_page() == VENDOR_PAGE {
+            return Ok(Some(handle));
         }
     }
     Ok(None)

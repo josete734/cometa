@@ -70,64 +70,69 @@ pub fn read_from_usb() -> Result<WifiCredentials, String> {
 
 #[cfg(windows)]
 fn read_from_usb_windows() -> Result<WifiCredentials, String> {
-    use nusb::transfer::{EndpointType, RequestBuffer};
+    use nusb::transfer::{Buffer, Bulk, Direction, In, Out, TransferType};
+    use nusb::MaybeFuture;
 
     let Some(device) = nusb::list_devices()
+        .wait()
         .map_err(|e| e.to_string())?
         .find(|d| d.vendor_id() == DJI_USB_VID)
     else {
         return Err("No se encontró ningún dron DJI (VID 0x2CA3) conectado por USB.".into());
     };
-    let device = device.open().map_err(|e| format!("abrir USB: {e}"))?;
+    let device = device
+        .open()
+        .wait()
+        .map_err(|e| format!("abrir USB: {e}"))?;
+
     // Primera interfaz con extremos bulk in+out (la DUML).
-    let mut interface = None;
-    for cfg in device.configurations() {
+    let mut found: Option<(nusb::Interface, u8, u8)> = None;
+    'configs: for cfg in device.configurations() {
         for intf in cfg.interfaces() {
-            for setting in intf.alt_settings() {
-                let outs: Vec<_> = setting
-                    .endpoints()
-                    .filter(|e| {
-                        e.endpoint_type() == EndpointType::Bulk && e.direction().is_outgoing()
-                    })
-                    .collect();
-                let ins: Vec<_> = setting
-                    .endpoints()
-                    .filter(|e| {
-                        e.endpoint_type() == EndpointType::Bulk && e.direction().is_incoming()
-                    })
-                    .collect();
-                if let (Some(out), Some(in_)) = (outs.first(), ins.first()) {
-                    let claimed = device
-                        .claim_interface(intf.interface_number())
-                        .map_err(|e| format!("reclamar interfaz: {e}"))?;
-                    interface = Some((claimed, out.address(), in_.address()));
-                    break;
+            let (mut out_addr, mut in_addr) = (None, None);
+            for ep in intf.endpoints() {
+                if ep.transfer_type() != TransferType::Bulk {
+                    continue;
+                }
+                match ep.direction() {
+                    Direction::Out => out_addr = Some(ep.endpoint_address()),
+                    Direction::In => in_addr = Some(ep.endpoint_address()),
                 }
             }
-            if interface.is_some() {
-                break;
+            if let (Some(out), Some(in_)) = (out_addr, in_addr) {
+                let claimed = device
+                    .claim_interface(intf.interface_number())
+                    .wait()
+                    .map_err(|e| format!("reclamar interfaz: {e}"))?;
+                found = Some((claimed, out, in_));
+                break 'configs;
             }
         }
-        if interface.is_some() {
-            break;
-        }
     }
-    let Some((interface, ep_out, ep_in)) = interface else {
+    let Some((interface, out_addr, in_addr)) = found else {
         return Err("No se encontró interfaz bulk DUML en el dispositivo USB DJI.".into());
     };
+    let mut ep_out = interface
+        .endpoint::<Bulk, Out>(out_addr)
+        .map_err(|e| format!("endpoint OUT: {e}"))?;
+    let mut ep_in = interface
+        .endpoint::<Bulk, In>(in_addr)
+        .map_err(|e| format!("endpoint IN: {e}"))?;
 
     let mut results: std::collections::HashMap<u8, Vec<u8>> = Default::default();
     for (idx, cmd_id) in [0x07u8, 0x0E, 0x0C].into_iter().enumerate() {
         let frame = usb_query_frame(cmd_id, (idx + 1) as u16);
-        interface
-            .bulk_out(ep_out, frame.into())
-            .wait(READ_TIMEOUT)
+        ep_out
+            .transfer_blocking(frame.into(), READ_TIMEOUT)
+            .into_result()
             .map_err(|e| format!("escribir USB: {e}"))?;
         for _ in 0..8 {
-            let buf = interface
-                .bulk_in(ep_in, RequestBuffer::new(512))
-                .wait(READ_TIMEOUT)
-                .map_err(|e| format!("leer USB: {e}"))?;
+            let Ok(buf) = ep_in
+                .transfer_blocking(Buffer::new(512), READ_TIMEOUT)
+                .into_result()
+            else {
+                break;
+            };
             let mut hit = None;
             for pkt in parse_frames(&buf, false) {
                 if pkt.cmd_set == 0x07 && pkt.cmd_id == cmd_id && (pkt.cmd_type & 0x80) != 0 {

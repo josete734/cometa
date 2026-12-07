@@ -98,12 +98,30 @@ Vectores verificados contra el original: HELLO/type4/type5 exactos, INIT de 8
 tramas, hashes WLM públicos, OSD/batería/home, reensamblado con wrap de seq,
 puerta de neutral, máquina de aterrizaje, bloqueos de despegue/RTH.
 
+## Portado desde el original (7-dic-2026, segunda tanda)
+
+- **Análisis forestal** (`forest/`, `cometa forest analizar`): copas, NDVI/ExG,
+  world files, CSV/GeoJSON/HTML/PNG. Verificado contra el Python original con los
+  datos reales de Almoster: 24 copas, vigor 6/12/6, CSV idéntico byte a byte.
+- **Pod de sensores** (`sensor_link.rs`): framing TLV del pod, decodificador de
+  stream del gateway y almacén con caducidad (5 tests del original).
+
+## Estado verificado (7-dic-2026)
+
+- **Windows/Legion**: cargo check, clippy `-D warnings`, fmt, build release y
+  **243 tests** en verde; instalado en `AppData\Local\Programs\cometa-rs` con
+  FFmpeg, `onnxruntime.dll` + `DirectML.dll` y el modelo en `models\`.
+  Selftest: UDP OK, vídeo 1080p→7,5 ms, WLAN OK, **DET DirectML 50 ms**,
+  **HID Legion 0xFFA0 abierta**. Demo FAUNA: 12 inferencias/s, 2 avistamientos
+  con GPS guardados (`docs/evidencia/v3/fauna-legion.png`). CI en GitHub verde
+  en ambas plataformas.
+- **macOS**: 244 tests en verde.
+
 ## Fuera de alcance del clon (v0.1)
 
-- Pod de sensores (`sensor_link.py`, firmware) y censo forestal (`forest/`):
-  hardware externo y análisis offline, no son parte de la app de vuelo.
 - Instalador Windows (Inno Setup del original): el clon es un .exe portable;
   el empaquetado se portará después.
+- Detección con DeepForest (Python): en Rust la entrada son predicciones JSON.
 
 ## Portado desde el original (7-dic-2026)
 

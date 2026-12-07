@@ -115,6 +115,10 @@ pub trait GamepadProvider: Send + Sync {
             self.rumble(strength, ms);
         }
     }
+    /// Ranuras presentes (slot, conectado) para diagnóstico de mando.
+    fn other_slots(&self) -> Vec<(u8, bool)> {
+        Vec::new()
+    }
 }
 
 /// Proveedor nulo: sin mando (macOS/headless sin gilrs o sin dispositivo).

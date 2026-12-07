@@ -181,9 +181,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cometa-settings-rt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
-        let mut s = Settings::default();
-        s.gain = 0.8;
-        s.invert_yaw = true;
+        let s = Settings {
+            gain: 0.8,
+            invert_yaw: true,
+            ..Default::default()
+        };
         s.save(&p).unwrap();
         let s2 = Settings::load(&p);
         assert_eq!(s2.gain, 0.8);

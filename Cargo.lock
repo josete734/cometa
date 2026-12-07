@@ -829,7 +829,6 @@ dependencies = [
  "encoding_rs",
  "ffmpeg-next",
  "gilrs",
- "image",
  "oem_cp",
  "rand 0.10.4",
  "serde",

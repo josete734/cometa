@@ -1,22 +1,26 @@
 //! Orquestación de la conexión y la sesión de vuelo: BLE/Wi-Fi/UDP en un hilo de trabajo,
-//! `Session` del núcleo en el hilo de la UI, REC/FOTO/CSV/captura y remux del .hevc.
-//! Port de la parte de `__main__.py` (AppController) adaptado a la UI egui.
+//! `Session` del núcleo en el hilo de la UI, REC/FOTO/CSV/captura, reintentos de AP frío y
+//! remux del .hevc. Port de la parte de `__main__.py` (AppController) adaptado a la UI egui.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cometa_core::ble::{self, BleOptions};
 use cometa_core::cred::{self, WifiCredentials};
 use cometa_core::decode;
 use cometa_core::gamepad::GilrsSticks;
-use cometa_core::session::{LinkProbe, LogSink, Session, SessionConfig, Shared, Snapshot};
+use cometa_core::session::{LinkProbe, LogSink, Session, SessionConfig, Shared, Snapshot, Stage};
 use cometa_core::settings::Settings;
 use cometa_core::sticks::{GamepadProvider, NullSticks};
 use cometa_core::video::{RgbFrame, REC_CLOSE_WAIT_S};
 use cometa_core::wifi::{self, WifiConnection, WifiOptions, WlanLowLatency};
+
+const MAX_COLD_RETRIES: u8 = 2;
+const COLD_RETRY_DELAY: Duration = Duration::from_secs(2);
+const COLD_WATCH_WINDOW: Duration = Duration::from_secs(14);
 
 /// Qué ruta de conexión pide la UI.
 #[derive(Debug, Clone)]
@@ -36,8 +40,26 @@ pub struct ConnectOk {
 }
 
 pub enum ConnectEvent {
-    Done(ConnectOk),
+    Done(Box<ConnectOk>),
     Failed(String),
+}
+
+#[derive(Clone)]
+struct LaunchParams {
+    method: String,
+    ip: String,
+    port: u16,
+    dry: bool,
+    gain: f64,
+    settings: Settings,
+    record_path: Option<PathBuf>,
+}
+
+struct ColdRetry {
+    params: LaunchParams,
+    attempt: u8,
+    started_at: Instant,
+    next_at: Option<Instant>,
 }
 
 pub struct Controller {
@@ -59,6 +81,7 @@ pub struct Controller {
     /// Dirección BLE explícita y despertar del AP (--ble-address / --wake-ap).
     pub ble_address: Option<String>,
     pub wake_ap: bool,
+    cold_retry: Option<ColdRetry>,
 }
 
 impl Controller {
@@ -85,6 +108,7 @@ impl Controller {
             last_connect_kind: None,
             ble_address: None,
             wake_ap: false,
+            cold_retry: None,
         }
     }
 
@@ -113,13 +137,24 @@ impl Controller {
         out
     }
 
+    /// Eventos de D-pad del mando drenados de la sesión activa (si la hay).
+    pub fn drain_dpad(&self) -> Vec<String> {
+        self.session
+            .as_ref()
+            .map(|s| s.drain_dpad())
+            .unwrap_or_default()
+    }
+
     // ------------------------------------------------------------------
     // Conexión
     // ------------------------------------------------------------------
 
-    /// Lanza el hilo de conexión. Cancela la anterior primero (como `_launch_worker`).
+    /// Lanza el hilo de conexión. Para la sesión previa y espera al worker anterior dentro
+    /// del nuevo hilo para que el cierre anterior no restaure la Wi-Fi bajo los pies de este.
+    /// En `ConnectKind::Udp` (Solo UDP) conserva la conexión Wi-Fi actual.
     pub fn connect(&mut self, kind: ConnectKind, ip: String, port: u16) {
-        self.disconnect(false);
+        let keep_wifi = matches!(kind, ConnectKind::Udp);
+        let prev = self.stop_active(false, keep_wifi);
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = cancel.clone();
         self.connecting.store(true, Ordering::SeqCst);
@@ -133,15 +168,43 @@ impl Controller {
         let thread = std::thread::Builder::new()
             .name("cometa-connect".into())
             .spawn(move || {
+                if let Some(prev_handle) = prev {
+                    if !prev_handle.is_finished() && !cancel.load(Ordering::SeqCst) {
+                        *banner.lock().unwrap() = (
+                            "connecting".into(),
+                            "Cerrando el intento de conexión anterior…".into(),
+                        );
+                        let wait_until = Instant::now() + Duration::from_secs(15);
+                        while !prev_handle.is_finished()
+                            && !cancel.load(Ordering::SeqCst)
+                            && Instant::now() < wait_until
+                        {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        if prev_handle.is_finished() {
+                            let _ = prev_handle.join();
+                        } else if !cancel.load(Ordering::SeqCst) {
+                            log.info(
+                                "[conexión] el intento anterior no terminó en 15 s; sigo igualmente",
+                            );
+                        }
+                    } else {
+                        let _ = prev_handle.join();
+                    }
+                }
+                if cancel.load(Ordering::SeqCst) {
+                    let _ = tx.send(ConnectEvent::Failed("conexión cancelada".into()));
+                    return;
+                }
                 let result = run_connect(
                     kind,
                     ip,
                     port,
                     ble_address,
                     wake_ap,
-                    cancel.clone(),
-                    banner.clone(),
-                    log.clone(),
+                    cancel,
+                    banner,
+                    log,
                 );
                 let _ = tx.send(result);
             })
@@ -181,6 +244,7 @@ impl Controller {
     }
 
     /// Abre la sesión UDP con los datos ya resueltos (llamado desde la UI al recibir ConnectOk).
+    #[allow(clippy::too_many_arguments)]
     pub fn start_session(
         &mut self,
         ok: ConnectOk,
@@ -192,56 +256,136 @@ impl Controller {
         record_path: Option<PathBuf>,
     ) {
         if let Some(conn) = ok.wifi {
-            *self.wifi.lock().unwrap() = Some(conn);
+            // En Solo UDP no pisar una conexión gestionada previa que guarda perfiles pausados.
+            let mut slot = self.wifi.lock().unwrap();
+            if ok.method != "udp" || slot.is_none() {
+                *slot = Some(conn);
+            }
         }
-        let bind_ip = wifi::local_drone_subnet_ip(ip);
+        let params = LaunchParams {
+            method: ok.method,
+            ip: ip.to_string(),
+            port,
+            dry,
+            gain,
+            settings: settings.clone(),
+            record_path,
+        };
+        self.launch_session(params.clone());
+        self.cold_retry = Some(ColdRetry {
+            params,
+            attempt: 0,
+            started_at: Instant::now(),
+            next_at: None,
+        });
+    }
+
+    fn launch_session(&mut self, params: LaunchParams) {
+        let bind_ip = wifi::local_drone_subnet_ip(&params.ip);
         let wifi_ptr = self.wifi.clone();
         let low = self.low_latency.clone();
-        let active = Arc::new(AtomicBool::new(true));
+        let shared_ref: Arc<Mutex<Option<Arc<Shared>>>> = Arc::new(Mutex::new(None));
+        let shared_for_probe = shared_ref.clone();
         let probe: LinkProbe = Arc::new(move || {
+            let live = shared_for_probe
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|sh| sh.snapshot.lock().unwrap().stage == Stage::Live)
+                .unwrap_or(false);
             let guard = wifi_ptr.lock().unwrap();
-            wifi::wlan_link_probe(guard.as_ref(), active.load(Ordering::Relaxed), &low)
-                .map(|l| (l.signal, l.channel))
+            wifi::wlan_link_probe(guard.as_ref(), live, &low).map(|l| (l.signal, l.channel))
         });
         let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
-        cfg.ip = ip.to_string();
-        cfg.port = port;
-        cfg.dry = dry;
-        cfg.gain = gain;
+        cfg.ip = params.ip;
+        cfg.port = params.port;
+        cfg.dry = params.dry;
+        cfg.gain = params.gain;
         cfg.bind_ip = bind_ip;
-        cfg.method = ok.method;
-        cfg.record_path = record_path;
+        cfg.method = params.method;
+        cfg.record_path = params.record_path;
         cfg.link_probe = Some(probe);
-        cfg.settings = settings.clone();
+        cfg.settings = params.settings.clone();
         let mut session = Session::new(cfg);
+        let shared = session.shared();
+        *shared_ref.lock().unwrap() = Some(shared.clone());
         session.start();
-        self.shared = Some(session.shared());
+        self.shared = Some(shared);
         self.session = Some(session);
         self.low_latency.apply();
-        if settings.capture_link {
+        if params.settings.capture_link {
             self.set_capture(true);
         }
         self.set_banner("connecting", "Sesión abierta: esperando datos del dron…");
     }
 
+    /// Reintento automático si la sesión muere antes de enlazar (AP frío: hasta 2 reintentos).
+    /// Port no bloqueante de `_watch_session` de `__main__.py`.
+    pub fn poll_retry(&mut self) {
+        let Some(mut state) = self.cold_retry.take() else {
+            return;
+        };
+        if let Some(when) = state.next_at {
+            if Instant::now() < when {
+                self.cold_retry = Some(state);
+                return;
+            }
+            state.next_at = None;
+            state.started_at = Instant::now();
+            self.launch_session(state.params.clone());
+            self.cold_retry = Some(state);
+            return;
+        }
+        let Some(snap) = self.snapshot() else {
+            return;
+        };
+        if snap.stage == Stage::Live || state.started_at.elapsed() >= COLD_WATCH_WINDOW {
+            return;
+        }
+        if snap.stage == Stage::Error {
+            if state.attempt >= MAX_COLD_RETRIES {
+                self.set_banner(
+                    "error",
+                    &format!("{} (reintentos agotados)", snap.status_text),
+                );
+                return;
+            }
+            state.attempt += 1;
+            self.set_banner(
+                "retry",
+                &format!(
+                    "Reintento {}/{}: {}",
+                    state.attempt, MAX_COLD_RETRIES, snap.status_text
+                ),
+            );
+            if let Some(mut s) = self.session.take() {
+                s.stop();
+            }
+            self.shared = None;
+            state.next_at = Some(Instant::now() + COLD_RETRY_DELAY);
+        }
+        self.cold_retry = Some(state);
+    }
+
     /// Para la sesión y devuelve la Wi-Fi del equipo a la red de casa.
     pub fn disconnect(&mut self, log_banner: bool) {
+        let _ = self.stop_active(log_banner, false);
+    }
+
+    fn stop_active(&mut self, log_banner: bool, keep_wifi: bool) -> Option<JoinHandle<()>> {
         self.cancel.store(true, Ordering::SeqCst);
+        self.cold_retry = None;
         if let Some(mut s) = self.session.take() {
             s.stop();
         }
         self.shared = None;
-        self.low_latency.release();
-        if let Some(mut conn) = self.wifi.lock().unwrap().take() {
-            conn.close();
-        }
-        if let Some(t) = self.thread.take() {
-            // Ya está cancelado; el contrato del BLE/Wi-Fi es abortar en <100 ms.
-            // No se bloquea la UI esperándolo: si sigue vivo, sale solo.
-            if t.is_finished() {
-                let _ = t.join();
+        if !keep_wifi {
+            self.low_latency.release();
+            if let Some(mut conn) = self.wifi.lock().unwrap().take() {
+                conn.close();
             }
         }
+        let prev = self.thread.take();
         self.rx = None;
         self.connecting.store(false, Ordering::SeqCst);
         if log_banner {
@@ -250,6 +394,7 @@ impl Controller {
                 "Desconectado. Elige CONECTAR o una ruta avanzada.",
             );
         }
+        prev
     }
 
     // ------------------------------------------------------------------
@@ -257,6 +402,9 @@ impl Controller {
     // ------------------------------------------------------------------
 
     pub fn set_dry(&mut self, dry: bool) {
+        if let Some(state) = &mut self.cold_retry {
+            state.params.dry = dry;
+        }
         if let Some(s) = &self.session {
             s.set_dry(dry);
         }
@@ -297,7 +445,11 @@ impl Controller {
     }
 
     /// Aplica ajustes en caliente a la sesión viva.
-    pub fn apply_settings(&self, settings: &Settings) {
+    pub fn apply_settings(&mut self, settings: &Settings) {
+        if let Some(state) = &mut self.cold_retry {
+            state.params.gain = settings.gain;
+            state.params.settings = settings.clone();
+        }
         let Some(s) = &self.session else { return };
         s.set_gain(settings.gain);
         s.set_safety(
@@ -414,41 +566,51 @@ impl Controller {
             .ok();
     }
 
-    /// Foto: frame nativo del decoder (2 s) o el último mostrado, guardada en un hilo.
-    pub fn take_photo(&self, fallback: Option<&RgbFrame>) -> String {
-        let native = self
-            .shared
-            .as_ref()
-            .and_then(|sh| sh.worker.request_photo(Duration::from_secs(2)));
-        let reduced = native.is_none();
-        let frame = native.or_else(|| fallback.cloned());
-        let Some(frame) = frame else {
+    /// Foto no bloqueante: pide el frame nativo al decoder (2 s) o cae al último mostrado,
+    /// todo dentro de un hilo de fondo para no congelar jamás el HUD.
+    pub fn take_photo(&self, fallback: Option<Arc<RgbFrame>>) -> String {
+        let worker = self.shared.as_ref().map(|sh| sh.worker.clone());
+        if worker.is_none() && fallback.is_none() {
             return "Aún no hay vídeo para fotografiar".into();
-        };
+        }
         let name = format!(
             "foto-{}.png",
             chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
         );
         let target = cred::user_dir().join(&name);
-        let note = if reduced {
-            " (resolución de pantalla)"
-        } else {
-            ""
-        };
         let tx = self.notify_tx.clone();
-        let target2 = target.clone();
         std::thread::Builder::new()
             .name("cometa-photo".into())
-            .spawn(move || match save_png(&frame, &target2) {
-                Ok(()) => {
-                    let _ = tx.send(format!("Foto guardada · {name}{note}"));
-                }
-                Err(e) => {
-                    let _ = tx.send(format!("No se pudo guardar la foto: {e}"));
+            .spawn(move || {
+                let native = worker.and_then(|w| w.request_photo(Duration::from_secs(2)));
+                let reduced = native.is_none();
+                let frame = native.or_else(|| fallback.map(|f| (*f).clone()));
+                let Some(frame) = frame else {
+                    let _ = tx.send("Aún no hay vídeo para fotografiar".into());
+                    return;
+                };
+                let note = if reduced {
+                    " (resolución de pantalla)"
+                } else {
+                    ""
+                };
+                match save_png(&frame, &target) {
+                    Ok(()) => {
+                        let _ = tx.send(format!("Foto guardada · {name}{note}"));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(format!("No se pudo guardar la foto: {e}"));
+                    }
                 }
             })
             .ok();
-        format!("Guardando foto…{note}")
+        "Guardando foto…".into()
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        self.disconnect(false);
     }
 }
 
@@ -471,28 +633,6 @@ pub fn make_gamepad() -> Arc<dyn GamepadProvider> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn save_png_writes_rgb_file() {
-        let dir = std::env::temp_dir().join(format!("cometa-photo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("foto.png");
-        let frame = RgbFrame {
-            rgb: vec![10u8, 20, 30, 40, 50, 60, 70, 80, 90, 1, 2, 3],
-            width: 2,
-            height: 2,
-        };
-        save_png(&frame, &path).unwrap();
-        let data = std::fs::read(&path).unwrap();
-        assert!(data.len() > 8);
-        assert_eq!(&data[1..4], b"PNG");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
-
 pub fn capture_path() -> PathBuf {
     cred::user_dir().join(format!(
         "captura-{}.pcap",
@@ -500,7 +640,9 @@ pub fn capture_path() -> PathBuf {
     ))
 }
 
-/// Hilo de trabajo: resolve credenciales (BLE o caché), conecta la Wi-Fi y devuelve el resultado.
+/// Hilo de trabajo: resuelve credenciales por BLE (siempre en `ConnectKind::Ble`, para
+/// autorizar/despertar el Neo y respetar REEMPAREJAR) o manuales, conecta la Wi-Fi y devuelve
+/// el resultado.
 #[allow(clippy::too_many_arguments)]
 fn run_connect(
     kind: ConnectKind,
@@ -540,33 +682,28 @@ fn run_connect(
             })
         }
         ConnectKind::Ble => {
-            let creds = match cred::load_credentials(None) {
-                Some(c) => {
-                    log.info(&format!("[ble] credenciales en caché: {}", c.safe_repr()));
-                    c
-                }
-                None => {
-                    let opts = BleOptions {
-                        address: ble_address,
-                        wake_ap,
-                        ..Default::default()
-                    };
-                    let status = {
-                        let banner = banner.clone();
-                        let log = log.clone();
-                        let cancel = cancel.clone();
-                        Arc::new(move |stage: &str, msg: &str| {
-                            if !cancel.load(Ordering::SeqCst) {
-                                *banner.lock().unwrap() = (stage.to_string(), msg.to_string());
-                                log.info(&format!("[{stage}] {msg}"));
-                            }
-                        })
-                    };
-                    let c = ble::pair_and_get_wifi(&opts, Some(status), &cancel)?;
-                    let _ = cred::save_credentials(&c, None);
-                    c
-                }
+            let opts = BleOptions {
+                address: ble_address,
+                wake_ap,
+                ..Default::default()
             };
+            let status = {
+                let banner = banner.clone();
+                let log = log.clone();
+                let cancel = cancel.clone();
+                Arc::new(move |stage: &str, msg: &str| {
+                    if !cancel.load(Ordering::SeqCst) {
+                        *banner.lock().unwrap() = (stage.to_string(), msg.to_string());
+                        log.info(&format!("[{stage}] {msg}"));
+                    }
+                })
+            };
+            let creds = ble::pair_and_get_wifi(&opts, Some(status), &cancel)?;
+            if let Err(e) = cred::save_credentials(&creds, None) {
+                log.info(&format!(
+                    "[ble] no se pudieron guardar las credenciales: {e}"
+                ));
+            }
             set(
                 "wifi",
                 &format!("Wi-Fi: conectando al AP oculto '{}'…", creds.ssid),
@@ -639,8 +776,57 @@ fn run_connect(
     match result {
         Ok(ok) => {
             set("connecting", "Wi-Fi lista: abriendo la sesión…");
-            ConnectEvent::Done(ok)
+            ConnectEvent::Done(Box::new(ok))
         }
         Err(e) => ConnectEvent::Failed(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_png_writes_rgb_file() {
+        let dir = std::env::temp_dir().join(format!("cometa-photo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("foto.png");
+        let frame = RgbFrame {
+            rgb: vec![10u8, 20, 30, 40, 50, 60, 70, 80, 90, 1, 2, 3],
+            width: 2,
+            height: 2,
+        };
+        save_png(&frame, &path).unwrap();
+        let data = std::fs::read(&path).unwrap();
+        assert!(data.len() > 8);
+        assert_eq!(&data[1..4], b"PNG");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn udp_connect_preserves_existing_wifi_connection() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-udp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        *ctrl.wifi.lock().unwrap() = Some(WifiConnection::manual("192.168.2.1"));
+        // stop_active con keep_wifi=true (ruta Solo UDP) conserva la Wi-Fi actual.
+        let _ = ctrl.stop_active(false, true);
+        assert!(ctrl.wifi.lock().unwrap().is_some());
+        // disconnect() sí cierra y limpia la Wi-Fi.
+        ctrl.disconnect(false);
+        assert!(ctrl.wifi.lock().unwrap().is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn take_photo_with_no_video_returns_immediately() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-photo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let ctrl = Controller::new(log);
+        let msg = ctrl.take_photo(None);
+        assert!(msg.contains("no hay vídeo"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

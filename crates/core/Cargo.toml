@@ -4,6 +4,7 @@ description = "Cometa RS: DJI Neo 1 flight core — DUML, SWUDP, WLM 0x51, HEVC 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [features]
 default = ["ffmpeg"]
@@ -17,13 +18,12 @@ socket2.workspace = true
 btleplug.workspace = true
 gilrs.workspace = true
 ffmpeg-next = { workspace = true, optional = true }
-encoding_rs.workspace = true
-oem_cp.workspace = true
 tokio.workspace = true
 chrono.workspace = true
-image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+encoding_rs.workspace = true
+oem_cp.workspace = true
 
 [dev-dependencies]

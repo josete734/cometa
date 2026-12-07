@@ -73,14 +73,10 @@ pub fn wlm_serial_hash(serial: &[u8]) -> u32 {
 pub fn py_round(v: f64) -> i64 {
     let f = v.floor();
     let diff = v - f;
-    if diff > 0.5 {
+    if diff > 0.5 || (diff == 0.5 && (f as i64) % 2 != 0) {
         f as i64 + 1
-    } else if diff < 0.5 {
-        f as i64
-    } else if (f as i64) % 2 == 0 {
-        f as i64
     } else {
-        f as i64 + 1
+        f as i64
     }
 }
 
@@ -102,6 +98,7 @@ pub fn axis(x: f64) -> u16 {
 
 /// Sticks Modo 2 -> canales (roll, pitch, throttle, yaw).
 /// Izq X -> Yaw, Izq Y (+arriba) -> Throttle, Der X -> Roll, Der Y (+arriba) -> Pitch.
+#[allow(clippy::too_many_arguments)]
 pub fn mode2_to_channels(
     lx: f64,
     ly: f64,

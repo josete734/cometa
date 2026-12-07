@@ -4,9 +4,7 @@
 use cometa_core::replay::load_csv;
 use cometa_core::sticks::BUTTON_NAMES;
 use cometa_core::video::RgbFrame;
-use egui::{
-    Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2,
-};
+use egui::{Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::app::CometaApp;
 use crate::controller::ConnectKind;
@@ -25,6 +23,14 @@ pub enum Tab {
 }
 
 impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Connection,
+        Tab::Settings,
+        Tab::Log,
+        Tab::Replay,
+        Tab::Pad,
+    ];
+
     fn label(self) -> &'static str {
         match self {
             Tab::Connection => "CONEXIÓN",
@@ -33,6 +39,16 @@ impl Tab {
             Tab::Replay => "REPLAY",
             Tab::Pad => "MANDO",
         }
+    }
+
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
+        Self::ALL[(i + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 }
 
@@ -199,22 +215,26 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
         ui.add_space(6.0);
-        for (item, state) in format::checklist_items(Some(&app.snapshot), &app.banner_stage) {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(state.mark())
-                        .font(mono_bold(11.0))
-                        .color(state.color()),
-                );
-                ui.label(egui::RichText::new(item).font(proportional(11.0)).color(
-                    if state == CheckState::Pending {
-                        MUT
-                    } else {
-                        TXT
-                    },
-                ));
-            });
-        }
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for (item, state) in format::checklist_items(Some(&app.snapshot), &app.banner_stage) {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(state.mark())
+                            .font(mono_bold(11.0))
+                            .color(state.color()),
+                    );
+                    ui.label(egui::RichText::new(item).font(proportional(11.0)).color(
+                        if state == CheckState::Pending {
+                            MUT
+                        } else {
+                            TXT
+                        },
+                    ));
+                });
+            }
+        });
     });
     ui.add_space(10.0);
     widgets::section(ui, "CONECTAR", |ui| {
@@ -561,8 +581,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             if widgets::touch(
                 ui,
                 Vec2::new(160.0, 46.0),
-                "CARPETA DE VUELOS",
-                "",
+                "CARPETA DE LOGS",
+                "ajustes y registro",
                 Kind::Normal,
                 11.0,
                 0.0,
@@ -570,7 +590,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             )
             .clicked()
             {
-                app.open_user_dir();
+                app.open_config_dir();
             }
         });
     });
@@ -674,7 +694,8 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.add_space(6.0);
-    let body_h = (ui.available_height() - 64.0).max(120.0);
+    // Reserva espacio para el margen del marco (12 px) + separación (6 px) + fila de botones (46 px) + margen inferior.
+    let body_h = (ui.available_height() - 80.0).max(120.0);
     let body = egui::Frame::new()
         .fill(G0)
         .stroke(Stroke::new(1.0, G2))
@@ -814,18 +835,21 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
     if hi - lo < 1e-9 {
         hi = lo + 1.0;
     }
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).font(head(12.0)).color(TXT));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new(format!("máx {hi:.1} · mín {lo:.1}"))
-                    .font(mono(10.0))
-                    .color(MUT),
-            );
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(title).font(head(12.0)).color(TXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(format!("máx {hi:.1} · mín {lo:.1}"))
+                        .font(mono(10.0))
+                        .color(MUT),
+                );
+            });
         });
     });
     egui_plot::Plot::new(id)
-        .height(150.0)
+        .height(130.0)
         .allow_drag(false)
         .allow_zoom(false)
         .allow_scroll(false)
@@ -833,7 +857,7 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
         .show(ui, |plot_ui| {
             plot_ui.line(egui_plot::Line::new("", points).color(BLU).width(2.0));
         });
-    ui.add_space(8.0);
+    ui.add_space(6.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -843,6 +867,14 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
 fn pad(app: &mut CometaApp, ui: &mut Ui) {
     let reading = app.pad_reading;
     let slot = reading.and_then(|p| p.slot);
+    let other_slots: Vec<u8> = app
+        .controller
+        .gamepad
+        .other_slots()
+        .into_iter()
+        .filter(|&(s, ok)| ok && Some(s) != slot)
+        .map(|(s, _)| s)
+        .collect();
     ui.label(
         egui::RichText::new(match (reading, slot) {
             (Some(_), Some(slot)) => format!("● MANDO CONECTADO · XInput #{slot}"),
@@ -852,6 +884,13 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         .font(head(13.0))
         .color(if reading.is_some() { GRN } else { AMB }),
     );
+    if !other_slots.is_empty() {
+        ui.label(
+            egui::RichText::new(format::pad_diagnostics(slot, &other_slots, &app.pad_hogs))
+                .font(mono(10.0))
+                .color(MUT),
+        );
+    }
     if let Some(p) = reading {
         ui.label(
             egui::RichText::new(format!(
@@ -881,9 +920,9 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             .color(if snap.awaiting_neutral { AMB } else { MUT }),
         );
     }
-    // Rejilla de prueba en vivo.
+    // Rejilla de prueba en vivo (más compacta si no hay mando para que quepa la guía).
     let w = ui.available_width();
-    let h = 300.0;
+    let h = if reading.is_some() { 290.0 } else { 185.0 };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect(
@@ -894,7 +933,110 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         StrokeKind::Inside,
     );
     let k = (w / 440.0).min(1.4);
-    let Some(p) = reading else {
+    if let Some(p) = reading {
+        let dz = app.settings.deadzone as f32;
+        let r = 70.0 * k;
+        for (i, (sx, sy, name)) in [
+            (p.lx as f32, p.ly as f32, "IZQ."),
+            (p.rx as f32, p.ry as f32, "DER."),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cx = rect.left() + (95.0 + i as f32 * 190.0) * k;
+            let cy = rect.top() + 105.0 * k;
+            painter.circle_stroke(Pos2::new(cx, cy), r, Stroke::new(2.0, G2));
+            painter.line_segment(
+                [Pos2::new(cx - r, cy), Pos2::new(cx + r, cy)],
+                Stroke::new(1.0, G2),
+            );
+            painter.line_segment(
+                [Pos2::new(cx, cy - r), Pos2::new(cx, cy + r)],
+                Stroke::new(1.0, G2),
+            );
+            painter.rect_stroke(
+                Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(2.0 * dz * r)),
+                CornerRadius::ZERO,
+                Stroke::new(1.0, DIM),
+                StrokeKind::Inside,
+            );
+            let live = sx.abs() > dz || sy.abs() > dz;
+            let px = cx + sx * r;
+            let py = cy - sy * r;
+            painter.circle_filled(Pos2::new(px, py), 9.0, if live { BLU } else { MUT });
+            painter.text(
+                Pos2::new(cx, cy + r + 14.0),
+                Align2::CENTER_CENTER,
+                format!("{name}  x {sx:+.2}  y {sy:+.2}"),
+                mono(10.0),
+                TXT,
+            );
+        }
+        for (i, (val, name)) in [(p.lt, "LT"), (p.rt, "RT")].into_iter().enumerate() {
+            let x0 = rect.left() + (392.0 + i as f32 * 26.0) * k;
+            let top = rect.top() + 35.0 * k;
+            let bottom = rect.top() + 175.0 * k;
+            painter.rect_stroke(
+                Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + 16.0 * k, bottom)),
+                CornerRadius::ZERO,
+                Stroke::new(1.0, G2),
+                StrokeKind::Inside,
+            );
+            let filled = (bottom - top) * val as f32;
+            painter.rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(x0, bottom - filled),
+                    Pos2::new(x0 + 16.0 * k, bottom),
+                ),
+                CornerRadius::ZERO,
+                BLU,
+            );
+            painter.text(
+                Pos2::new(x0 + 8.0 * k, bottom + 12.0 * k),
+                Align2::CENTER_CENTER,
+                name,
+                mono(10.0),
+                TXT,
+            );
+        }
+        for (i, (mask, name)) in BUTTON_NAMES.iter().enumerate() {
+            let on = p.buttons & mask != 0;
+            let x = rect.left() + (10.0 + (i % 7) as f32 * 60.0) * k;
+            let y = rect.top() + (206.0 + (i / 7) as f32 * 24.0) * k;
+            let br = Rect::from_min_size(Pos2::new(x, y), Vec2::new(54.0 * k, 18.0 * k));
+            painter.rect(
+                br,
+                CornerRadius::same(3),
+                if on { BLU_BG } else { G1 },
+                Stroke::new(1.0, if on { BLU } else { G2 }),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                br.center(),
+                Align2::CENTER_CENTER,
+                *name,
+                mono_bold(10.0),
+                if on { BLU } else { MUT },
+            );
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(170.0, 46.0),
+                "PROBAR VIBRACIÓN",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.controller.gamepad.rumble(0.8, 300);
+            }
+        });
+    } else {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -902,113 +1044,11 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             proportional(11.0),
             MUT,
         );
-        return;
-    };
-    let dz = app.settings.deadzone as f32;
-    let r = 70.0 * k;
-    for (i, (sx, sy, name)) in [
-        (p.lx as f32, p.ly as f32, "IZQ."),
-        (p.rx as f32, p.ry as f32, "DER."),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let cx = rect.left() + (95.0 + i as f32 * 190.0) * k;
-        let cy = rect.top() + 105.0 * k;
-        painter.circle_stroke(Pos2::new(cx, cy), r, Stroke::new(2.0, G2));
-        painter.line_segment(
-            [Pos2::new(cx - r, cy), Pos2::new(cx + r, cy)],
-            Stroke::new(1.0, G2),
-        );
-        painter.line_segment(
-            [Pos2::new(cx, cy - r), Pos2::new(cx, cy + r)],
-            Stroke::new(1.0, G2),
-        );
-        painter.rect_stroke(
-            Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(2.0 * dz * r)),
-            CornerRadius::ZERO,
-            Stroke::new(1.0, DIM),
-            StrokeKind::Inside,
-        );
-        let live = sx.abs() > dz || sy.abs() > dz;
-        let px = cx + sx * r;
-        let py = cy - sy * r;
-        painter.circle_filled(Pos2::new(px, py), 9.0, if live { BLU } else { MUT });
-        painter.text(
-            Pos2::new(cx, cy + r + 14.0),
-            Align2::CENTER_CENTER,
-            format!("{name}  x {sx:+.2}  y {sy:+.2}"),
-            mono(10.0),
-            TXT,
-        );
     }
-    for (i, (val, name)) in [(p.lt, "LT"), (p.rt, "RT")].into_iter().enumerate() {
-        let x0 = rect.left() + (392.0 + i as f32 * 26.0) * k;
-        let top = rect.top() + 35.0 * k;
-        let bottom = rect.top() + 175.0 * k;
-        painter.rect_stroke(
-            Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + 16.0 * k, bottom)),
-            CornerRadius::ZERO,
-            Stroke::new(1.0, G2),
-            StrokeKind::Inside,
-        );
-        let filled = (bottom - top) * val as f32;
-        painter.rect_filled(
-            Rect::from_min_max(
-                Pos2::new(x0, bottom - filled),
-                Pos2::new(x0 + 16.0 * k, bottom),
-            ),
-            CornerRadius::ZERO,
-            BLU,
-        );
-        painter.text(
-            Pos2::new(x0 + 8.0 * k, bottom + 12.0 * k),
-            Align2::CENTER_CENTER,
-            name,
-            mono(10.0),
-            TXT,
-        );
-    }
-    for (i, (mask, name)) in BUTTON_NAMES.iter().enumerate() {
-        let on = p.buttons & mask != 0;
-        let x = rect.left() + (10.0 + (i % 7) as f32 * 60.0) * k;
-        let y = rect.top() + (206.0 + (i / 7) as f32 * 24.0) * k;
-        let br = Rect::from_min_size(Pos2::new(x, y), Vec2::new(54.0 * k, 18.0 * k));
-        painter.rect(
-            br,
-            CornerRadius::same(3),
-            if on { BLU_BG } else { G1 },
-            Stroke::new(1.0, if on { BLU } else { G2 }),
-            StrokeKind::Inside,
-        );
-        painter.text(
-            br.center(),
-            Align2::CENTER_CENTER,
-            *name,
-            mono_bold(10.0),
-            if on { BLU } else { MUT },
-        );
-    }
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if widgets::touch(
-            ui,
-            Vec2::new(170.0, 46.0),
-            "PROBAR VIBRACIÓN",
-            "",
-            Kind::Ghost,
-            11.0,
-            0.0,
-            true,
-        )
-        .clicked()
-        {
-            app.controller.gamepad.rumble(0.8, 300);
-        }
-    });
     if cfg!(windows) {
         let hogs = app.pad_hogs.clone();
         if !hogs.is_empty() {
+            ui.add_space(6.0);
             egui::Frame::new()
                 .fill(AMB_BG)
                 .stroke(Stroke::new(1.0, AMB_LINE))
@@ -1043,30 +1083,36 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
     }
     ui.add_space(8.0);
     widgets::section(ui, "ASIGNACIÓN", |ui| {
-        for (key, action) in [
-            ("Stick izq.", "throttle ↕ · yaw ↔"),
-            ("Stick der.", "pitch ↕ · roll ↔"),
-            ("LT / LB", "gimbal abajo"),
-            ("RT / RB", "gimbal arriba"),
-            ("Y", "despegar"),
-            ("B", "aterrizar"),
-            ("Vista", "aterrizar ya"),
-            ("Menú", "sport"),
-            ("A", "foto"),
-            ("X", "grabar vídeo"),
-        ] {
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    Vec2::new(110.0, 18.0),
-                    egui::Label::new(egui::RichText::new(key).font(mono_bold(10.0)).color(TXT)),
-                );
-                ui.label(
-                    egui::RichText::new(action)
-                        .font(proportional(10.0))
-                        .color(MUT),
-                );
-            });
-        }
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
+            ui.spacing_mut().item_spacing.y = 3.0;
+            for (key, action) in [
+                ("Stick izq.", "throttle ↕ · yaw ↔"),
+                ("Stick der.", "pitch ↕ · roll ↔"),
+                ("LT / LB", "gimbal abajo"),
+                ("RT / RB", "gimbal arriba"),
+                ("Y", "despegar"),
+                ("B", "aterrizar"),
+                ("Vista", "aterrizar ya (1 s)"),
+                ("Menú", "sport"),
+                ("A", "foto"),
+                ("X", "grabar vídeo"),
+                ("Cruceta ↑/↓", "navegar pestañas en el menú"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        Vec2::new(110.0, 18.0),
+                        egui::Label::new(egui::RichText::new(key).font(mono_bold(10.0)).color(TXT)),
+                    );
+                    ui.label(
+                        egui::RichText::new(action)
+                            .font(proportional(10.0))
+                            .color(MUT),
+                    );
+                });
+            }
+        });
+        ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
                 "En SEGURO los sticks no se envían al dron. Y1–Y3, M2, M3 y la rueda no llegan \

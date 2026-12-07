@@ -82,7 +82,9 @@ fn split_aus(data: &[u8]) -> Vec<&[u8]> {
             i += 1;
         }
     }
-    let Some(fs) = first_nal else { return vec![data] };
+    let Some(fs) = first_nal else {
+        return vec![data];
+    };
     if boundaries.is_empty() {
         return vec![&data[fs..]];
     }
@@ -122,8 +124,10 @@ impl HevcDecoder {
         }
         init_ffmpeg();
         let mut opts = ffmpeg::Dictionary::new();
+        opts.set("flags", "+low_delay");
         opts.set("flags2", "+showall");
         opts.set("err_detect", "ignore_err");
+        opts.set("thread_type", "slice");
         let ctx = ffmpeg::codec::context::Context::new();
         let opened = ctx
             .decoder()
@@ -244,7 +248,9 @@ impl Decoder for HevcDecoder {
         for au in split_aus(&data) {
             let pkt = ffmpeg::Packet::copy(au);
             if let Err(e) = dec.send_packet(&pkt) {
-                self.stats.decode_errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.stats
+                    .decode_errors
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 *self.stats.last_error.lock().unwrap() =
                     format!("send_packet: {e:?}").chars().take(120).collect();
             }
@@ -254,9 +260,13 @@ impl Decoder for HevcDecoder {
                 let mut frame = ffmpeg::frame::Video::empty();
                 match dec.receive_frame(&mut frame) {
                     Ok(()) => {
-                        self.stats.frames_decoded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        self.stats
+                            .frames_decoded
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if frame.is_corrupt() {
-                            self.stats.corrupt_frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            self.stats
+                                .corrupt_frames
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         }
                         last = Some(frame);
                     }
@@ -291,22 +301,23 @@ pub fn remux_to_mp4(src: &Path, fps: u32) -> Result<PathBuf, String> {
         let result = (|| -> Result<(), String> {
             let mut ictx = ffmpeg::format::input(src)
                 .map_err(|e| format!("abrir {}: {e:?}", src.display()))?;
-            let ist = ictx
-                .streams()
-                .best(ffmpeg::media::Type::Video)
-                .ok_or("el .hevc no tiene stream de vídeo")?;
-            let ist_index = ist.index();
-            let params = ist.parameters();
-            drop(ist);
+            let (ist_index, params) = {
+                let ist = ictx
+                    .streams()
+                    .best(ffmpeg::media::Type::Video)
+                    .ok_or("el .hevc no tiene stream de vídeo")?;
+                (ist.index(), ist.parameters())
+            };
             let mut octx = ffmpeg::format::output_as(&part, "mp4")
                 .map_err(|e| format!("abrir {}: {e:?}", part.display()))?;
-            let mut ost = octx
-                .add_stream(ffmpeg::codec::Id::None)
-                .map_err(|e| format!("add_stream: {e:?}"))?;
-            ost.set_parameters(params);
-            ost.set_time_base(ffmpeg::Rational::new(1, 90000));
-            let ost_index = ost.index();
-            drop(ost);
+            let ost_index = {
+                let mut ost = octx
+                    .add_stream(ffmpeg::codec::Id::None)
+                    .map_err(|e| format!("add_stream: {e:?}"))?;
+                ost.set_parameters(params);
+                ost.set_time_base(ffmpeg::Rational::new(1, 90000));
+                ost.index()
+            };
             octx.write_header()
                 .map_err(|e| format!("write_header: {e:?}"))?;
             let fps = if fps == 0 { 30 } else { fps };
@@ -529,7 +540,10 @@ mod tests {
         es.extend_from_slice(&nal(1, true, b"p2"));
         let aus = split_aus(&es);
         assert_eq!(aus.len(), 3, "VPS+SPS+PPS+IDR(2 slices) | P1 | P2");
-        assert_eq!(split_aus(b"sin start codes"), vec![b"sin start codes".as_slice()]);
+        assert_eq!(
+            split_aus(b"sin start codes"),
+            vec![b"sin start codes".as_slice()]
+        );
         let solo_ps = nal(32, false, b"vps");
         assert_eq!(split_aus(&solo_ps).len(), 1);
     }

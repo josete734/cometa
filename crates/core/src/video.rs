@@ -387,8 +387,10 @@ pub struct VideoWorker {
     pub rec_error: Arc<Mutex<String>>,
     threads: Mutex<WorkerThreads>,
     max_queue: usize,
-    factory: Mutex<Option<Box<dyn FnOnce(Arc<VideoStats>) -> Box<dyn Decoder> + Send>>>,
+    factory: Mutex<Option<DecoderFactory>>,
 }
+
+type DecoderFactory = Box<dyn FnOnce(Arc<VideoStats>) -> Box<dyn Decoder> + Send>;
 
 #[derive(Default)]
 struct WorkerThreads {

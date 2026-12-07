@@ -24,8 +24,8 @@ use crate::logbuf::{level_from_msg, Level, LogBuffer, LogFile};
 use crate::media::{self, Chunk, MediaFile};
 use crate::settings::Settings;
 use crate::sticks::{
-    neutral_culprit, GamepadProvider, GamepadReading, XINPUT_B, XINPUT_BACK,
-    XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_START, XINPUT_Y,
+    neutral_culprit, GamepadProvider, GamepadReading, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN,
+    XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_START, XINPUT_Y,
 };
 use crate::swudp::{Link, PcapWriter, DRONE_IP, DRONE_PORT, T_STAT, T_VIDEO};
 use crate::telemetry::{
@@ -313,6 +313,9 @@ struct MediaState {
     reply: Option<mpsc::Sender<Result<Vec<MediaFile>, String>>>,
 }
 
+/// (instante, señal %, canal) de la sonda RF.
+pub type RfSample = (Instant, Option<u8>, Option<u16>);
+
 /// Estado compartido entre la UI y el hilo de sesión.
 pub struct Shared {
     pub controls: Mutex<Controls>,
@@ -323,8 +326,7 @@ pub struct Shared {
     pub keyboard: Arc<Mutex<[f64; 5]>>,
     pub worker: Arc<VideoWorker>,
     pub dpad: Mutex<VecDeque<(Instant, String)>>,
-    /// (instante, señal %, canal) de la sonda RF.
-    pub rf: Mutex<Option<(Instant, Option<u8>, Option<u16>)>>,
+    pub rf: Mutex<Option<RfSample>>,
     media: Mutex<MediaState>,
 }
 
@@ -1099,9 +1101,7 @@ impl Engine {
 
     fn send_presence(&mut self) -> Option<u16> {
         if !self.st.wlm.cold {
-            if self.st.serial.is_none() {
-                return None;
-            }
+            self.st.serial.as_ref()?;
             self.st.sub_ctr = self.st.sub_ctr.wrapping_add(1);
             return self.send_wrapped(&sub13_frame(self.st.sub_ctr), 0xFFFF_FFFF, false);
         }
@@ -1126,7 +1126,7 @@ impl Engine {
     fn stay_awake(&mut self) {
         #[cfg(windows)]
         if !self.awake {
-            use windows_sys::Win32::System::Threading::{
+            use windows_sys::Win32::System::Power::{
                 SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
             };
             unsafe {
@@ -1143,7 +1143,7 @@ impl Engine {
     fn allow_sleep(&mut self) {
         #[cfg(windows)]
         if self.awake {
-            use windows_sys::Win32::System::Threading::{SetThreadExecutionState, ES_CONTINUOUS};
+            use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS};
             unsafe {
                 SetThreadExecutionState(ES_CONTINUOUS);
             }
@@ -1174,7 +1174,7 @@ impl Engine {
             *by_cmd.entry((*cset, *cid)).or_insert(0) += n;
         }
         let mut top: Vec<((u8, u8), u64)> = by_cmd.into_iter().collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         let s: Vec<String> = top
             .iter()
             .take(20)
@@ -1420,7 +1420,9 @@ impl Engine {
     }
 
     fn on_media_frame(&mut self, payload: &[u8]) {
-        let Some((sub, seq)) = media::envelope_subtype(payload) else { return };
+        let Some((sub, seq)) = media::envelope_subtype(payload) else {
+            return;
+        };
         let active = {
             let m = self.sh.media.lock().unwrap();
             m.deadline.is_some() && seq == m.seq
@@ -1430,9 +1432,17 @@ impl Engine {
         }
         if sub == media::SUB_STATE {
             let dseq = self.next_dseq();
-            let fr = DumlPacket::new(0x02, 0x01, dseq, 0x40, 0x00, 0x27, media::build_proceed(seq))
-                .encode()
-                .unwrap();
+            let fr = DumlPacket::new(
+                0x02,
+                0x01,
+                dseq,
+                0x40,
+                0x00,
+                0x27,
+                media::build_proceed(seq),
+            )
+            .encode()
+            .unwrap();
             self.link.send(&fr, false);
             self.log("[media] state del dron → proceed");
             return;
@@ -1627,10 +1637,17 @@ impl Engine {
         // Cerrar la captura con su resumen (como set_capture(None) del stop() original).
         if let Some(mut cap) = self.link.capture.take() {
             cap.close();
-            let tope = if cap.full { " · llegó al tope de 200 MB" } else { "" };
+            let tope = if cap.full {
+                " · llegó al tope de 200 MB"
+            } else {
+                ""
+            };
             self.log(&format!(
                 "[captura] cerrada {}: {} paquetes, {} KB{}",
-                cap.path_name(), cap.packets, cap.bytes / 1024, tope
+                cap.path_name(),
+                cap.packets,
+                cap.bytes / 1024,
+                tope
             ));
         }
         self.link.close();
@@ -2500,7 +2517,8 @@ impl Engine {
                     }
                     self.st.landing_active = true;
                     self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-                    self.st.landing_saw_motors = self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+                    self.st.landing_saw_motors =
+                        self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
                     self.st.takeoff_deadline = None;
                     self.st.pilot_descent_at = Some(now);
                     if matches!(act, Action::ForceLand) {
@@ -2610,7 +2628,12 @@ impl Engine {
             // Aún no ha salido ningún AUTO_FLY: un ACK anterior no es de este despegue.
             self.st.fc_ack = None;
         }
-        let motors_on = self.st.osd.as_ref().map(|o| o.motors_running()).unwrap_or(false);
+        let motors_on = self
+            .st
+            .osd
+            .as_ref()
+            .map(|o| o.motors_running())
+            .unwrap_or(false);
         if now >= deadline || self.st.fc_ack.is_some() || motors_on {
             if self.st.fc_ack.is_some() {
                 self.log("[vuelo] AUTO_FLY respondido; fin de reintentos");
@@ -2716,7 +2739,8 @@ impl Engine {
                 if soc <= batt_land_soc {
                     self.st.landing_active = true;
                     self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-                    self.st.landing_saw_motors = self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+                    self.st.landing_saw_motors =
+                        self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
                     self.log(&format!(
                         "[seguridad] batería {soc}% ≤ {batt_land_soc}%: aterrizaje automático"
                     ));
@@ -3185,7 +3209,7 @@ impl Engine {
         }
         self.st.next_resync = Some(now + Duration::from_secs_f64(RESYNC_RETRY_S));
         if !self.link.resync(4, Duration::from_millis(250)) {
-            if self.st.resync_fails % 5 == 0 {
+            if self.st.resync_fails.is_multiple_of(5) {
                 self.log(&format!(
                     "[udp] dron en silencio {silence:.0} s: SYN sin respuesta (intento {}, cada {RESYNC_RETRY_S:.0} s)",
                     self.st.resync_fails + 1
@@ -3418,7 +3442,10 @@ mod tests {
             log: test_log(),
             gamepad: Arc::new(NullSticks),
             keyboard: Arc::new(Mutex::new([0.0; 5])),
-            worker: Arc::new(VideoWorker::new(|stats| Box::new(crate::video::NullDecoder { stats }), 8)),
+            worker: Arc::new(VideoWorker::new(
+                |stats| Box::new(crate::video::NullDecoder { stats }),
+                8,
+            )),
             dpad: Mutex::new(VecDeque::new()),
             rf: Mutex::new(None),
             media: Mutex::new(MediaState {
@@ -3488,7 +3515,10 @@ mod tests {
             log: test_log(),
             gamepad: Arc::new(NullSticks),
             keyboard: Arc::new(Mutex::new([0.0; 5])),
-            worker: Arc::new(VideoWorker::new(|stats| Box::new(crate::video::NullDecoder { stats }), 8)),
+            worker: Arc::new(VideoWorker::new(
+                |stats| Box::new(crate::video::NullDecoder { stats }),
+                8,
+            )),
             dpad: Mutex::new(VecDeque::new()),
             rf: Mutex::new(None),
             media: Mutex::new(MediaState {
@@ -3537,7 +3567,17 @@ mod safety_tests {
     }
 
     fn reading(buttons: u16) -> GamepadReading {
-        GamepadReading { lx: 0.0, ly: 0.0, rx: 0.0, ry: 0.0, lt: 0.0, rt: 0.0, buttons, packet: 1, slot: Some(0) }
+        GamepadReading {
+            lx: 0.0,
+            ly: 0.0,
+            rx: 0.0,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.0,
+            buttons,
+            packet: 1,
+            slot: Some(0),
+        }
     }
 
     fn osd_with(motor_on: bool, height_dm: i16, sats: u8) -> Osd {
@@ -3551,19 +3591,38 @@ mod safety_tests {
     fn shared_with(pad: Arc<dyn GamepadProvider>) -> Arc<Shared> {
         Arc::new(Shared {
             controls: Mutex::new(Controls {
-                dry: false, base_gain: BASE_GAIN, sport_mode: false, expo: 0.0, deadzone: 0.08,
-                invert: [false; 4], control_mode: 2, batt_land_soc: 12, geofence_alt_m: 60.0,
-                geofence_dist_m: 60.0, geofence_land: false, pending: Vec::new(),
-                csv_request: None, capture_request: None,
+                dry: false,
+                base_gain: BASE_GAIN,
+                sport_mode: false,
+                expo: 0.0,
+                deadzone: 0.08,
+                invert: [false; 4],
+                control_mode: 2,
+                batt_land_soc: 12,
+                geofence_alt_m: 60.0,
+                geofence_dist_m: 60.0,
+                geofence_land: false,
+                pending: Vec::new(),
+                csv_request: None,
+                capture_request: None,
             }),
             snapshot: Mutex::new(Snapshot::default()),
             log: Arc::new(LogSink::new(&std::env::temp_dir())),
             gamepad: pad,
             keyboard: Arc::new(Mutex::new([0.0; 5])),
-            worker: Arc::new(VideoWorker::new(|stats| Box::new(crate::video::NullDecoder { stats }), 8)),
+            worker: Arc::new(VideoWorker::new(
+                |stats| Box::new(crate::video::NullDecoder { stats }),
+                8,
+            )),
             dpad: Mutex::new(VecDeque::new()),
             rf: Mutex::new(None),
-            media: Mutex::new(MediaState { seq: 0, chunks: Vec::new(), done: false, deadline: None, reply: None }),
+            media: Mutex::new(MediaState {
+                seq: 0,
+                chunks: Vec::new(),
+                done: false,
+                deadline: None,
+                reply: None,
+            }),
         })
     }
 
@@ -3594,11 +3653,14 @@ mod safety_tests {
     /// Engine con socket real contra un "dron" local que captura lo enviado.
     fn linked_engine(pad: Arc<dyn GamepadProvider>) -> (Engine, UdpSocket) {
         let drone = UdpSocket::bind("127.0.0.1:0").unwrap();
-        drone.set_read_timeout(Some(Duration::from_millis(30))).unwrap();
+        drone
+            .set_read_timeout(Some(Duration::from_millis(30)))
+            .unwrap();
         let port = drone.local_addr().unwrap().port();
         let mut eng = ready_engine(pad);
         eng.link = Link::new("127.0.0.1", port, Some(0x4444), Some(0x1000), None);
-        eng.link.attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
+        eng.link
+            .attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
         (eng, drone)
     }
 
@@ -3615,10 +3677,13 @@ mod safety_tests {
         let mut n = 0;
         for d in datagrams {
             for f in parse_frames(d, true) {
-                if f.cmd_set == set && f.cmd_id == id {
-                    if first_byte.map(|b| f.payload.first() == Some(&b)).unwrap_or(true) {
-                        n += 1;
-                    }
+                if f.cmd_set == set
+                    && f.cmd_id == id
+                    && first_byte
+                        .map(|b| f.payload.first() == Some(&b))
+                        .unwrap_or(true)
+                {
+                    n += 1;
                 }
             }
         }
@@ -3641,13 +3706,24 @@ mod safety_tests {
         eng.st.next_takeoff = Some(now - Duration::from_millis(1));
         eng.update_takeoff(now);
         assert!(eng.st.takeoff_deadline.is_none());
-        assert_eq!(count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)), 0);
+        assert_eq!(
+            count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+            0
+        );
     }
 
     #[test]
     fn takeoff_blocked_explicitly_on_low_battery() {
         let mut eng = ready_engine(Arc::new(NullSticks));
-        eng.st.batt = Some(Battery { voltage_mv: 7000, current_ma: 0, full_mah: 1000, remain_mah: 100, temp_raw: 0, cells: 2, soc: 10 });
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 100,
+            temp_raw: 0,
+            cells: 2,
+            soc: 10,
+        });
         eng.request_takeoff_internal();
         assert!(eng.st.takeoff_deadline.is_none());
         assert!(eng.st.takeoff_refusal.contains("batería insuficiente"));
@@ -3686,7 +3762,15 @@ mod safety_tests {
     fn battery_critical_triggers_auto_land_only_in_flight() {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.link.last_rx_at = Some(Instant::now());
-        eng.st.batt = Some(Battery { voltage_mv: 7000, current_ma: 0, full_mah: 1000, remain_mah: 100, temp_raw: 0, cells: 2, soc: 10 });
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 100,
+            temp_raw: 0,
+            cells: 2,
+            soc: 10,
+        });
         // En tierra: no arma.
         eng.st.osd = Some(osd_with(false, 0, 10));
         eng.diagnostics(Instant::now());
@@ -3702,10 +3786,21 @@ mod safety_tests {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.link.last_rx_at = Some(Instant::now());
         eng.st.osd = Some(osd_with(true, 100, 10));
-        eng.st.batt = Some(Battery { voltage_mv: 7000, current_ma: 0, full_mah: 1000, remain_mah: 100, temp_raw: 0, cells: 2, soc: 9 });
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 100,
+            temp_raw: 0,
+            cells: 2,
+            soc: 9,
+        });
         eng.st.batt_cancel_soc = Some(12);
         eng.diagnostics(Instant::now());
-        assert!(eng.st.batt_cancel_soc.is_some(), "9% no caduca la cancelación (12-4=8)");
+        assert!(
+            eng.st.batt_cancel_soc.is_some(),
+            "9% no caduca la cancelación (12-4=8)"
+        );
         assert!(!eng.st.landing_active);
         // 8% <= 12-4: caduca y rearma.
         eng.st.batt.as_mut().unwrap().soc = 8;
@@ -3781,7 +3876,10 @@ mod safety_tests {
             e.sh.controls.lock().unwrap().invert[idx] = true;
             *e.sh.keyboard.lock().unwrap() = [1.0, 1.0, 1.0, 1.0, 0.0];
             let (inv, _) = e.compute_controls();
-            assert!(inv[chan] < CH_CENTER, "eje {idx} invertido debe bajar el canal {chan}");
+            assert!(
+                inv[chan] < CH_CENTER,
+                "eje {idx} invertido debe bajar el canal {chan}"
+            );
             assert!(base[chan] > CH_CENTER);
         }
     }
@@ -3814,7 +3912,10 @@ mod safety_tests {
         *pad.0.lock().unwrap() = Some(reading(0));
         eng.compute_controls(); // reaparece
         assert!(eng.st.pad_connected);
-        assert!(eng.st.awaiting_neutral, "otro mando/ranura pasa por el centro");
+        assert!(
+            eng.st.awaiting_neutral,
+            "otro mando/ranura pasa por el centro"
+        );
     }
 
     #[test]
@@ -3825,7 +3926,10 @@ mod safety_tests {
         eng.st.pad_connected = false; // reaparece con Y ya pulsado
         eng.compute_controls(); // reconecta: arma neutral, prev_buttons = Y
         assert!(eng.st.awaiting_neutral);
-        assert!(eng.st.takeoff_deadline.is_none(), "Y mantenido no es flanco");
+        assert!(
+            eng.st.takeoff_deadline.is_none(),
+            "Y mantenido no es flanco"
+        );
         // Suelta Y: la puerta empieza a contar.
         *pad.0.lock().unwrap() = Some(reading(0));
         eng.compute_controls();
@@ -3857,9 +3961,21 @@ mod safety_tests {
     #[test]
     fn rth_sends_gohome_and_gimbal_abs_sends_0x04_0x14() {
         let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
-        eng.st.home = Some(HomePoint { lat: 40.0, lon: -3.0, alt: 0.0, homepoint_set: true, has_go_home: true, go_home_height: 30 });
+        eng.st.home = Some(HomePoint {
+            lat: 40.0,
+            lon: -3.0,
+            alt: 0.0,
+            homepoint_set: true,
+            has_go_home: true,
+            go_home_height: 30,
+        });
         eng.sh.controls.lock().unwrap().pending.push(Action::GoHome);
-        eng.sh.controls.lock().unwrap().pending.push(Action::GimbalAbs(-30.0));
+        eng.sh
+            .controls
+            .lock()
+            .unwrap()
+            .pending
+            .push(Action::GimbalAbs(-30.0));
         eng.process_pending_actions(Instant::now());
         let sent = drain_sent(&drone);
         assert_eq!(count_cmd(&sent, 0x03, 0x2A, Some(GOHOME)), 1);
@@ -3918,45 +4034,49 @@ mod safety_tests {
                 // la ventana RX al instante; un dron lento llena la ventana y tira sticks.
                 let mut got = false;
                 loop {
-                match drone.recv_from(&mut buf) {
-                    Ok((n, from)) => {
-                        got = true;
-                        client = Some(from);
-                        let d = &buf[..n];
-                        if d.len() >= 8 {
-                            session = u16::from_le_bytes([d[2], d[3]]);
-                            match d[6] {
-                                T_SYN => {
-                                    if n >= 10 {
-                                        window_end = u16::from_le_bytes([d[8], d[9]]); // seed del HELLO
+                    match drone.recv_from(&mut buf) {
+                        Ok((n, from)) => {
+                            got = true;
+                            client = Some(from);
+                            let d = &buf[..n];
+                            if d.len() >= 8 {
+                                session = u16::from_le_bytes([d[2], d[3]]);
+                                match d[6] {
+                                    T_SYN => {
+                                        if n >= 10 {
+                                            window_end = u16::from_le_bytes([d[8], d[9]]);
+                                            // seed del HELLO
+                                        }
+                                        let mut pkt =
+                                            crate::swudp::udp_header(9, session, 0, T_SYN).to_vec();
+                                        pkt.push(0x01);
+                                        let _ = drone.send_to(&pkt, from);
                                     }
-                                    let mut pkt = crate::swudp::udp_header(9, session, 0, T_SYN).to_vec();
-                                    pkt.push(0x01);
-                                    let _ = drone.send_to(&pkt, from);
-                                }
-                                T_CMD => {
-                                    let seq = u16::from_le_bytes([d[4], d[5]]);
-                                    window_end = seq.wrapping_add(8);
-                                    let mut payload = [0u8; 26];
-                                    payload[16..18].copy_from_slice(&seq.to_le_bytes());
-                                    payload[18..20].copy_from_slice(&window_end.to_le_bytes());
-                                    let mut stat = crate::swudp::udp_header(34, session, 0x40, T_STAT).to_vec();
-                                    stat.extend_from_slice(&payload);
-                                    let _ = drone.send_to(&stat, from);
-                                    if count_cmd(&[d.to_vec()], 0x01, 0x0A, None) > 0 {
-                                        sticks2.fetch_add(1, Ordering::Relaxed);
+                                    T_CMD => {
+                                        let seq = u16::from_le_bytes([d[4], d[5]]);
+                                        window_end = seq.wrapping_add(8);
+                                        let mut payload = [0u8; 26];
+                                        payload[16..18].copy_from_slice(&seq.to_le_bytes());
+                                        payload[18..20].copy_from_slice(&window_end.to_le_bytes());
+                                        let mut stat =
+                                            crate::swudp::udp_header(34, session, 0x40, T_STAT)
+                                                .to_vec();
+                                        stat.extend_from_slice(&payload);
+                                        let _ = drone.send_to(&stat, from);
+                                        if count_cmd(&[d.to_vec()], 0x01, 0x0A, None) > 0 {
+                                            sticks2.fetch_add(1, Ordering::Relaxed);
+                                        }
                                     }
+                                    T_ACK => {
+                                        acks2.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                    _ => {}
                                 }
-                                T_ACK => {
-                                    acks2.fetch_add(1, Ordering::Relaxed);
-                                }
-                                _ => {}
                             }
                         }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(_) => break 'outer,
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(_) => break 'outer,
-                }
                 }
                 if let Some(client) = client {
                     if last_beacon.elapsed() > Duration::from_millis(100) && session != 0 {
@@ -3968,15 +4088,17 @@ mod safety_tests {
                         bp[4..24].copy_from_slice(&[0x31; 20]);
                         bp[24..27].copy_from_slice(&[4, 4, 4]);
                         bp[51] = 0x04;
-                        let beacon = DumlPacket::new(0xE9, 0xEE, 0x0074, 0x00, 0x51, 0x13, bp.to_vec())
-                            .encode()
-                            .unwrap();
+                        let beacon =
+                            DumlPacket::new(0xE9, 0xEE, 0x0074, 0x00, 0x51, 0x13, bp.to_vec())
+                                .encode()
+                                .unwrap();
                         let mut op = [0u8; 39];
                         op[32..36].copy_from_slice(&0x02u32.to_le_bytes());
                         op[36] = 10;
-                        let osd = DumlPacket::new(0x03, 0x02, 0x0100, 0x00, 0x03, 0x43, op.to_vec())
-                            .encode()
-                            .unwrap();
+                        let osd =
+                            DumlPacket::new(0x03, 0x02, 0x0100, 0x00, 0x03, 0x43, op.to_vec())
+                                .encode()
+                                .unwrap();
                         // STAT real: 26 B de payload con la ventana RX en 16..20, DUML detrás.
                         let mut payload = [0u8; 26];
                         payload[16..18].copy_from_slice(&window_end.wrapping_sub(8).to_le_bytes());
@@ -3984,7 +4106,9 @@ mod safety_tests {
                         let mut body = payload.to_vec();
                         body.extend_from_slice(&beacon);
                         body.extend_from_slice(&osd);
-                        let mut stat = crate::swudp::udp_header(8 + body.len() as u16, session, 0x40, T_STAT).to_vec();
+                        let mut stat =
+                            crate::swudp::udp_header(8 + body.len() as u16, session, 0x40, T_STAT)
+                                .to_vec();
                         stat.extend_from_slice(&body);
                         let _ = drone.send_to(&stat, client);
                     }
@@ -3995,7 +4119,9 @@ mod safety_tests {
             }
         });
 
-        let log = Arc::new(LogSink::new(&std::env::temp_dir().join(format!("cometa-it-{}", std::process::id()))));
+        let log = Arc::new(LogSink::new(
+            &std::env::temp_dir().join(format!("cometa-it-{}", std::process::id())),
+        ));
         let mut cfg = SessionConfig::new(log, Arc::new(NullSticks));
         cfg.ip = "127.0.0.1".into();
         cfg.port = port;
@@ -4011,14 +4137,24 @@ mod safety_tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(ready, "la sesión no llegó a control_ready: {:?}", session.snapshot().status_text);
+        assert!(
+            ready,
+            "la sesión no llegó a control_ready: {:?}",
+            session.snapshot().status_text
+        );
         // Dejar fluir sticks y ACKs un poco.
         std::thread::sleep(Duration::from_millis(500));
         session.stop();
         stop.store(true, Ordering::SeqCst);
         let _ = handle.join();
-        assert!(sticks_seen.load(Ordering::Relaxed) > 0, "el dron no vio sticks 0x01/0x0A");
-        assert!(acks_seen.load(Ordering::Relaxed) > 0, "el dron no vio ACKs type-4");
+        assert!(
+            sticks_seen.load(Ordering::Relaxed) > 0,
+            "el dron no vio sticks 0x01/0x0A"
+        );
+        assert!(
+            acks_seen.load(Ordering::Relaxed) > 0,
+            "el dron no vio ACKs type-4"
+        );
         let snap = session.snapshot();
         assert_eq!(snap.stage, Stage::Disconnected);
         assert_eq!(snap.authority, Some(LinkState::Granted));

@@ -197,6 +197,7 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
 }
 
 /// Etiqueta + explicación + valor numérico con − / +.
+#[allow(clippy::too_many_arguments)]
 pub fn stepper(
     ui: &mut Ui,
     label: &str,
@@ -449,10 +450,10 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
 pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
     let s = size / 2.0;
     let c = center;
-    let top = c + Vec2::new(1.5 * s, -1.0 * s);
+    let top = c + Vec2::new(1.5 * s, -s);
     let right = c + Vec2::new(1.0 * s, -0.2 * s);
     let bottom = c + Vec2::new(0.0, 1.0 * s);
-    let left = c + Vec2::new(-1.0 * s, -0.2 * s);
+    let left = c + Vec2::new(-s, -0.2 * s);
     let cross = c + Vec2::new(0.1 * s, -0.2 * s);
     painter.add(Shape::convex_polygon(
         vec![top, left, cross],

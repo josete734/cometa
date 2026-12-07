@@ -177,6 +177,10 @@ impl GamepadProvider for GilrsSticks {
     fn rumble_pattern(&self, pattern: &[(f64, u32)]) {
         let _ = self.rumble_tx.send(RumbleCmd::Pattern(pattern.to_vec()));
     }
+
+    fn other_slots(&self) -> Vec<(u8, bool)> {
+        self.slots.lock().unwrap().clone()
+    }
 }
 
 fn run_event_loop(
@@ -207,6 +211,21 @@ fn run_event_loop(
         *slots.lock().unwrap() = s;
     };
 
+    // Sembrar mandos ya conectados al arrancar (p. ej. controles integrados de la Legion Go):
+    // gilrs no garantiza emitir EventType::Connected para dispositivos previos a Gilrs::new().
+    for (id, gp) in gilrs.gamepads() {
+        if gp.is_connected() {
+            pads.entry(id).or_default();
+            if current.is_none() || usize::from(id) < usize::from(current.unwrap()) {
+                current = Some(id);
+            }
+        }
+    }
+    if !pads.is_empty() {
+        refresh_slots(gilrs, &pads);
+        publish(&pads, current);
+    }
+
     while !stop.load(Ordering::SeqCst) {
         while let Some(ev) = gilrs.next_event() {
             let id = ev.id;
@@ -228,6 +247,7 @@ fn run_event_loop(
                     continue;
                 }
                 EventType::ButtonPressed(b, _) => {
+                    let is_new = !pads.contains_key(&id);
                     let p = pads.entry(id).or_default();
                     p.buttons |= button_mask(b);
                     if b == Button::LeftTrigger2 {
@@ -237,8 +257,15 @@ fn run_event_loop(
                         p.rt = 1.0;
                     }
                     p.packet = p.packet.wrapping_add(1);
+                    if current.is_none() {
+                        current = Some(id);
+                    }
+                    if is_new {
+                        refresh_slots(gilrs, &pads);
+                    }
                 }
                 EventType::ButtonReleased(b, _) => {
+                    let is_new = !pads.contains_key(&id);
                     let p = pads.entry(id).or_default();
                     p.buttons &= !button_mask(b);
                     if b == Button::LeftTrigger2 {
@@ -248,8 +275,15 @@ fn run_event_loop(
                         p.rt = 0.0;
                     }
                     p.packet = p.packet.wrapping_add(1);
+                    if current.is_none() {
+                        current = Some(id);
+                    }
+                    if is_new {
+                        refresh_slots(gilrs, &pads);
+                    }
                 }
                 EventType::ButtonChanged(b, v, _) => {
+                    let is_new = !pads.contains_key(&id);
                     let p = pads.entry(id).or_default();
                     // Gatillos analógicos como botón: btn_value ya viene en [0,1].
                     if b == Button::LeftTrigger2 {
@@ -258,11 +292,24 @@ fn run_event_loop(
                         p.rt = (v as f64).clamp(0.0, 1.0);
                     }
                     p.packet = p.packet.wrapping_add(1);
+                    if current.is_none() {
+                        current = Some(id);
+                    }
+                    if is_new {
+                        refresh_slots(gilrs, &pads);
+                    }
                 }
                 EventType::AxisChanged(a, v, _) => {
+                    let is_new = !pads.contains_key(&id);
                     let p = pads.entry(id).or_default();
                     p.set_axis(a, v);
                     p.packet = p.packet.wrapping_add(1);
+                    if current.is_none() {
+                        current = Some(id);
+                    }
+                    if is_new {
+                        refresh_slots(gilrs, &pads);
+                    }
                 }
                 _ => {}
             }
@@ -278,7 +325,9 @@ fn run_event_loop(
                 RumbleCmd::Pattern(steps) => {
                     let mut t = Instant::now();
                     for (strength, ms) in steps {
-                        pending.push((t, strength, ms));
+                        if strength > 0.0 {
+                            pending.push((t, strength, ms));
+                        }
                         t += Duration::from_millis(ms as u64);
                     }
                 }
@@ -288,6 +337,9 @@ fn run_event_loop(
         pending.retain(|&(t, strength, ms)| {
             if t > now {
                 return true;
+            }
+            if strength <= 0.0 {
+                return false;
             }
             if let Some(id) = current {
                 if gilrs.gamepad(id).is_ff_supported() {

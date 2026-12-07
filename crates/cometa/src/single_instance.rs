@@ -15,13 +15,25 @@ pub struct InstanceGuard {
 // El handle del mutex es del proceso y se usa desde el hilo principal.
 unsafe impl Send for InstanceGuard {}
 
+#[cfg(windows)]
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        if !self.mutex.is_null() {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.mutex);
+            }
+            self.mutex = std::ptr::null_mut();
+        }
+    }
+}
+
 /// None = otra Cometa ya está abierta.
 pub fn acquire(dir: &Path) -> Option<InstanceGuard> {
     let _ = std::fs::create_dir_all(dir);
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{
-            GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS,
+            CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS,
         };
         use windows_sys::Win32::System::Threading::CreateMutexW;
         let name: Vec<u16> = "Local\\cometa-rs\0".encode_utf16().collect();
@@ -35,10 +47,12 @@ pub fn acquire(dir: &Path) -> Option<InstanceGuard> {
             });
         }
         if err == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(handle) };
             return None;
         }
         if err == ERROR_ACCESS_DENIED {
             // El mutex es de una Cometa abierta como administrador: no bloquear.
+            unsafe { CloseHandle(handle) };
             return Some(InstanceGuard {
                 file: None,
                 mutex: std::ptr::null_mut(),

@@ -126,9 +126,7 @@ fn push_without_sequence_numbers_preserves_arrival_order() {
 #[test]
 fn waits_for_first_vps_keyframe() {
     let mut vs = VideoStream::new(true);
-    assert!(vs
-        .push(&neo_body(1, 0, &vec![b'P'; 100]), Some(0))
-        .is_none());
+    assert!(vs.push(&neo_body(1, 0, &[b'P'; 100]), Some(0)).is_none());
     assert!(!vs.synced);
     assert_eq!(vs.skipped, 1);
     let mut payload = vec![0x99, 0x88];

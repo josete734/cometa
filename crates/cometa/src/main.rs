@@ -50,6 +50,7 @@ fn run() -> i32 {
     let config = cred::config_dir();
     install_crash_hook(&config);
     let log = Arc::new(LogSink::new(&config));
+    cometa_core::wifi::set_log_sink(log.buffer.clone());
     log.info(&format!(
         "=== Cometa {} arranque | {} {} | dry={} | udp={}:{} ===",
         cometa_core::VERSION,
@@ -70,6 +71,7 @@ fn run() -> i32 {
     let mut controller = Controller::new(log.clone());
     controller.ble_address = args.ble_address.clone();
     controller.wake_ap = args.wake_ap;
+    controller.record_path = args.record.clone();
 
     if args.demo {
         return run_gui(args, controller, settings, settings_path);
@@ -148,14 +150,16 @@ fn run_gui(
     settings_path: PathBuf,
 ) -> i32 {
     let screenshot = std::env::var_os("COMETA_SCREENSHOT").map(PathBuf::from);
-    let start_menu = std::env::var("COMETA_MENU").ok().and_then(|v| match v.as_str() {
-        "conexion" => Some(menu::Tab::Connection),
-        "ajustes" => Some(menu::Tab::Settings),
-        "registro" => Some(menu::Tab::Log),
-        "replay" => Some(menu::Tab::Replay),
-        "mando" => Some(menu::Tab::Pad),
-        _ => None,
-    });
+    let start_menu = std::env::var("COMETA_MENU")
+        .ok()
+        .and_then(|v| match v.as_str() {
+            "conexion" => Some(menu::Tab::Connection),
+            "ajustes" => Some(menu::Tab::Settings),
+            "registro" => Some(menu::Tab::Log),
+            "replay" => Some(menu::Tab::Replay),
+            "mando" => Some(menu::Tab::Pad),
+            _ => None,
+        });
     let start_replay = std::env::var_os("COMETA_REPLAY").map(PathBuf::from);
     let demo_close_s = std::env::var("COMETA_DEMO_CLOSE")
         .ok()
@@ -229,7 +233,7 @@ fn run_headless(
             match event {
                 ConnectEvent::Done(ok) => {
                     controller.start_session(
-                        ok,
+                        *ok,
                         &args.ip,
                         args.port,
                         args.dry,
@@ -245,6 +249,7 @@ fn run_headless(
                 }
             }
         }
+        controller.poll_retry();
         let (stage, text) = controller.banner();
         let line = format!("[{stage}] {text}");
         if line != last_banner && !text.is_empty() {

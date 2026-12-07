@@ -315,7 +315,11 @@ impl DumlStreamDecoder {
                 break;
             }
             let candidate = self.buffer[..length].to_vec();
-            let decoded = if version == 1 { DumlPacket::decode(&candidate).ok() } else { None };
+            let decoded = if version == 1 {
+                DumlPacket::decode(&candidate).ok()
+            } else {
+                None
+            };
             match decoded {
                 Some(pkt) => {
                     self.buffer.drain(..length);

@@ -69,7 +69,12 @@ impl LogBuffer {
         if inner.lines.len() >= inner.maxlen {
             inner.lines.pop_front();
         }
-        inner.lines.push_back(LogLine { seq, level, stamp, text: text.into() });
+        inner.lines.push_back(LogLine {
+            seq,
+            level,
+            stamp,
+            text: text.into(),
+        });
     }
 
     /// Líneas con seq > since_seq y el último seq (thread-safe).

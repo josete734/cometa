@@ -369,7 +369,6 @@ async fn scan_neo_async(adapter: &Adapter, timeout: Duration) -> BleResult<Vec<B
     result?;
 
     // Snapshot final como el diccionario de bleak: propiedades ya consolidadas.
-    let mut found = found;
     if let Ok(peripherals) = adapter.peripherals().await {
         for peripheral in peripherals {
             if let Ok(Some(props)) = peripheral.properties().await {
@@ -496,11 +495,6 @@ pub(crate) struct BleExchange<W: BleWriter> {
 }
 
 impl<W: BleWriter> BleExchange<W> {
-    #[cfg(test)]
-    pub(crate) fn new(writer: W, request_timeout: Duration) -> Self {
-        Self::with_notifications_opt(writer, request_timeout, None)
-    }
-
     fn with_notifications(
         writer: W,
         request_timeout: Duration,
@@ -557,16 +551,14 @@ impl<W: BleWriter> BleExchange<W> {
 
     fn drain_notifications(&mut self) -> bool {
         let mut got_any = false;
-        loop {
-            let data = match &mut self.notifications {
-                Some(rx) => match rx.try_recv() {
-                    Ok(data) => data,
-                    Err(_) => break,
-                },
-                None => break,
-            };
-            got_any = true;
-            self.on_notify(&data);
+        while let Some(rx) = &mut self.notifications {
+            match rx.try_recv() {
+                Ok(data) => {
+                    got_any = true;
+                    self.on_notify(&data);
+                }
+                Err(_) => break,
+            }
         }
         got_any
     }

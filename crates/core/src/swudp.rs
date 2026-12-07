@@ -33,7 +33,8 @@ pub const T_CMD: u8 = 0x05;
 pub const T_ACK_ALT: u8 = 0x06;
 
 /// Cola SYN de 38 B capturada (tamaños de ventana y MTU 1472).
-const HELLO_TAIL: &str = "64006400c005140000640000019001c005140000640014006400c00514000064000101040102";
+const HELLO_TAIL: &str =
+    "64006400c005140000640000019001c005140000640014006400c00514000064000101040102";
 pub const HELLO_CAPTURED: &str =
     "30804d6e00000093687264006400c005140000640000019001c005140000640014006400c00514000064000101040102";
 
@@ -211,12 +212,22 @@ impl Link {
     pub const WINDOW: u16 = 48;
     pub const MAX_UNACKED: usize = 256;
 
-    pub fn new(ip: &str, port: u16, session: Option<u16>, seed: Option<u16>, bind_ip: Option<String>) -> Self {
+    pub fn new(
+        ip: &str,
+        port: u16,
+        session: Option<u16>,
+        seed: Option<u16>,
+        bind_ip: Option<String>,
+    ) -> Self {
         let mut rng = rand::rng();
         let session = session.unwrap_or_else(|| rng.random_range(0x1000..0xFFFE));
         let raw_seed = seed.unwrap_or_else(|| rng.random_range(0x1000..0xF000));
         let seed = raw_seed & 0xFFF8;
-        let addr = SocketAddr::new(ip.parse().unwrap_or(IpAddr::V4(Ipv4Addr::new(192, 168, 2, 1))), port);
+        let addr = SocketAddr::new(
+            ip.parse()
+                .unwrap_or(IpAddr::V4(Ipv4Addr::new(192, 168, 2, 1))),
+            port,
+        );
         Self {
             addr,
             bind_ip,
@@ -374,7 +385,10 @@ impl Link {
     }
 
     fn send_raw(&mut self, pkt: &[u8]) -> io::Result<()> {
-        let sock = self.sock.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "closed"))?;
+        let sock = self
+            .sock
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "closed"))?;
         sock.send_to(pkt, self.addr)?;
         self.cap(pkt, true);
         Ok(())
@@ -408,7 +422,9 @@ impl Link {
             self.drone_next = end;
             self.rx_window = Some((start, end));
             if let Some(prev) = self.stat_at {
-                self.stat_gap_max = self.stat_gap_max.max(now.duration_since(prev).as_secs_f64());
+                self.stat_gap_max = self
+                    .stat_gap_max
+                    .max(now.duration_since(prev).as_secs_f64());
             }
             self.stat_at = Some(now);
             self.stat_windows += 1;
@@ -418,7 +434,9 @@ impl Link {
 
     /// Drenado no bloqueante de hasta `budget` datagramas del dron. Quedan en `pop_rx`.
     pub fn pump(&mut self, budget: usize) -> usize {
-        let Some(sock) = self.sock.as_ref() else { return 0 };
+        let Some(sock) = self.sock.as_ref() else {
+            return 0;
+        };
         let mut buf = [0u8; 65535];
         let mut received: Vec<Vec<u8>> = Vec::new();
         let mut resets = 0u64;
@@ -475,7 +493,11 @@ impl Link {
             return false;
         }
         let since = self.next_since.unwrap_or(now);
-        let threshold = if self.rtx_fast { stuck.min(RTX_CHAIN_S) } else { stuck };
+        let threshold = if self.rtx_fast {
+            stuck.min(RTX_CHAIN_S)
+        } else {
+            stuck
+        };
         if now.duration_since(since).as_secs_f64() < threshold {
             return false;
         }
@@ -499,9 +521,7 @@ impl Link {
 
     /// Envía una trama DUML en un type-5 respetando la ventana RX del dron.
     pub fn send(&mut self, duml: &[u8], critical: bool) -> Option<u16> {
-        if self.sock.is_none() {
-            return None;
-        }
+        self.sock.as_ref()?;
         if self.ahead() > Self::WINDOW {
             if !critical {
                 self.dropped_tx += 1;
@@ -550,7 +570,10 @@ impl Link {
         if let Some(t) = tel_seq {
             self.ack_telemetry = t;
         }
-        if self.send_raw(&type4(self.session, self.ack_video, self.ack_telemetry)).is_err() {
+        if self
+            .send_raw(&type4(self.session, self.ack_video, self.ack_telemetry))
+            .is_err()
+        {
             self.tx_errors += 1;
             return false;
         }
@@ -600,18 +623,37 @@ impl PcapWriter {
         hdr.extend_from_slice(&65535u32.to_le_bytes());
         hdr.extend_from_slice(&101u32.to_le_bytes());
         f.write_all(&hdr)?;
-        Ok(Self { path, file: Some(f), packets: 0, bytes: 24, full: false })
+        Ok(Self {
+            path,
+            file: Some(f),
+            packets: 0,
+            bytes: 24,
+            full: false,
+        })
     }
 
     pub fn path_name(&self) -> String {
-        self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
-    pub fn write(&mut self, data: &[u8], local: SocketAddr, drone: SocketAddr, tx: bool) -> io::Result<()> {
+    pub fn write(
+        &mut self,
+        data: &[u8],
+        local: SocketAddr,
+        drone: SocketAddr,
+        tx: bool,
+    ) -> io::Result<()> {
         use std::io::Write;
         let (src, dst) = if tx { (local, drone) } else { (drone, local) };
         let orig = 28 + data.len();
-        let data = if data.len() >= 8 && data[6] == T_VIDEO { &data[..data.len().min(Self::VIDEO_SNAP)] } else { data };
+        let data = if data.len() >= 8 && data[6] == T_VIDEO {
+            &data[..data.len().min(Self::VIDEO_SNAP)]
+        } else {
+            data
+        };
         let ip_src = match src.ip() {
             IpAddr::V4(v) => v.octets(),
             IpAddr::V6(_) => return Ok(()),
@@ -641,7 +683,9 @@ impl PcapWriter {
         rec.extend_from_slice(&0u16.to_be_bytes());
         rec.extend_from_slice(data);
 
-        let Some(f) = self.file.as_mut() else { return Ok(()) };
+        let Some(f) = self.file.as_mut() else {
+            return Ok(());
+        };
         if self.full {
             return Ok(());
         }
@@ -649,7 +693,9 @@ impl PcapWriter {
             self.full = true;
             return Ok(());
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         let mut rh = Vec::with_capacity(16);
         rh.extend_from_slice(&(now.as_secs() as u32).to_le_bytes());
         rh.extend_from_slice(&now.subsec_micros().to_le_bytes());
@@ -676,16 +722,28 @@ pub fn udp_loopback_check() -> Result<String, String> {
     drop(probe);
     let sock = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let sock_port = sock.local_addr().map_err(|e| e.to_string())?.port();
-    let mut link = Link::new("127.0.0.1", peer.local_addr().unwrap().port(), None, None, None);
+    let mut link = Link::new(
+        "127.0.0.1",
+        peer.local_addr().unwrap().port(),
+        None,
+        None,
+        None,
+    );
     link.attach_socket(sock);
     let probe2 = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    probe2.send_to(b"x", ("127.0.0.1", closed_port)).map_err(|e| e.to_string())?;
+    probe2
+        .send_to(b"x", ("127.0.0.1", closed_port))
+        .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(50));
-    peer.send_to(&[0u8; 20], ("127.0.0.1", sock_port)).map_err(|e| e.to_string())?;
+    peer.send_to(&[0u8; 20], ("127.0.0.1", sock_port))
+        .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(50));
     let got = link.pump(8);
     if got != 1 {
-        return Err(format!("udp loopback: {got} datagramas (esperado 1), resets={}", link.rx_resets));
+        return Err(format!(
+            "udp loopback: {got} datagramas (esperado 1), resets={}",
+            link.rx_resets
+        ));
     }
     Ok(format!("udp ok (resets 10054={})", link.rx_resets))
 }
@@ -762,7 +820,8 @@ mod tests {
     #[test]
     fn link_seq_increments_by_exact_8_and_wraps() {
         let srv = UdpSocket::bind("127.0.0.1:0").unwrap();
-        srv.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        srv.set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
         let port = srv.local_addr().unwrap().port();
         let mut link = Link::new("127.0.0.1", port, Some(0x4444), Some(0xFFF0), None);
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -803,7 +862,7 @@ mod tests {
         let mut link = Link::new("127.0.0.1", 9003, Some(0x4444), Some(0xFFF0), None);
         link.attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
         link.send(&[0x55; 13], false).unwrap(); // seq 0xFFF8
-        // STAT con ventana start=0xFFF8 end=0x0000 (wrap): confirma el envío.
+                                                // STAT con ventana start=0xFFF8 end=0x0000 (wrap): confirma el envío.
         let mut payload = [0u8; 26];
         payload[16..18].copy_from_slice(&0xFFF8u16.to_le_bytes());
         payload[18..20].copy_from_slice(&0x0000u16.to_le_bytes());

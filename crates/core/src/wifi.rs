@@ -63,16 +63,15 @@ static NETSH_RUNNER: Mutex<Option<NetshRunner>> = Mutex::new(None);
 
 /// Lookup de IP inyectable para los tests.
 #[cfg(test)]
-static IP_LOOKUP: Mutex<Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>> =
-    Mutex::new(None);
+pub(crate) type IpLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+#[cfg(test)]
+static IP_LOOKUP: Mutex<Option<IpLookup>> = Mutex::new(None);
 
 /// Solo tests: sustituye el runner real de netsh y el lookup de IP (serializados
 /// con TEST_LOCK porque los tests comparten proceso).
 #[cfg(test)]
-pub(crate) fn set_test_overrides(
-    runner: Option<NetshRunner>,
-    ip_lookup: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-) {
+pub(crate) fn set_test_overrides(runner: Option<NetshRunner>, ip_lookup: Option<IpLookup>) {
     *NETSH_RUNNER.lock().unwrap() = runner;
     *IP_LOOKUP.lock().unwrap() = ip_lookup;
 }
@@ -625,7 +624,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
         add_profile(state, "WPA2PSK")?;
         while Instant::now() < deadline {
             wait_cancel(cancel, Duration::ZERO)?; // sin netsh connect al Neo tras cancelar
-            if attempt % 2 == 0 {
+            if attempt.is_multiple_of(2) {
                 let name = format!("name={}", state.ssid);
                 let ssid = format!("ssid={}", state.ssid);
                 run_netsh(&["connect", &name, &ssid], Duration::from_secs(10));
@@ -1993,7 +1992,7 @@ mod tests {
         });
         set_test_overrides(Some(runner), Some(Arc::new(|_ip| None)));
 
-        let probe = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let handle = scope.spawn(|| {
                 connection.rejoin_if_needed("", true);
             });
@@ -2015,7 +2014,6 @@ mod tests {
             handle.join().unwrap();
             closer.join().unwrap();
         });
-        let _ = probe;
         let neo = "connect name=DJI-NEO ssid=DJI-NEO";
         let home = "connect name=Casa ssid=Casa";
         assert_eq!(

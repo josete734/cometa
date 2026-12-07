@@ -4,14 +4,18 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cometa_core::cred;
 use cometa_core::logbuf::{Level, LogLine};
 use cometa_core::session::{Snapshot, Stage};
 use cometa_core::settings::Settings;
-use cometa_core::sticks::{GamepadReading, };
+use cometa_core::sticks::{
+    GamepadReading, XINPUT_A, XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT,
+    XINPUT_DPAD_UP, XINPUT_X,
+};
 use cometa_core::telemetry::{battery_state, compass_label, fmt_clock};
 use cometa_core::video::{RgbFrame, VideoWorker};
 use egui::{
@@ -30,11 +34,13 @@ use crate::widgets::{self, Kind};
 const TOPBAR_H: f32 = 62.0;
 const TELE_H: f32 = 80.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum ConfirmAction {
     GoHome,
     ArmInFlight,
     DisconnectInFlight,
+    Reconnect(ConnectKind),
+    RepairBle,
     ExitInFlight,
     Steam,
 }
@@ -112,7 +118,15 @@ pub struct CometaApp {
     pub rec_since: Option<Instant>,
     was_recording: bool,
     pub pad_reading: Option<GamepadReading>,
+    pad_seen: Option<bool>,
+    pad_slot: Option<u8>,
+    pad_buttons: u16,
+    dry_hint_since: Option<Instant>,
+    dry_hint_next: Option<Instant>,
     pub pad_hogs: Vec<String>,
+    pad_hogs_shown: Vec<String>,
+    pad_hogs_shared: Arc<Mutex<Vec<String>>>,
+    pad_hogs_polling: Arc<AtomicBool>,
     pad_hogs_at: Instant,
     pub demo: Option<DemoState>,
     started: Instant,
@@ -140,9 +154,11 @@ enum AutoConnect {
 impl CometaApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Self {
         install(&cc.egui_ctx);
-        let mut snapshot = Snapshot::default();
-        snapshot.dry = opts.args.dry;
         let dry = opts.args.dry;
+        let mut snapshot = Snapshot {
+            dry,
+            ..Default::default()
+        };
         let mut settings = opts.settings;
         if let Some(g) = opts.args.gain {
             settings.gain = g.clamp(0.1, 1.0);
@@ -239,8 +255,16 @@ impl CometaApp {
             rec_since: None,
             was_recording: false,
             pad_reading: None,
+            pad_seen: None,
+            pad_slot: None,
+            pad_buttons: 0,
+            dry_hint_since: None,
+            dry_hint_next: None,
             pad_hogs: Vec::new(),
-            pad_hogs_at: now,
+            pad_hogs_shown: Vec::new(),
+            pad_hogs_shared: Arc::new(Mutex::new(Vec::new())),
+            pad_hogs_polling: Arc::new(AtomicBool::new(false)),
+            pad_hogs_at: now - Duration::from_secs(5),
             demo,
             started: now,
             screenshot: opts.screenshot,
@@ -307,7 +331,7 @@ impl CometaApp {
                     let creds = ok.creds.clone();
                     let settings = self.settings.clone();
                     self.controller.start_session(
-                        ok,
+                        *ok,
                         &self.ip,
                         self.port,
                         self.dry,
@@ -324,6 +348,7 @@ impl CometaApp {
                 ConnectEvent::Failed(msg) => self.toast(msg, Tone::Danger),
             }
         }
+        self.controller.poll_retry();
         for msg in self.controller.drain_notices() {
             let tone = if msg.contains("No se pudo") || msg.contains("sin cerrar") {
                 Tone::Warn
@@ -360,11 +385,7 @@ impl CometaApp {
             .map(|t| t.elapsed() < Duration::from_secs_f64(1.5))
             .unwrap_or(false);
         self.drain_log();
-        self.pad_reading = self.controller.gamepad.read_full();
-        if cfg!(windows) && self.pad_hogs_at.elapsed() > Duration::from_secs(2) {
-            self.pad_hogs_at = Instant::now();
-            self.pad_hogs = cometa_core::gamepad::running_gamepad_hogs();
-        }
+        self.poll_gamepad();
         let recording = self.snapshot.recording;
         if recording && !self.was_recording {
             self.rec_since = Some(Instant::now());
@@ -462,6 +483,123 @@ impl CometaApp {
             self.menu_open = true;
             self.menu_tab = Tab::Log;
             self.errs_seen = self.log_counts.1;
+        }
+    }
+
+    fn poll_gamepad(&mut self) {
+        let pad = self.controller.gamepad.read_full();
+        self.pad_reading = pad;
+        let now = Instant::now();
+        self.hint_dry_sticks(now, pad);
+
+        let connected = pad.is_some();
+        let slot = pad.and_then(|p| p.slot);
+        let was_connected = self.pad_seen.unwrap_or(false);
+        let fresh = connected && (!was_connected || slot != self.pad_slot);
+        self.pad_slot = slot;
+        if self.pad_seen != Some(connected) {
+            let in_session = format::in_link(self.snapshot.stage);
+            if !in_session && (self.pad_seen.is_some() || connected) {
+                self.controller.log.info(if connected {
+                    "[mando] mando conectado (XInput)"
+                } else {
+                    "[warn] mando desconectado"
+                });
+            }
+            self.pad_seen = Some(connected);
+        }
+
+        let buttons = pad.map(|p| p.buttons).unwrap_or(0);
+        let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
+        self.pad_buttons = buttons;
+
+        if pressed & XINPUT_A != 0 {
+            self.take_photo();
+        }
+        if pressed & XINPUT_X != 0 {
+            self.toggle_record();
+        }
+
+        // Cruceta: con sesión viva viene por su cola; sin sesión se lee directo del mando
+        // para poder navegar el menú antes de conectar (trampa de la 1.7.1).
+        if format::in_link(self.snapshot.stage) {
+            for ev in self.controller.drain_dpad().into_iter().take(1) {
+                self.dispatch_dpad(&ev);
+            }
+        } else if let Some(dir) = dpad_edge_dir(pressed) {
+            self.dispatch_dpad(dir);
+        }
+
+        // Sonda de Steam (Windows) en hilo de fondo: nunca bloquear los 60 fps con tasklist.
+        if cfg!(windows) {
+            if let Ok(hogs) = self.pad_hogs_shared.try_lock() {
+                if *hogs != self.pad_hogs {
+                    self.pad_hogs = hogs.clone();
+                }
+            }
+            if self.pad_hogs != self.pad_hogs_shown {
+                self.pad_hogs_shown = self.pad_hogs.clone();
+                if !self.pad_hogs.is_empty() && !(self.menu_open && self.menu_tab == Tab::Pad) {
+                    self.toast(
+                        format!(
+                            "{} abierto: puede quitarle el mando · MENÚ → MANDO",
+                            self.pad_hogs.join(", ")
+                        ),
+                        Tone::Warn,
+                    );
+                }
+            }
+            if self.pad_hogs_at.elapsed() >= Duration::from_secs(5)
+                && !self.pad_hogs_polling.swap(true, Ordering::SeqCst)
+            {
+                self.pad_hogs_at = now;
+                let dst = self.pad_hogs_shared.clone();
+                let busy = self.pad_hogs_polling.clone();
+                let _ = std::thread::Builder::new()
+                    .name("cometa-pad-hogs".into())
+                    .spawn(move || {
+                        let found = cometa_core::gamepad::running_gamepad_hogs();
+                        *dst.lock().unwrap() = found;
+                        busy.store(false, Ordering::SeqCst);
+                    });
+            }
+        }
+    }
+
+    fn dispatch_dpad(&mut self, dir: &str) {
+        if self.confirm.is_some() {
+            return;
+        }
+        if self.menu_open {
+            match dir {
+                "up" => self.menu_tab = self.menu_tab.prev(),
+                "down" => self.menu_tab = self.menu_tab.next(),
+                _ => {}
+            }
+        }
+    }
+
+    /// Con SEGURO puesto los sticks no se envían: si se empujan 1 s seguido, avisar por qué.
+    fn hint_dry_sticks(&mut self, now: Instant, pad: Option<GamepadReading>) {
+        let pushing = pad
+            .map(|p| {
+                format::in_link(self.snapshot.stage)
+                    && (self.dry || self.snapshot.dry)
+                    && p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs()) > 0.3
+            })
+            .unwrap_or(false);
+        if !pushing {
+            self.dry_hint_since = None;
+            return;
+        }
+        let since = *self.dry_hint_since.get_or_insert(now);
+        let ready = self.dry_hint_next.map(|t| now >= t).unwrap_or(true);
+        if now.duration_since(since) >= Duration::from_secs(1) && ready {
+            self.dry_hint_next = Some(now + Duration::from_secs(20));
+            self.toast(
+                "SEGURO puesto: los sticks no se envían · toca SEGURO para armar",
+                Tone::Info,
+            );
         }
     }
 
@@ -569,10 +707,14 @@ impl CometaApp {
                 "Se corta la sesión y el dron queda sin mando unos segundos. Aterriza antes si puedes.",
                 label,
                 true,
-                ConfirmAction::DisconnectInFlight,
+                ConfirmAction::Reconnect(kind),
             );
             return;
         }
+        self.start_connect(kind);
+    }
+
+    fn start_connect(&mut self, kind: ConnectKind) {
         self.controller.connect(kind, self.ip.clone(), self.port);
         self.menu_open = true;
         self.menu_tab = Tab::Connection;
@@ -594,24 +736,28 @@ impl CometaApp {
     }
 
     pub fn repair_ble(&mut self) {
-        let moved = cred::forget_ble_identity(None);
-        self.controller.log.info(if moved {
-            "[ble] identidad apartada (.old): el Neo pedirá su botón"
-        } else {
-            "[ble] no había identidad BLE guardada"
-        });
         if self.maybe_flying() {
             self.open_confirm(
                 "¿REEMPAREJAR EN VUELO?",
                 "Reemparejar corta el enlace y el dron queda sin mando unos segundos. Aterriza antes si puedes.",
                 "REEMPAREJAR",
                 true,
-                ConfirmAction::DisconnectInFlight,
+                ConfirmAction::RepairBle,
             );
             return;
         }
+        self.do_repair_ble();
+    }
+
+    fn do_repair_ble(&mut self) {
+        let moved = cred::forget_ble_identity(None);
+        self.controller.log.info(if moved {
+            "[ble] identidad apartada (.old): el Neo pedirá su botón"
+        } else {
+            "[ble] no había identidad BLE guardada"
+        });
         self.toast("Emparejamiento olvidado: reconectando…", Tone::Info);
-        self.connect(ConnectKind::Ble);
+        self.start_connect(ConnectKind::Ble);
     }
 
     pub fn request_dry(&mut self, dry: bool) {
@@ -749,9 +895,13 @@ impl CometaApp {
     }
 
     pub fn take_photo(&mut self) {
-        let fallback = self.last_rgb.as_deref().cloned();
-        let msg = self.controller.take_photo(fallback.as_ref());
-        self.toast(msg, Tone::Ok);
+        let msg = self.controller.take_photo(self.last_rgb.clone());
+        let tone = if msg.contains("no hay vídeo") {
+            Tone::Warn
+        } else {
+            Tone::Ok
+        };
+        self.toast(msg, tone);
     }
 
     fn gimbal_set(&mut self, value: f64) {
@@ -820,6 +970,15 @@ impl CometaApp {
 
     fn diagnostics_text(&self) -> String {
         let s = &self.snapshot;
+        let active_slot = self.pad_reading.and_then(|p| p.slot);
+        let other_slots: Vec<u8> = self
+            .controller
+            .gamepad
+            .other_slots()
+            .into_iter()
+            .filter(|&(slot, ok)| ok && Some(slot) != active_slot)
+            .map(|(slot, _)| slot)
+            .collect();
         let mut out = vec![
             format!(
                 "=== {} {} · diagnóstico {} ===",
@@ -841,7 +1000,7 @@ impl CometaApp {
             format!("ajustes: {}", self.settings.summary()),
             format!(
                 "mando: {} · vídeo {:.0} fps · {}x{}",
-                format::pad_diagnostics(self.pad_reading.and_then(|p| p.slot), &[], &self.pad_hogs),
+                format::pad_diagnostics(active_slot, &other_slots, &self.pad_hogs),
                 self.fps,
                 self.video_src.map(|v| v.0).unwrap_or(0),
                 self.video_src.map(|v| v.1).unwrap_or(0)
@@ -993,6 +1152,8 @@ impl CometaApp {
                 self.controller.disconnect(true);
                 self.toast("Desconectado", Tone::Quiet);
             }
+            ConfirmAction::Reconnect(kind) => self.start_connect(kind),
+            ConfirmAction::RepairBle => self.do_repair_ble(),
             ConfirmAction::ExitInFlight => {
                 self.controller.disconnect(true);
                 self.exit_ok = true;
@@ -1343,7 +1504,9 @@ impl CometaApp {
 
     fn draw_flight_chip(&self, ui: &Ui, rect: Rect, compact: bool) {
         let flight = self.snapshot.flight_time_s;
-        let mut text = flight.map(|s| fmt_clock(Some(s))).unwrap_or_else(|| "00:00".into());
+        let mut text = flight
+            .map(|s| fmt_clock(Some(s)))
+            .unwrap_or_else(|| "00:00".into());
         if !compact {
             text = format!("VUELO {text}");
         }
@@ -2027,24 +2190,28 @@ impl CometaApp {
                                     }
                                 });
                                 ui.add_space(10.0);
-                                for (item, state) in &steps {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(state.mark())
-                                                .font(mono_bold(11.0))
-                                                .color(state.color()),
-                                        );
-                                        ui.label(
-                                            RichText::new(item).font(proportional(11.0)).color(
-                                                if *state == format::CheckState::Pending {
-                                                    MUT
-                                                } else {
-                                                    TXT
-                                                },
-                                            ),
-                                        );
-                                    });
-                                }
+                                ui.scope(|ui| {
+                                    ui.spacing_mut().interact_size.y = 18.0;
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    for (item, state) in &steps {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(state.mark())
+                                                    .font(mono_bold(11.0))
+                                                    .color(state.color()),
+                                            );
+                                            ui.label(
+                                                RichText::new(item).font(proportional(11.0)).color(
+                                                    if *state == format::CheckState::Pending {
+                                                        MUT
+                                                    } else {
+                                                        TXT
+                                                    },
+                                                ),
+                                            );
+                                        });
+                                    }
+                                });
                             });
                         ui.add_space(6.0);
                         match mode {
@@ -2377,7 +2544,65 @@ impl eframe::App for CometaApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         G0.to_normalized_gamma_f32()
     }
+
+    fn on_exit(&mut self) {
+        // Garantiza cierre limpio de sesión, volcado de REC/CSV y restauración de la Wi-Fi de casa.
+        self.controller.disconnect(false);
+    }
+}
+
+/// Flancos de subida de botones del mando: al llegar un mando nuevo o cambiar de ranura
+/// no se disparan botones ya mantenidos.
+fn pad_button_edges(buttons: u16, prev: u16, fresh: bool) -> u16 {
+    if fresh {
+        0
+    } else {
+        buttons & !prev
+    }
+}
+
+fn dpad_edge_dir(pressed: u16) -> Option<&'static str> {
+    if pressed & XINPUT_DPAD_UP != 0 {
+        Some("up")
+    } else if pressed & XINPUT_DPAD_DOWN != 0 {
+        Some("down")
+    } else if pressed & XINPUT_DPAD_LEFT != 0 {
+        Some("left")
+    } else if pressed & XINPUT_DPAD_RIGHT != 0 {
+        Some("right")
+    } else {
+        None
+    }
 }
 
 const RAIL_L: f32 = 136.0;
 const RAIL_R: f32 = 118.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad_edges_suppress_held_buttons_on_fresh_connect() {
+        assert_eq!(pad_button_edges(XINPUT_A | XINPUT_X, 0, true), 0);
+        assert_eq!(pad_button_edges(XINPUT_A, 0, false), XINPUT_A);
+        assert_eq!(pad_button_edges(XINPUT_A, XINPUT_A, false), 0);
+        assert_eq!(
+            pad_button_edges(XINPUT_A | XINPUT_X, XINPUT_A, false),
+            XINPUT_X
+        );
+    }
+
+    #[test]
+    fn dpad_edge_maps_directions_and_tab_cycles() {
+        assert_eq!(dpad_edge_dir(XINPUT_DPAD_UP), Some("up"));
+        assert_eq!(dpad_edge_dir(XINPUT_DPAD_DOWN), Some("down"));
+        assert_eq!(dpad_edge_dir(XINPUT_DPAD_LEFT), Some("left"));
+        assert_eq!(dpad_edge_dir(XINPUT_DPAD_RIGHT), Some("right"));
+        assert_eq!(dpad_edge_dir(XINPUT_A), None);
+
+        assert_eq!(Tab::Connection.next(), Tab::Settings);
+        assert_eq!(Tab::Pad.next(), Tab::Connection);
+        assert_eq!(Tab::Connection.prev(), Tab::Pad);
+    }
+}

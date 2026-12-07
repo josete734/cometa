@@ -4,11 +4,14 @@
 set -e
 cd "$(dirname "$0")/.."
 
-echo "== 1. cargo check --workspace (sin ffmpeg) =="
-cargo check --workspace --no-default-features 2>&1 | tail -3
+echo "== 1. cargo fmt --check y clippy (-D warnings, sin/con ffmpeg) =="
+cargo fmt --all -- --check
+cargo clippy --workspace --no-default-features --all-targets -- -D warnings 2>&1 | tail -3
+cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -3
 
-echo "== 2. cargo check --workspace (con ffmpeg) =="
-cargo check --workspace 2>&1 | tail -3
+echo "== 2. cargo check --workspace (sin/con ffmpeg) =="
+cargo check --workspace --no-default-features 2>&1 | tail -2
+cargo check --workspace 2>&1 | tail -2
 
 echo "== 3. tests core sin ffmpeg =="
 cargo test -p cometa-core --no-default-features 2>&1 | grep -E "test result"

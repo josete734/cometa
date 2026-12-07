@@ -98,10 +98,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             let font = head(10.0 * k);
             let galley = painter.layout_no_wrap(label, font, fg);
             let r = Rect::from_min_size(
-                Pos2::new(
-                    rect.left() + m + 10.0 * k,
-                    rect.top() + m + 30.0 * k,
-                ),
+                Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 30.0 * k),
                 galley.size() + Vec2::new(16.0 * k, 10.0 * k),
             );
             painter.rect(

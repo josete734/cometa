@@ -15,14 +15,17 @@ El original en Python no se toca: este directorio es un clon independiente.
   hilos reales en paralelo; los ACK a 30 Hz nunca compiten con el decode.
 - **UI GPU (egui/eframe)**: HUD a 60 fps sobre textura de vídeo, vsync, HiDPI
   nítido; el Tkinter original escalaba con PIL en el hilo de la UI (~40 ms/frame).
-- **Vídeo zero-copy**: decode → textura GPU; el escalado YUV→RGB ocurre en
-  swscale dentro del hilo de decode, nunca en la UI.
+- **Vídeo de baja latencia**: decode HEVC (`flags=+low_delay`, `thread_type=slice`,
+  `flags2=+showall`) → textura GPU; YUV→RGB + escalado en swscale dentro del hilo
+  de decode, nunca en la UI; captura de foto no bloqueante en hilo de fondo.
 - **Protocolo tipado**: tramas DUML inválidas no se pueden construir; CRC-8/16
   verificados en cada parse; ventanas de 16 bits seguras ante wrap por tipos.
 - **Misma seguridad que el original**, portada byte a byte y con tests:
-  SEGURO por defecto, interbloqueo de neutral 250 ms, failsafe de enlace >8 s,
+  modo SEGURO activable con `--dry` o desde el raíl izquierdo (con aviso si se
+  empujan los sticks), interbloqueo de neutral 250 ms, failsafe de enlace >8 s,
   aterrizaje por throttle mínimo sostenido (cancelable), batería/geocerca
-  configurables, RTH con confirmación, ATERRIZAR YA con retención de 1 s.
+  configurables, RTH con confirmación, ATERRIZAR YA con retención de 1 s, y
+  restauración automática de la Wi-Fi de casa al cerrar.
 
 ## Arquitectura
 
@@ -77,18 +80,19 @@ credenciales Wi-Fi ya guardadas por el Cometa original (copia, nunca mueve).
 ## Tests
 
 ```bash
-cargo test -p cometa-core --no-default-features   # protocolo + sesión (128 tests)
-cargo test -p cometa-core                         # + decode HEVC real (133) + fixtures (15) + vídeo (11)
-cargo test --workspace                            # + UI (14) = 173 tests
-./scripts/verify.sh                               # arnés completo: checks, tests, release, selftest, demo
+cargo test -p cometa-core --no-default-features   # protocolo + sesión (128 + 15 + 11 = 154 tests)
+cargo test -p cometa-core                         # + decode HEVC real (133 + 15 + 11 = 159 tests)
+cargo test --workspace                            # + UI y controlador (18) = 177 tests
+./scripts/verify.sh                               # fmt, clippy -D warnings, tests ambos modos, release, selftest, demo
 ```
 
 Evidencia del port (2026-12-07, macOS): `scripts/verify.sh` termina en
-`VERIFICACIÓN COMPLETA`; binario release de **13 MB** (el instalador PyInstaller
-original pesa 43 MB); `--selftest` OK (UDP loopback, swscale 1080p→1030x579 en
-5,4 ms / 1,3 ms rápido); `--demo` con `COMETA_SCREENSHOT` deja capturas reales en
-[`docs/evidencia/`](docs/evidencia/) (HUD de vuelo, tarjeta sin enlace, menú de
-conexión, ajustes, registro, replay y prueba de mando).
+`VERIFICACIÓN COMPLETA` con **177/177 tests verdes**, **0 avisos de clippy**
+(`-D warnings` con y sin `ffmpeg`) y **0 diffs de `rustfmt`**; binario release de
+**13 MB** (el instalador PyInstaller original pesa 43 MB); `--selftest` OK (UDP
+loopback, swscale 1080p→1030x579 en 5,4 ms / 1,3 ms rápido); `--demo` y vistas de
+menú verificadas visualmente en [`docs/evidencia/`](docs/evidencia/) (HUD de vuelo,
+tarjeta sin enlace, menú de conexión, ajustes, registro, replay y prueba de mando).
 
 Vectores verificados contra el original: HELLO/type4/type5 exactos, INIT de 8
 tramas, hashes WLM públicos, OSD/batería/home, reensamblado con wrap de seq,

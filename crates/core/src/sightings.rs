@@ -72,7 +72,7 @@ struct SaveJob {
 
 #[derive(Debug)]
 enum Job {
-    Save(SaveJob),
+    Save(std::boxed::Box<SaveJob>),
     Update(u64, Vec<u8>, u32, u32, Vec<Box>, f64),
     Quit,
 }
@@ -157,7 +157,11 @@ impl SightingStore {
             h,
             boxes,
         };
-        if self.jobs.try_send(Job::Save(job)).is_err() {
+        if self
+            .jobs
+            .try_send(Job::Save(std::boxed::Box::new(job)))
+            .is_err()
+        {
             let _ = self.results_tx.send(SightingResult::Error(SightingError {
                 id: Some(sid),
                 message: "cola de guardado llena".into(),
@@ -264,6 +268,7 @@ fn run_store(
         match job {
             Job::Quit => return,
             Job::Save(job) => {
+                let job = *job;
                 match write_sighting(&job.sighting, &job.rgb, job.w, job.h, &job.boxes) {
                     Ok(()) => {
                         known

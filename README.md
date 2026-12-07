@@ -100,13 +100,22 @@ puerta de neutral, máquina de aterrizaje, bloqueos de despegue/RTH.
 
 ## Fuera de alcance del clon (v0.1)
 
-- Detección YOLO en vivo, avistamientos/fauna y censo (`detect.py`, `sightings.py`,
-  `encounters.py`, `forest/`): experimentales en el original, ajenos al vuelo.
-- Pod de sensores (`sensor_link.py`, firmware) y HID específico de Legion
-  (`legion_hid.py`): hardware externo, no son parte de la app de vuelo.
-- Extracción USB de credenciales (`pyusb` opcional del original).
+- Pod de sensores (`sensor_link.py`, firmware) y censo forestal (`forest/`):
+  hardware externo y análisis offline, no son parte de la app de vuelo.
 - Instalador Windows (Inno Setup del original): el clon es un .exe portable;
   el empaquetado se portará después.
+
+## Portado desde el original (7-dic-2026)
+
+- **HID de la Legion** (`legion_hid.rs`): aviso de MANDO MUDO comparando XInput con la
+  interfaz de fabricante 0xFFA0; mismo umbral, retención y autodiagnóstico.
+- **Credenciales por USB-C** (`cred_usb.rs`): DUML bulk con `nusb`, mismo decodificado.
+- **YOLO + avistamientos** (`detect.rs`, `encounters.rs`, `sightings.rs`): inferencia a
+  12 Hz con `ort` (DirectML en Windows, degradación a CPU), seguidor 3 de 5 con fusión
+  por distancia, y fotos/miniaturas/JSON con GPS. Pestaña FAUNA del menú, cajas sobre el
+  vídeo y MARCAR manual. El modelo `poc-m640-fp16.onnx` va en `models/` junto al exe
+  (o `COMETA_MODEL`); la DLL `onnxruntime.dll` junto al exe (o `ORT_DYLIB_PATH`).
+  Evidencia: `docs/evidencia/v3/`.
 
 ## Licencia
 

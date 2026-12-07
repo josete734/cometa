@@ -1,5 +1,5 @@
 //! Persistencia de ajustes de mando/seguridad en `settings.json`.
-//! Port de `ally_neo/settings.py` (sin las claves de YOLO, que el clon no porta).
+//! Port de `ally_neo/settings.py`, con las claves de YOLO (detect, detect_conf, avisos).
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,11 @@ pub struct Settings {
     pub video_fill: bool,
     pub hud: bool,
     pub capture_link: bool,
+    /// FAUNA: detección YOLO en vivo (experimental), apagada por defecto.
+    pub detect: bool,
+    pub detect_conf: f64,
+    pub detect_sound: bool,
+    pub detect_vibration: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -47,6 +52,10 @@ impl Default for Settings {
             video_fill: false,
             hud: true,
             capture_link: false,
+            detect: false,
+            detect_conf: 0.25,
+            detect_sound: true,
+            detect_vibration: true,
             settings_v: 2,
         }
     }
@@ -100,6 +109,10 @@ impl Settings {
         data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
         data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
         data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
+        data.detect = getb("detect", false);
+        data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
+        data.detect_sound = getb("detect_sound", true);
+        data.detect_vibration = getb("detect_vibration", true);
         data.settings_v = 2;
         data
     }
@@ -129,10 +142,12 @@ impl Settings {
             }
         }
         format!(
-            "render rápido={} · vídeo a toda pantalla={} · HUD={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
+            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}) · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
             yn(self.fast_render),
             yn(self.video_fill),
             yn(self.hud),
+            yn(self.detect),
+            self.detect_conf,
             (self.gain * 100.0).round() as i64,
             (self.expo * 100.0).round() as i64,
             (self.deadzone * 100.0).round() as i64,

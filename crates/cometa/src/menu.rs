@@ -20,15 +20,17 @@ pub enum Tab {
     Log,
     Replay,
     Pad,
+    Fauna,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::Connection,
         Tab::Settings,
         Tab::Log,
         Tab::Replay,
         Tab::Pad,
+        Tab::Fauna,
     ];
 
     fn label(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Tab {
             Tab::Log => "REGISTRO",
             Tab::Replay => "REPLAY",
             Tab::Pad => "MANDO",
+            Tab::Fauna => "FAUNA",
         }
     }
 
@@ -178,6 +181,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                             Tab::Log => log(app, ui),
                             Tab::Replay => replay(app, ui),
                             Tab::Pad => pad(app, ui),
+                            Tab::Fauna => fauna(app, ui),
                         });
                 });
         },
@@ -1245,4 +1249,116 @@ pub fn load_replay(path: &std::path::Path) -> Option<ReplayView> {
 /// La foto de la sesión, si la hay, para el fallback del botón FOTO.
 pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
     frame.cloned()
+}
+
+/// FAUNA: detección YOLO experimental y avistamientos guardados en la sesión.
+fn fauna(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "DETECCIÓN DE FAUNA (EXPERIMENTAL)", |ui| {
+        if let Some(on) = widgets::switch(
+            ui,
+            "Detección en vivo",
+            "YOLO sobre el vídeo del dron; solo informa, nunca toca el vuelo",
+            app.settings.detect,
+        ) {
+            app.edit_settings(|s| s.detect = on);
+            if let Some(det) = &app.detection {
+                det.apply(on, app.settings.detect_conf);
+            }
+            if on {
+                app.toast("YOLO experimental: revisa cada aviso", Tone::Warn);
+            }
+        }
+        if let Some(conf) = widgets::stepper(
+            ui,
+            "Umbral",
+            "Confianza mínima para contar una detección",
+            app.settings.detect_conf,
+            0.05,
+            0.95,
+            0.05,
+            &|v| format!("{v:.2}"),
+        ) {
+            app.edit_settings(|s| s.detect_conf = conf);
+            if let Some(det) = &app.detection {
+                det.apply(app.settings.detect, conf);
+            }
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Vibración al avistar",
+            "El mando vibra cuando se confirma un avistamiento",
+            app.settings.detect_vibration,
+        ) {
+            app.edit_settings(|s| s.detect_vibration = v);
+        }
+        if let Some(det) = &app.detection {
+            let reason = det.unavailable_reason();
+            let status = if !app.settings.detect {
+                "apagada".to_string()
+            } else if !reason.is_empty() {
+                format!("no disponible: {reason}")
+            } else {
+                let (_, ts, fps) = det.latest();
+                if ts > 0.0 {
+                    format!("activa · {fps:.1} inferencias/s")
+                } else {
+                    "activa · esperando vídeo".into()
+                }
+            };
+            ui.label(egui::RichText::new(status).font(mono(11.0)).color(MUT));
+        }
+        if widgets::touch(
+            ui,
+            Vec2::new(260.0, 44.0),
+            "MARCAR AVISTAMIENTO",
+            "foto del frame actual",
+            Kind::Normal,
+            12.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.mark_sighting();
+        }
+    });
+
+    widgets::section(ui, "AVISTAMIENTOS DE LA SESIÓN", |ui| {
+        let Some(store) = &app.sightings else {
+            ui.label(egui::RichText::new("sin almacén de avistamientos").color(MUT));
+            return;
+        };
+        let items = store.list();
+        if items.is_empty() {
+            ui.label(
+                egui::RichText::new("Ninguno todavía: se guardan foto, miniatura y JSON con GPS")
+                    .font(proportional(11.0))
+                    .color(MUT),
+            );
+            return;
+        }
+        ui.label(
+            egui::RichText::new(store.folder.display().to_string())
+                .font(mono(10.0))
+                .color(MUT),
+        );
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .show(ui, |ui| {
+                for s in items.iter().rev() {
+                    let gps = match (s.lat, s.lon) {
+                        (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
+                        _ => "sin GPS".into(),
+                    };
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "#{:03} · {} · conf {:.2} · {gps} · {}",
+                            s.id, s.ts, s.conf, s.source
+                        ))
+                        .font(mono(11.0))
+                        .color(TXT),
+                    );
+                }
+            });
+    });
 }

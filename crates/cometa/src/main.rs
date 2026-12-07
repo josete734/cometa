@@ -133,6 +133,7 @@ fn selftest() -> i32 {
     }
     println!("[selftest] VÍDEO: {video}");
     println!("[selftest] WLAN: {wlan}");
+    println!("[selftest] DET: {}", cometa_core::detect::selftest_line());
     println!(
         "[selftest] HID Legion: {}",
         cometa_core::legion_hid::status_line()
@@ -167,6 +168,7 @@ fn run_gui(
             "registro" => Some(menu::Tab::Log),
             "replay" => Some(menu::Tab::Replay),
             "mando" => Some(menu::Tab::Pad),
+            "fauna" => Some(menu::Tab::Fauna),
             _ => None,
         });
     let start_replay = std::env::var_os("COMETA_REPLAY").map(PathBuf::from);

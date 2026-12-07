@@ -1,0 +1,733 @@
+//! Detección de fauna en vivo (solo informativa: nunca toca el vuelo ni el hilo de la UI).
+//!
+//! Port de `ally_neo/detect.py` (Cometa 1.7.2). El modelo (YOLO26m afinado en BAMBI,
+//! ONNX fp16, 1 clase) corre con ONNX Runtime vía `ort` (DirectML en Windows, CPU si no).
+//! Un hilo propio lee el último frame completo a 12 Hz y publica (cajas, instante, fps).
+//! Cualquier fallo (sin DLL, sin modelo, error de DirectML) deja la detección «no disponible».
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::encounters::{Box, EncounterEvent, EncounterTracker};
+
+pub const SIZE: u32 = 640;
+pub const RATE_HZ: f64 = 12.0;
+pub const MODEL_NAME: &str = "poc-m640-fp16.onnx";
+pub const WARMUP_RUNS: usize = 5;
+pub const MAX_ERRORS: u32 = 5; // fallos seguidos antes de dar la detección por no disponible
+
+/// Una inferencia completa, atómica: cajas, confirmadas y el frame que las produjo.
+#[derive(Debug, Clone)]
+pub struct DetectionResult {
+    pub seq: u64,
+    pub boxes: Vec<Box>,
+    pub confirmed: BTreeSet<usize>,
+    pub ts: f64,
+    pub ips: f64,
+    pub rgb: Arc<Vec<u8>>,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Ruta del modelo: COMETA_MODEL (o ALLY_NEO_MODEL, por compatibilidad) o `models/` junto al exe.
+pub fn model_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("COMETA_MODEL").or_else(|| std::env::var_os("ALLY_NEO_MODEL"))
+    {
+        return PathBuf::from(p);
+    }
+    let base = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("models").join(MODEL_NAME)
+}
+
+/// Frame RGB uint8 HxWx3 → tensor [1,3,size,size] float32 con letterbox 114.
+/// Devuelve (datos CHW, ratio, dw, dh).
+pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
+    let r = (SIZE as f64 / h as f64).min(SIZE as f64 / w as f64);
+    let nw = ((w as f64 * r).round() as u32).max(1);
+    let nh = ((h as f64 * r).round() as u32).max(1);
+    let dw = ((SIZE - nw) / 2) as i32;
+    let dh = ((SIZE - nh) / 2) as i32;
+    let resized = if w == 0 || h == 0 {
+        image::RgbImage::new(1, 1)
+    } else {
+        let img = image::RgbImage::from_raw(w, h, rgb.to_vec())
+            .unwrap_or_else(|| image::RgbImage::new(w, h));
+        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+    };
+    // Canvas 114 con el frame centrado; CHW float32 /255.
+    let mut out = vec![114.0f32 / 255.0; (SIZE * SIZE * 3) as usize];
+    for y in 0..nh {
+        for x in 0..nw {
+            let px = resized.get_pixel(x, y);
+            for (c, &v) in px.0.iter().enumerate() {
+                let dst = (c * (SIZE * SIZE) as usize)
+                    + ((dh + y as i32) as usize * SIZE as usize)
+                    + (dw + x as i32) as usize;
+                out[dst] = v as f32 / 255.0;
+            }
+        }
+    }
+    (out, r, dw, dh)
+}
+
+/// output0 [1,300,6] (x1,y1,x2,y2,conf,clase; sin NMS) → cajas en el frame original, recortadas.
+pub fn postprocess(out: &[f32], r: f64, dw: i32, dh: i32, w: u32, h: u32, conf: f64) -> Vec<Box> {
+    let mut boxes = Vec::new();
+    for row in out.as_chunks::<6>().0 {
+        let c = row[4] as f64;
+        if c < conf {
+            continue;
+        }
+        let (x1, y1, x2, y2) = (row[0] as f64, row[1] as f64, row[2] as f64, row[3] as f64);
+        let bx1 = ((x1 - dw as f64) / r).clamp(0.0, w as f64);
+        let bx2 = ((x2 - dw as f64) / r).clamp(0.0, w as f64);
+        let by1 = ((y1 - dh as f64) / r).clamp(0.0, h as f64);
+        let by2 = ((y2 - dh as f64) / r).clamp(0.0, h as f64);
+        if bx2 > bx1 && by2 > by1 {
+            boxes.push([bx1, by1, bx2, by2, c]);
+        }
+    }
+    boxes
+}
+
+/// Interfaz común del detector real y del sintético de la demo.
+pub trait Detector: Send + Sync {
+    fn load(&self) -> bool;
+    fn reason(&self) -> String;
+    fn provider(&self) -> String;
+    fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String>;
+}
+
+/// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
+pub struct OnnxDetector {
+    pub path: PathBuf,
+    available: AtomicBool,
+    reason: Mutex<String>,
+    provider: Mutex<String>,
+    loaded: AtomicBool,
+    sess: Mutex<Option<ort::session::Session>>,
+    load_lock: Mutex<()>,
+}
+
+impl OnnxDetector {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        Self {
+            path: path.unwrap_or_else(model_path),
+            available: AtomicBool::new(false),
+            reason: Mutex::new("sin cargar".into()),
+            provider: Mutex::new(String::new()),
+            loaded: AtomicBool::new(false),
+            sess: Mutex::new(None),
+            load_lock: Mutex::new(()),
+        }
+    }
+
+    fn open_session(
+        &self,
+        env: &ort::environment::Environment,
+        directml: bool,
+    ) -> Result<ort::session::Session, String> {
+        let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
+        let mut builder = if directml {
+            builder
+                .with_execution_providers([ort::ep::DirectML::default().build()])
+                .map_err(|e| e.to_string())?
+        } else {
+            builder
+        };
+        builder
+            .commit_from_file(&self.path)
+            .map_err(|e| e.to_string())
+    }
+
+    fn do_load(&self) -> Result<(), String> {
+        if !self.path.is_file() {
+            return Err(format!("modelo no encontrado: {}", self.path.display()));
+        }
+        // ONNX Runtime por carga dinámica: la DLL va junto al .exe (o ORT_DYLIB_PATH).
+        let env = ort_env()?;
+        let (sess, provider) = match self.open_session(&env, cfg!(windows)) {
+            Ok(s) => (
+                s,
+                if cfg!(windows) {
+                    "DmlExecutionProvider"
+                } else {
+                    "CPUExecutionProvider"
+                },
+            ),
+            Err(e) => {
+                if !cfg!(windows) {
+                    return Err(e);
+                }
+                let s = self.open_session(&env, false)?;
+                (s, "CPUExecutionProvider")
+            }
+        };
+        // Calentar: con DirectML también puede fallar el primer run (un op sin soporte).
+        let blank = ort::value::Tensor::from_array((
+            [1usize, 3, SIZE as usize, SIZE as usize],
+            vec![0.0f32; (3 * SIZE * SIZE) as usize],
+        ))
+        .map_err(|e| e.to_string())?;
+        let mut sess = sess;
+        for _ in 0..WARMUP_RUNS {
+            sess.run(ort::inputs!["images" => blank.view()])
+                .map_err(|e| e.to_string())?;
+        }
+        *self.provider.lock().unwrap() = provider.into();
+        *self.sess.lock().unwrap() = Some(sess);
+        self.available.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+/// Entorno ort global (la DLL se carga una sola vez por proceso).
+fn ort_env() -> Result<Arc<ort::environment::Environment>, String> {
+    static ENV: std::sync::OnceLock<Result<Arc<ort::environment::Environment>, String>> =
+        std::sync::OnceLock::new();
+    ENV.get_or_init(|| {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_default();
+        let dylib = if cfg!(windows) {
+            exe_dir.join("onnxruntime.dll")
+        } else {
+            exe_dir.join("libonnxruntime.dylib")
+        };
+        let init = if let Some(p) = std::env::var_os("ORT_DYLIB_PATH") {
+            ort::init_from(p)
+        } else {
+            ort::init_from(dylib)
+        };
+        let env = init
+            .map_err(|e| format!("onnxruntime no carga: {e}"))?
+            .with_name("cometa")
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Arc::new(env))
+    })
+    .clone()
+}
+
+impl Detector for OnnxDetector {
+    fn load(&self) -> bool {
+        let _guard = self.load_lock.lock().unwrap();
+        if self.loaded.swap(true, Ordering::Relaxed) && self.available.load(Ordering::Relaxed) {
+            return true; // reactivar la detección no vuelve a cargar ni a calentar
+        }
+        match self.do_load() {
+            Ok(()) => {
+                *self.reason.lock().unwrap() = String::new();
+                true
+            }
+            Err(e) => {
+                self.available.store(false, Ordering::Relaxed);
+                *self.reason.lock().unwrap() = e;
+                false
+            }
+        }
+    }
+
+    fn reason(&self) -> String {
+        self.reason.lock().unwrap().clone()
+    }
+
+    fn provider(&self) -> String {
+        self.provider.lock().unwrap().clone()
+    }
+
+    fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
+        let (x, r, dw, dh) = preprocess(data, w, h);
+        let tensor = ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
+            .map_err(|e| e.to_string())?;
+        let mut guard = self.sess.lock().unwrap();
+        let Some(sess) = guard.as_mut() else {
+            return Err("detector sin cargar".into());
+        };
+        let outputs = sess
+            .run(ort::inputs!["images" => tensor])
+            .map_err(|e| e.to_string())?;
+        let arr = outputs[0]
+            .try_extract_array::<f32>()
+            .map_err(|e| e.to_string())?;
+        let flat: Vec<f32> = arr.iter().copied().collect();
+        Ok(postprocess(&flat, r, dw, dh, w, h, conf))
+    }
+}
+
+/// Una o dos cajas sintéticas que se mueven despacio, para revisar el HUD en --demo.
+pub struct FakeDetector {
+    base: Instant,
+}
+
+impl Default for FakeDetector {
+    fn default() -> Self {
+        Self {
+            base: Instant::now(),
+        }
+    }
+}
+
+impl Detector for FakeDetector {
+    fn load(&self) -> bool {
+        true
+    }
+    fn reason(&self) -> String {
+        String::new()
+    }
+    fn provider(&self) -> String {
+        "fake".into()
+    }
+    fn detect(&self, _data: &[u8], w: u32, h: u32, _conf: f64) -> Result<Vec<Box>, String> {
+        let t = self.base.elapsed().as_secs_f64();
+        let (bw, bh) = (w as f64 * 0.12, h as f64 * 0.15);
+        let mut boxes = Vec::new();
+        for (i, (ph, sp)) in [(0.0f64, 0.3f64), (2.0, 0.2)].into_iter().enumerate() {
+            if i == 1 && ((t / 8.0) as u64) % 2 == 1 {
+                continue; // la segunda aparece a ratos
+            }
+            let cx = w as f64 * (0.5 + 0.3 * (t * sp + ph).sin());
+            let cy = h as f64 * (0.5 + 0.2 * (t * sp * 0.7 + ph).cos());
+            boxes.push([
+                cx - bw / 2.0,
+                cy - bh / 2.0,
+                cx + bw / 2.0,
+                cy + bh / 2.0,
+                0.8 - 0.1 * i as f64,
+            ]);
+        }
+        Ok(boxes)
+    }
+}
+
+/// Frame vigente: (rgb24, w, h). Se llama en cada ciclo; nunca se cachea.
+pub type FrameProvider = Arc<dyn Fn() -> Option<(Arc<Vec<u8>>, u32, u32)> + Send + Sync>;
+/// Posición GPS (lat, lon) si hay fix; None si no.
+pub type PositionProvider = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
+
+#[derive(Clone, Debug)]
+struct Latest {
+    boxes: Vec<Box>,
+    ts: f64,
+    fps: f64,
+}
+
+/// Hilo de detección: sin cola (siempre el frame vigente) y degradación tras 5 fallos.
+pub struct DetectionWorker {
+    detector: Arc<dyn Detector>,
+    frame_provider: FrameProvider,
+    position_provider: Option<PositionProvider>,
+    pub conf: Mutex<f64>,
+    period: f64,
+    tracker: Arc<Mutex<EncounterTracker>>,
+    events: std::sync::mpsc::Sender<EncounterEvent>,
+    seq: AtomicU64,
+    latest: Mutex<Option<Latest>>,
+    latest_result: Mutex<Option<DetectionResult>>,
+    frame_wh: Mutex<(u32, u32)>,
+    available: AtomicBool,
+    reason: Mutex<String>,
+    stop_flag: Arc<AtomicBool>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl DetectionWorker {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        detector: Arc<dyn Detector>,
+        frame_provider: FrameProvider,
+        hz: f64,
+        conf: f64,
+        tracker: Arc<Mutex<EncounterTracker>>,
+        events: std::sync::mpsc::Sender<EncounterEvent>,
+        position_provider: Option<PositionProvider>,
+        stop_flag: Arc<AtomicBool>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            detector,
+            frame_provider,
+            position_provider,
+            conf: Mutex::new(conf),
+            period: 1.0 / hz,
+            tracker,
+            events,
+            seq: AtomicU64::new(0),
+            latest: Mutex::new(None),
+            latest_result: Mutex::new(None),
+            frame_wh: Mutex::new((0, 0)),
+            available: AtomicBool::new(true),
+            reason: Mutex::new(String::new()),
+            stop_flag,
+            thread: Mutex::new(None),
+        })
+    }
+
+    pub fn start(self: &Arc<Self>, base: Instant) {
+        let w = self.clone();
+        let mut guard = self.thread.lock().unwrap();
+        if guard.is_some() {
+            return;
+        }
+        *guard = Some(
+            std::thread::Builder::new()
+                .name("cometa-detect".into())
+                .spawn(move || w.run(base))
+                .expect("hilo de detección"),
+        );
+    }
+
+    pub fn latest(&self) -> (Vec<Box>, f64, f64) {
+        match &*self.latest.lock().unwrap() {
+            Some(l) => (l.boxes.clone(), l.ts, l.fps),
+            None => (Vec::new(), 0.0, 0.0),
+        }
+    }
+
+    pub fn latest_result(&self) -> Option<DetectionResult> {
+        self.latest_result.lock().unwrap().clone()
+    }
+
+    pub fn frame_wh(&self) -> (u32, u32) {
+        *self.frame_wh.lock().unwrap()
+    }
+
+    pub fn unavailable_reason(&self) -> String {
+        if self.available.load(Ordering::Relaxed) {
+            String::new()
+        } else {
+            self.reason.lock().unwrap().clone()
+        }
+    }
+
+    fn fail(&self, reason: String) {
+        self.available.store(false, Ordering::Relaxed);
+        *self.reason.lock().unwrap() = reason;
+        *self.latest.lock().unwrap() = None;
+        *self.latest_result.lock().unwrap() = None;
+    }
+
+    fn run(self: Arc<Self>, base: Instant) {
+        if !self.detector.load() {
+            self.fail(self.detector.reason());
+            return;
+        }
+        let mut fps = 0.0f64;
+        let mut last_done: Option<Instant> = None;
+        let mut errors = 0u32;
+        while !self.stop_flag.load(Ordering::Relaxed) {
+            let t0 = Instant::now();
+            match self.cycle(base) {
+                Ok(did) => {
+                    if did {
+                        errors = 0; // solo un frame detectado corta la racha
+                        if let Some(prev) = last_done {
+                            let inst = 1.0 / t0.duration_since(prev).as_secs_f64().max(1e-6);
+                            fps = if fps == 0.0 {
+                                inst
+                            } else {
+                                0.8 * fps + 0.2 * inst
+                            };
+                        }
+                        last_done = Some(t0);
+                        if let Some(l) = self.latest.lock().unwrap().as_mut() {
+                            l.fps = fps;
+                        }
+                    }
+                }
+                Err(e) => {
+                    errors += 1;
+                    if errors >= MAX_ERRORS {
+                        self.fail(e);
+                        return;
+                    }
+                }
+            }
+            let elapsed = t0.elapsed().as_secs_f64();
+            let wait = (self.period - elapsed).max(0.0);
+            if wait > 0.0 {
+                std::thread::sleep(Duration::from_secs_f64(wait));
+            }
+        }
+    }
+
+    /// Un ciclo: detecta el frame vigente y publica. Devuelve si hubo inferencia.
+    fn cycle(&self, base: Instant) -> Result<bool, String> {
+        let Some((data, w, h)) = (self.frame_provider)() else {
+            return Ok(false);
+        };
+        let conf = *self.conf.lock().unwrap();
+        let boxes = self.detector.detect(&data, w, h, conf)?;
+        if self.stop_flag.load(Ordering::Relaxed) {
+            return Ok(false); // FAUNA apagada durante la inferencia: no publicar ni avisar
+        }
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let pos = self.position_provider.as_ref().and_then(|p| p());
+        let now = base.elapsed().as_secs_f64();
+        let mut events = Vec::new();
+        let mut confirmed = BTreeSet::new();
+        if let Ok(mut tracker) = self.tracker.lock() {
+            let (ev, cf) = tracker.update(seq, &boxes, pos, data.clone(), w, h, now);
+            events = ev;
+            confirmed = cf;
+        }
+        *self.latest.lock().unwrap() = Some(Latest {
+            boxes: boxes.clone(),
+            ts: now,
+            fps: 0.0,
+        });
+        *self.latest_result.lock().unwrap() = Some(DetectionResult {
+            seq,
+            boxes,
+            confirmed,
+            ts: now,
+            ips: 0.0,
+            rgb: data,
+            w,
+            h,
+        });
+        *self.frame_wh.lock().unwrap() = (w, h);
+        for event in events {
+            let _ = self.events.send(event);
+        }
+        Ok(true)
+    }
+}
+
+/// Une el ajuste «detect» con el hilo: crea/para el DetectionWorker y lo lee la UI.
+pub struct DetectionService {
+    provider: FrameProvider,
+    detector: Arc<dyn Detector>,
+    hz: f64,
+    worker: Mutex<Option<Arc<DetectionWorker>>>,
+    stop_flag: Arc<AtomicBool>,
+    pub tracker: Arc<Mutex<EncounterTracker>>,
+    events_tx: std::sync::mpsc::Sender<EncounterEvent>,
+    pub events_rx: Mutex<std::sync::mpsc::Receiver<EncounterEvent>>,
+    pub position_provider: Mutex<Option<PositionProvider>>,
+    base: Instant,
+}
+
+impl DetectionService {
+    pub fn new(provider: FrameProvider, detector: Option<Arc<dyn Detector>>) -> Self {
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        Self {
+            provider,
+            detector: detector.unwrap_or_else(|| Arc::new(OnnxDetector::new(None))),
+            hz: RATE_HZ,
+            worker: Mutex::new(None),
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            tracker: Arc::new(Mutex::new(EncounterTracker::new())),
+            events_tx,
+            events_rx: Mutex::new(events_rx),
+            position_provider: Mutex::new(None),
+            base: Instant::now(),
+        }
+    }
+
+    /// Carga el modelo en segundo plano al abrir la app (como el original).
+    pub fn preload(self: &Arc<Self>) {
+        let det = self.detector.clone();
+        let _ = std::thread::Builder::new()
+            .name("cometa-detect-preload".into())
+            .spawn(move || {
+                det.load();
+            });
+    }
+
+    pub fn apply(&self, on: bool, conf: f64) {
+        let mut guard = self.worker.lock().unwrap();
+        match (on, guard.is_some()) {
+            (true, false) => {
+                self.stop_flag.store(false, Ordering::Relaxed);
+                let position = self.position_provider.lock().unwrap().clone();
+                let w = DetectionWorker::new(
+                    self.detector.clone(),
+                    self.provider.clone(),
+                    self.hz,
+                    conf,
+                    self.tracker.clone(),
+                    self.events_tx.clone(),
+                    position,
+                    self.stop_flag.clone(),
+                );
+                w.start(self.base);
+                *guard = Some(w);
+            }
+            (false, true) => {
+                self.stop_flag.store(true, Ordering::Relaxed);
+                *guard = None;
+            }
+            _ => {}
+        }
+        if let Some(w) = guard.as_ref() {
+            *w.conf.lock().unwrap() = conf;
+        }
+    }
+
+    pub fn latest(&self) -> (Vec<Box>, f64, f64) {
+        match self.worker.lock().unwrap().as_ref() {
+            Some(w) => w.latest(),
+            None => (Vec::new(), 0.0, 0.0),
+        }
+    }
+
+    pub fn latest_result(&self) -> Option<DetectionResult> {
+        self.worker
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|w| w.latest_result())
+    }
+
+    pub fn frame_wh(&self) -> (u32, u32) {
+        self.worker
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| w.frame_wh())
+            .unwrap_or((0, 0))
+    }
+
+    pub fn unavailable_reason(&self) -> String {
+        self.worker
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| w.unavailable_reason())
+            .unwrap_or_default()
+    }
+
+    pub fn stop(&self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        *self.worker.lock().unwrap() = None;
+    }
+
+    pub fn drain_events(&self) -> Vec<EncounterEvent> {
+        let mut out = Vec::new();
+        if let Ok(rx) = self.events_rx.lock() {
+            while let Ok(e) = rx.try_recv() {
+                out.push(e);
+            }
+        }
+        out
+    }
+}
+
+/// Una inferencia sobre un frame sintético para `--selftest`; nunca falla el dev sin modelo.
+pub fn selftest_line() -> String {
+    let det = OnnxDetector::new(None);
+    if !det.load() {
+        return format!("det no disponible ({})", det.reason());
+    }
+    let frame = vec![0u8; 1920 * 1080 * 3];
+    let t0 = Instant::now();
+    match det.detect(&frame, 1920, 1080, 0.25) {
+        Ok(_) => format!(
+            "det {} {:.0} ms",
+            det.provider(),
+            t0.elapsed().as_secs_f64() * 1000.0
+        ),
+        Err(e) => format!("det no disponible ({e})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preprocess_letterboxes_and_normalizes() {
+        // 2×1 rojo puro: el canvas queda con padding 114 y el rojo en el centro.
+        let rgb = [255u8, 0, 0, 255, 0, 0];
+        let (x, r, dw, dh) = preprocess(&rgb, 2, 1);
+        assert_eq!(x.len(), (3 * SIZE * SIZE) as usize);
+        assert_eq!(dw, 0);
+        assert_eq!(dh, ((SIZE - 320) / 2) as i32);
+        assert!((r - 320.0).abs() < 1e-9);
+        // Primer píxel del canal R: padding → 114/255.
+        assert!((x[0] - 114.0 / 255.0).abs() < 1e-6);
+        // Centro: rojo en el canal R, cero en G y B.
+        let center = (dh as usize + 160) * SIZE as usize + 320;
+        assert!((x[center] - 1.0).abs() < 1e-6);
+        assert!(x[(SIZE * SIZE) as usize + center] < 1e-6);
+    }
+
+    #[test]
+    fn postprocess_maps_back_to_frame_coordinates() {
+        // Una detección [1,6] con conf 0.9 en el tensor (sin letterbox).
+        let out = [10.0f32, 10.0, 110.0, 60.0, 0.9, 0.0];
+        let boxes = postprocess(&out, 1.0, 0, 0, 200, 100, 0.25);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0][..4], [10.0, 10.0, 110.0, 60.0]);
+        assert!((boxes[0][4] - 0.9).abs() < 1e-6);
+        // Por debajo del umbral no sale.
+        assert!(postprocess(&out, 1.0, 0, 0, 200, 100, 0.95).is_empty());
+        // Caja degenerada fuera del frame: recortada y descartada si queda vacía.
+        let outside = [-50.0f32, -50.0, -10.0, -10.0, 0.9, 0.0];
+        assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25).is_empty());
+    }
+
+    #[test]
+    fn fake_detector_produces_boxes_in_frame() {
+        let d = FakeDetector::default();
+        assert!(d.load());
+        let boxes = d.detect(&[], 1920, 1080, 0.25).unwrap();
+        assert!(!boxes.is_empty());
+        for b in boxes {
+            assert!(b[0] >= 0.0 && b[2] <= 1920.0 && b[1] >= 0.0 && b[3] <= 1080.0);
+        }
+    }
+
+    #[test]
+    fn worker_publishes_result_and_tracker_confirms() {
+        let frames: FrameProvider = Arc::new(|| Some((Arc::new(vec![0u8; 64 * 64 * 3]), 64, 64)));
+        let svc = DetectionService::new(frames, Some(Arc::new(FakeDetector::default())));
+        svc.apply(true, 0.25);
+        // El hilo corre a 12 Hz: esperar a que haya 3+ inferencias (máx. 5 s).
+        let mut result = None;
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(100));
+            result = svc.latest_result();
+            if result.as_ref().is_some_and(|r| r.seq >= 3) {
+                break;
+            }
+        }
+        let frame_wh = svc.frame_wh();
+        svc.stop();
+        let result = result.expect("resultado publicado");
+        assert!(result.seq >= 3, "seq={}", result.seq);
+        assert!(!result.boxes.is_empty());
+        assert!(!result.confirmed.is_empty(), "3 de 5 debería confirmar");
+        let events = svc.drain_events();
+        assert!(!events.is_empty(), "debe haber un avistamiento");
+        assert_eq!(events[0].kind, "new");
+        assert_eq!(frame_wh, (64, 64));
+    }
+
+    #[test]
+    fn apply_off_stops_publishing() {
+        let frames: FrameProvider = Arc::new(|| Some((Arc::new(vec![0u8; 8 * 8 * 3]), 8, 8)));
+        let svc = DetectionService::new(frames, Some(Arc::new(FakeDetector::default())));
+        svc.apply(true, 0.25);
+        std::thread::sleep(Duration::from_millis(300));
+        svc.apply(false, 0.25);
+        let (boxes, _, _) = svc.latest();
+        assert!(boxes.is_empty());
+        assert!(svc.latest_result().is_none());
+        svc.stop();
+    }
+
+    #[test]
+    fn selftest_line_never_panics_without_model() {
+        // En el Mac de desarrollo no hay DLL de onnxruntime: debe degradar, no romper.
+        let line = selftest_line();
+        assert!(line.starts_with("det"), "line={line}");
+    }
+}

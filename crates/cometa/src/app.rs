@@ -95,6 +95,12 @@ pub struct CometaApp {
     video_tex: Option<egui::TextureHandle>,
     /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
     pub last_rgb: Option<Arc<RgbFrame>>,
+    /// FAUNA: detección YOLO + avistamientos (experimental).
+    pub detection: Option<Arc<cometa_core::detect::DetectionService>>,
+    pub sightings: Option<Arc<cometa_core::sightings::SightingStore>>,
+    encounter_saved: std::collections::HashMap<u64, u64>,
+    detect_frame: Arc<Mutex<Option<Arc<RgbFrame>>>>,
+    detect_position: Arc<Mutex<Option<(f64, f64)>>>,
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     video_src: Option<(u32, u32)>,
     pub menu_open: bool,
@@ -235,6 +241,11 @@ impl CometaApp {
             fps_t0: now,
             video_tex: None,
             last_rgb: None,
+            detection: None,
+            sightings: None,
+            encounter_saved: std::collections::HashMap::new(),
+            detect_frame: Arc::new(Mutex::new(None)),
+            detect_position: Arc::new(Mutex::new(None)),
             video_src: if opts.args.demo {
                 Some((1920, 1080))
             } else {
@@ -312,6 +323,7 @@ impl CometaApp {
             app.controller
                 .set_banner("demo", "DEMO: sesión simulada (sin dron)");
         }
+        app.init_detection();
         app
     }
 
@@ -320,6 +332,7 @@ impl CometaApp {
     // ------------------------------------------------------------------
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
+        self.tick_detection();
         // Banner del hilo de conexión.
         let (stage, text) = self.controller.banner();
         if stage != self.banner_stage || text != self.banner_text {
@@ -1361,6 +1374,149 @@ impl CometaApp {
     // Vídeo
     // ------------------------------------------------------------------
 
+    /// FAUNA: servicio de detección + almacén de avistamientos (experimental, apagado por defecto).
+    fn init_detection(&mut self) {
+        let frame_src = self.detect_frame.clone();
+        let frames: cometa_core::detect::FrameProvider = Arc::new(move || {
+            let frame = frame_src.lock().ok()?.clone()?;
+            Some((Arc::new(frame.rgb.clone()), frame.width, frame.height))
+        });
+        // En la demo, cajas sintéticas (sin modelo ni DLL de onnxruntime).
+        let fake = self.demo.is_some().then(|| {
+            Arc::new(cometa_core::detect::FakeDetector::default())
+                as Arc<dyn cometa_core::detect::Detector>
+        });
+        let svc = Arc::new(cometa_core::detect::DetectionService::new(frames, fake));
+        let pos = self.detect_position.clone();
+        *svc.position_provider.lock().unwrap() = Some(Arc::new(move || {
+            let p = pos.lock().ok()?;
+            *p
+        }));
+        svc.preload();
+        svc.apply(self.settings.detect, self.settings.detect_conf);
+        self.sightings = cometa_core::sightings::SightingStore::new(None, None).ok();
+        self.detection = Some(svc);
+    }
+
+    /// Drena eventos del tracker: nuevos → avistamiento con SU frame; merge → mejor foto.
+    fn tick_detection(&mut self) {
+        let Some(det) = self.detection.clone() else {
+            return;
+        };
+        *self.detect_position.lock().unwrap() = self
+            .snapshot
+            .osd
+            .as_ref()
+            .map(|o| (o.lat, o.lon))
+            .filter(|(lat, lon)| lat.abs() > 1e-6 && lon.abs() > 1e-6);
+        let height = self.snapshot.osd.as_ref().map(|o| o.height_m);
+        let conf = self.settings.detect_conf;
+        let mut new_count = 0usize;
+        for event in det.drain_events() {
+            if event.kind == "new" {
+                if let Some(store) = &self.sightings {
+                    let sid = store.save(
+                        (*event.rgb).clone(),
+                        event.w,
+                        event.h,
+                        event.boxes.clone(),
+                        event.best_conf,
+                        conf,
+                        event.pos,
+                        height,
+                        "auto",
+                    );
+                    self.encounter_saved.insert(event.encounter_id, sid);
+                    new_count += 1;
+                    self.controller.log.info(&format!(
+                        "[fauna] avistamiento #{sid:03} · conf {:.2} · {}",
+                        event.best_conf,
+                        if event.pos.is_some() {
+                            "con GPS"
+                        } else {
+                            "sin GPS"
+                        }
+                    ));
+                }
+            } else if let Some(&sid) = self.encounter_saved.get(&event.encounter_id) {
+                if let Some(store) = &self.sightings {
+                    store.update_best(
+                        sid,
+                        (*event.rgb).clone(),
+                        event.w,
+                        event.h,
+                        event.boxes.clone(),
+                        event.best_conf,
+                    );
+                }
+            }
+        }
+        if new_count > 0 {
+            self.toast(
+                format!("FAUNA: {new_count} avistamiento(s) · foto guardada"),
+                Tone::Warn,
+            );
+            if self.settings.detect_vibration {
+                self.controller
+                    .gamepad
+                    .rumble_pattern(&[(0.6, 120), (0.0, 80), (0.6, 120)]);
+            }
+        }
+        if let Some(store) = &self.sightings {
+            for r in store.drain_results() {
+                if let cometa_core::sightings::SightingResult::Error(e) = r {
+                    self.controller
+                        .log
+                        .info(&format!("[warn] avistamiento: {}", e.message));
+                }
+            }
+        }
+    }
+
+    /// Cajas de fauna sobre el vídeo (confirmadas en ámbar, el resto en azul).
+    fn paint_detections(&self, ui: &Ui, rect: Rect) {
+        if !self.settings.detect {
+            return;
+        }
+        let Some(det) = &self.detection else { return };
+        let (boxes, _, _) = det.latest();
+        if boxes.is_empty() {
+            return;
+        }
+        let (fw, fh) = det.frame_wh();
+        if fw == 0 || fh == 0 {
+            return;
+        }
+        let confirmed = det.latest_result().map(|r| r.confirmed).unwrap_or_default();
+        let s = if self.settings.video_fill {
+            (rect.width() / fw as f32).max(rect.height() / fh as f32)
+        } else {
+            (rect.width() / fw as f32).min(rect.height() / fh as f32)
+        };
+        let center = rect.center();
+        let painter = ui.painter_at(rect);
+        let to_pos = |x: f64, y: f64| {
+            Pos2::new(
+                center.x + ((x - fw as f64 / 2.0) * s as f64) as f32,
+                center.y + ((y - fh as f64 / 2.0) * s as f64) as f32,
+            )
+        };
+        for (i, b) in boxes.iter().enumerate() {
+            let r = Rect::from_two_pos(to_pos(b[0], b[1]), to_pos(b[2], b[3]));
+            let color = if confirmed.contains(&i) { AMB } else { BLU };
+            painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Outside);
+            if confirmed.contains(&i) {
+                painter.text(
+                    r.left_top() + Vec2::new(4.0, 2.0),
+                    Align2::LEFT_TOP,
+                    format!("{:.0}%", b[4] * 100.0),
+                    mono(10.0),
+                    AMB,
+                );
+            }
+        }
+    }
+
     fn video_worker(&self) -> Option<Arc<VideoWorker>> {
         if let Some(d) = &self.demo {
             Some(d.worker.clone())
@@ -1423,6 +1579,7 @@ impl CometaApp {
             None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
         }
         self.last_rgb = Some(Arc::new(frame));
+        *self.detect_frame.lock().unwrap() = self.last_rgb.clone();
     }
 }
 
@@ -2138,6 +2295,7 @@ impl CometaApp {
         self.take_frame(&ctx, rect);
         if let Some(tex) = &self.video_tex {
             paint_video(&ui.painter_at(rect), tex, rect, self.settings.video_fill);
+            self.paint_detections(ui, rect);
         }
         {
             let info = HudInfo {
@@ -2681,6 +2839,49 @@ fn dpad_edge_dir(pressed: u16) -> Option<&'static str> {
 const RAIL_L: f32 = 136.0;
 const RAIL_R: f32 = 118.0;
 
+impl CometaApp {
+    /// MARCAR: avistamiento manual con el frame actual y las cajas que haya en pantalla.
+    pub fn mark_sighting(&mut self) {
+        let Some(store) = &self.sightings else {
+            self.toast("Sin almacén de avistamientos", Tone::Warn);
+            return;
+        };
+        let Some(frame) = self.last_rgb.clone() else {
+            self.toast("Aún no hay vídeo para fotografiar", Tone::Warn);
+            return;
+        };
+        let (boxes, _, _) = self
+            .detection
+            .as_ref()
+            .map(|d| d.latest())
+            .unwrap_or_default();
+        let pos = *self.detect_position.lock().unwrap();
+        let height = self.snapshot.osd.as_ref().map(|o| o.height_m);
+        let sid = store.save(
+            frame.rgb.clone(),
+            frame.width,
+            frame.height,
+            boxes,
+            1.0,
+            self.settings.detect_conf,
+            pos,
+            height,
+            "manual",
+        );
+        self.toast(
+            format!(
+                "#{sid:03} marcado · {}",
+                if pos.is_some() {
+                    "foto y GPS guardados"
+                } else {
+                    "sin GPS"
+                }
+            ),
+            Tone::Info,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2705,7 +2906,8 @@ mod tests {
         assert_eq!(dpad_edge_dir(XINPUT_A), None);
 
         assert_eq!(Tab::Connection.next(), Tab::Settings);
-        assert_eq!(Tab::Pad.next(), Tab::Connection);
-        assert_eq!(Tab::Connection.prev(), Tab::Pad);
+        assert_eq!(Tab::Pad.next(), Tab::Fauna);
+        assert_eq!(Tab::Fauna.next(), Tab::Connection);
+        assert_eq!(Tab::Connection.prev(), Tab::Fauna);
     }
 }

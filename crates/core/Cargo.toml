@@ -20,6 +20,8 @@ gilrs.workspace = true
 ffmpeg-next = { workspace = true, optional = true }
 tokio.workspace = true
 chrono.workspace = true
+ort.workspace = true
+image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Lector del HID de fabricante de la Legion (legion_hid.rs), solo Windows.

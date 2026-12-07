@@ -31,6 +31,20 @@ fn main() {
     std::process::exit(code);
 }
 
+/// Icono de la ventana (taskbar y barra de título): el dron-ámbar del original.
+fn window_icon() -> egui::IconData {
+    const PNG: &[u8] = include_bytes!("../assets/icon.png");
+    let img = image::load_from_memory(PNG)
+        .expect("icon.png embebido")
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    egui::IconData {
+        rgba: img.into_raw(),
+        width: w,
+        height: h,
+    }
+}
+
 fn run() -> i32 {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("forest") {
@@ -183,7 +197,8 @@ fn run_gui(
         .with_title("Cometa")
         .with_app_id("cometa-rs")
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([960.0, 600.0]);
+        .with_min_inner_size([960.0, 600.0])
+        .with_icon(window_icon());
     if cfg!(windows) {
         // La Legion es una consola: sin barra de título ni de tareas (F11 lo alterna).
         viewport = viewport.with_fullscreen(true);

@@ -6,6 +6,7 @@
 mod app;
 mod cli;
 mod controller;
+mod forest_cli;
 mod format;
 mod hud;
 mod menu;
@@ -32,6 +33,9 @@ fn main() {
 
 fn run() -> i32 {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("forest") {
+        return forest_cli::run(&raw[1..]);
+    }
     if raw.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", cli::HELP);
         return 0;

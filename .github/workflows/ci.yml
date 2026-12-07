@@ -1,8 +1,10 @@
 name: CI
 
-# Cometa RS: fmt, clippy (-D warnings, con y sin ffmpeg) y tests en Windows y macOS.
+# Cometa RS: fmt, clippy (-D warnings) y tests en Windows y macOS.
 # Windows es la plataforma de vuelo: allí compilan también los módulos cfg(windows)
-# (wifi, hidapi, netsh). Solo build y tests; nada se publica.
+# (wifi, hidapi, netsh, nusb). Solo build y tests; nada se publica.
+# FFmpeg es obligatorio en ambos: el binario `cometa` depende del core con su feature
+# por defecto, así que --no-default-features no lo excluye.
 
 on:
   push:
@@ -21,13 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            ffmpeg: true # plataforma de vuelo: FFmpeg es obligatorio allí
-          - os: macos-latest
-            ffmpeg: false # el Mac no tiene FFmpeg en CI: probar el modo --no-default-features
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +47,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Install FFmpeg (Windows)
-        if: matrix.ffmpeg
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $v = "7.1.1"
@@ -60,29 +58,18 @@ jobs:
           "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
       - name: Format
         run: cargo fmt --all -- --check
 
-      - name: Clippy (Windows, con FFmpeg)
-        if: matrix.ffmpeg
+      - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Clippy (macOS, sin FFmpeg)
-        if: ${{ !matrix.ffmpeg }}
-        run: cargo clippy --workspace --no-default-features --all-targets -- -D warnings
-
-      - name: Tests (Windows, con FFmpeg)
-        if: matrix.ffmpeg
+      - name: Tests (workspace)
         run: cargo test --workspace
 
-      - name: Tests (macOS, sin FFmpeg)
-        if: ${{ !matrix.ffmpeg }}
-        run: cargo test --workspace --no-default-features
-
-      - name: Build release (Windows, con FFmpeg)
-        if: matrix.ffmpeg
+      - name: Build release
         run: cargo build --release
-
-      - name: Build release (macOS, sin FFmpeg)
-        if: ${{ !matrix.ffmpeg }}
-        run: cargo build --release --no-default-features

@@ -51,13 +51,17 @@ jobs:
 
       - name: Locate FFmpeg dev de la Legion
         if: runner.os == 'Windows'
-        shell: powershell
+        shell: cmd
         run: |
-          $dir = Get-ChildItem 'C:\Users\Usuario\ffmpeg-9.1-dev' -Directory | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $dir) { throw "No hay FFmpeg dev en la Legion" }
-          "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-          Write-Output "FFMPEG_DIR=$dir"
+          for /d %%D in ("C:\Users\Usuario\ffmpeg-9.1-dev\*") do (
+            echo FFMPEG_DIR=%%D>> "%GITHUB_ENV%"
+            echo %%D\bin>> "%GITHUB_PATH%"
+            echo FFMPEG_DIR=%%D
+            goto :found
+          )
+          echo No hay FFmpeg dev en la Legion
+          exit /b 1
+          :found
 
       - name: Install FFmpeg (macOS, cacheado)
         if: runner.os == 'macOS'

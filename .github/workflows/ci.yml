@@ -1,0 +1,77 @@
+name: CI
+
+# Cometa RS: fmt, clippy (-D warnings, con y sin ffmpeg) y tests en Windows y macOS.
+# Windows es la plataforma de vuelo: allí compilan también los módulos cfg(windows)
+# (wifi, hidapi, netsh). Solo build y tests; nada se publica.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            ffmpeg: true # plataforma de vuelo: FFmpeg es obligatorio allí
+          - os: macos-latest
+            ffmpeg: false # el Mac no tiene FFmpeg en CI: probar el modo --no-default-features
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Install FFmpeg (Windows)
+        if: matrix.ffmpeg
+        shell: pwsh
+        run: |
+          $v = "7.1.1"
+          $url = "https://github.com/GyanD/codexffmpeg/releases/download/$v/ffmpeg-$v-full_build-shared.zip"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath .
+          $dir = (Resolve-Path "ffmpeg-$v-full_build-shared").Path
+          "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests (workspace)
+        run: cargo test --workspace
+
+      - name: Tests sin FFmpeg (solo macOS en CI)
+        if: ${{ !matrix.ffmpeg }}
+        run: cargo test --workspace --no-default-features
+
+      - name: Build release
+        run: cargo build --release

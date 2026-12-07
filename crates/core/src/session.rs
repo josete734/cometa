@@ -2352,6 +2352,7 @@ impl Engine {
                     }
                 }
                 self.st.geo_cancelled = true;
+                self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
                 self.log("[vuelo] descenso cancelado por el piloto (throttle arriba)");
             } else {
                 if let Some(osd) = &self.st.osd {

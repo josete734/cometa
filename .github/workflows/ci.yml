@@ -41,16 +41,12 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          # El self-hosted de la Legion ya tiene target/ caliente; su cache propio
+          # basta y así no sube 2 GB de target al cache de GitHub en cada run.
+          cache-on-failure: true
+        if: runner.os == 'macOS'
 
       - name: Locate FFmpeg dev de la Legion
         if: runner.os == 'Windows'
@@ -62,8 +58,15 @@ jobs:
           "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
           Write-Output "FFMPEG_DIR=$dir"
 
-      - name: Install FFmpeg (macOS)
+      - name: Install FFmpeg (macOS, cacheado)
         if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        id: ffmpeg-cache
+        with:
+          path: /usr/local/opt/ffmpeg
+          key: macos-ffmpeg-${{ runner.arch }}-v1
+      - name: Install FFmpeg (macOS, install solo si no hay cache)
+        if: runner.os == 'macOS' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: brew install ffmpeg
 
       - name: Format

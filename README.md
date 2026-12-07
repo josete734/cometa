@@ -135,6 +135,15 @@ puerta de neutral, máquina de aterrizaje, bloqueos de despegue/RTH.
   (o `COMETA_MODEL`); la DLL `onnxruntime.dll` junto al exe (o `ORT_DYLIB_PATH`).
   Evidencia: `docs/evidencia/v3/`.
 
+
+## Testing (retirado)
+
+La CI y el runner self-hosted se desmontaron el 7-dic-2026: sin validación en
+vuelo real, era más coste que valor. Todos los tests siguen en el repo y pasan
+a mano (`cargo test --workspace`: 244 en macOS, 243 en Windows). El camino
+completo para volver a montarlo, con las trampas aprendidas, está en
+[docs/TESTING-ARCHIVO.md](docs/TESTING-ARCHIVO.md).
+
 ## Licencia
 
 GPL-3.0-only (derivado de Cometa/ally-neo, GPL-3.0). Fuentes Geist (OFL) en

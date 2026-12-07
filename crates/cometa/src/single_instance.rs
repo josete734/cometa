@@ -58,10 +58,10 @@ pub fn acquire(dir: &Path) -> Option<InstanceGuard> {
                 mutex: std::ptr::null_mut(),
             });
         }
-        return Some(InstanceGuard {
+        Some(InstanceGuard {
             file: None,
             mutex: handle,
-        });
+        })
     }
     #[cfg(not(windows))]
     {

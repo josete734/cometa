@@ -51,6 +51,11 @@ fn run() -> i32 {
     install_crash_hook(&config);
     let log = Arc::new(LogSink::new(&config));
     cometa_core::wifi::set_log_sink(log.buffer.clone());
+    // Lector del HID de la Legion (solo Windows): alimenta el aviso de MANDO MUDO.
+    #[cfg(windows)]
+    {
+        let _hid = cometa_core::legion_hid::spawn_reader();
+    }
     log.info(&format!(
         "=== Cometa {} arranque | {} {} | dry={} | udp={}:{} ===",
         cometa_core::VERSION,
@@ -128,6 +133,10 @@ fn selftest() -> i32 {
     }
     println!("[selftest] VÍDEO: {video}");
     println!("[selftest] WLAN: {wlan}");
+    println!(
+        "[selftest] HID Legion: {}",
+        cometa_core::legion_hid::status_line()
+    );
     println!("[selftest] FUENTES: Geist embebida (proporcional y monoespaciada)");
     println!(
         "[selftest] DIRS: config={} · vuelos={}",

@@ -124,6 +124,9 @@ pub struct CometaApp {
     pad_buttons: u16,
     other_slots_seen: Vec<u8>,
     other_moving_warned: bool,
+    /// ¿El mando está «mudo»? (los sticks se mueven por HID y XInput llega a cero)
+    pub pad_mute: bool,
+    pad_mute_watch: cometa_core::legion_hid::MuteWatch,
     dry_hint_since: Option<Instant>,
     dry_hint_next: Option<Instant>,
     pub pad_hogs: Vec<String>,
@@ -264,6 +267,8 @@ impl CometaApp {
             pad_buttons: 0,
             other_slots_seen: Vec::new(),
             other_moving_warned: false,
+            pad_mute: false,
+            pad_mute_watch: cometa_core::legion_hid::MuteWatch::default(),
             dry_hint_since: None,
             dry_hint_next: None,
             pad_hogs: Vec::new(),
@@ -498,6 +503,7 @@ impl CometaApp {
         self.pad_reading = pad;
         let now = Instant::now();
         self.hint_dry_sticks(now, pad);
+        self.update_pad_mute(pad);
 
         let connected = pad.is_some();
         let slot = pad.and_then(|p| p.slot);
@@ -629,6 +635,34 @@ impl CometaApp {
     }
 
     /// Con SEGURO puesto los sticks no se envían: si se empujan 1 s seguido, avisar por qué.
+    /// Compara XInput con la interfaz HID de la Legion: si los sticks se mueven y XInput
+    /// sigue a cero, el mando está «mudo» (lo tiene Legion Space, Steam o un modo de escritorio).
+    fn update_pad_mute(&mut self, pad: Option<GamepadReading>) {
+        if !cfg!(windows) {
+            return;
+        }
+        let idle = pad.is_none_or(|p| {
+            p.buttons == 0 && {
+                let a = p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs());
+                a < 0.05
+            }
+        });
+        let hid_moved = cometa_core::legion_hid::moved_recently(0.3);
+        let mute = self.pad_mute_watch.update(hid_moved, idle, Instant::now());
+        if mute && !self.pad_mute {
+            self.controller.log.info(
+                "[warn] mando mudo: los sticks se mueven (HID) pero XInput llega a cero · MENÚ → MANDO",
+            );
+            if !(self.menu_open && self.menu_tab == Tab::Pad) {
+                self.toast(
+                    "MANDO MUDO: Windows no entrega los sticks · MENÚ → MANDO",
+                    Tone::Warn,
+                );
+            }
+        }
+        self.pad_mute = mute;
+    }
+
     fn hint_dry_sticks(&mut self, now: Instant, pad: Option<GamepadReading>) {
         let pushing = pad
             .map(|p| {
@@ -2041,7 +2075,7 @@ impl CometaApp {
             Some(&self.snapshot),
             self.pad_reading.as_ref(),
             self.key_axes,
-            false,
+            self.pad_mute,
         );
         let x0 = rect.left() + cells_w;
         p.text(
@@ -2118,7 +2152,7 @@ impl CometaApp {
                     Some(&self.snapshot),
                     self.pad_reading.as_ref(),
                     self.key_axes,
-                    false,
+                    self.pad_mute,
                 )
                 .0,
                 toast: None,

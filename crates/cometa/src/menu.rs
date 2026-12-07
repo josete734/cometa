@@ -979,6 +979,21 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 .color(MUT),
         );
     }
+    if cfg!(windows) {
+        ui.label(
+            egui::RichText::new(format!(
+                "HID Legion: {} · MOVIDO RECIENTEMENTE: {}",
+                cometa_core::legion_hid::status_text(),
+                if cometa_core::legion_hid::moved_recently(1.0) {
+                    "sí"
+                } else {
+                    "no"
+                }
+            ))
+            .font(mono(10.0))
+            .color(MUT),
+        );
+    }
     if let Some(p) = reading {
         ui.label(
             egui::RichText::new(format!(

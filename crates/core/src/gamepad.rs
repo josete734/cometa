@@ -246,7 +246,10 @@ fn run_event_loop(
             match ev.event {
                 EventType::Connected => {
                     pads.entry(id).or_default();
-                    if current.is_none() || usize::from(id) < usize::from(current.unwrap()) {
+                    // F1.6: no robar slot en vuelo. Solo se toma el mando si no hay
+                    // ninguno activo; si una ranura fantasma reconecta, no cambia el
+                    // activo (la sesión ya interbloquea neutral al cambiar slot).
+                    if current.is_none() {
                         current = Some(id);
                     }
                     refresh_slots(gilrs, &pads, current);

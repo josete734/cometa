@@ -1,6 +1,6 @@
 # Cometa RS
 
-Clon en **Rust** de [Cometa](../ally-neo/) (ally-neo 1.7.2): controlador y visor
+Clon en **Rust** de [Cometa](../drone/ally-neo/) (ally-neo 1.7.2): controlador y visor
 **1080p 30 fps HEVC** para el **DJI Neo 1** desde la **Lenovo Legion Go (Windows 11)**,
 **macOS** o **Linux**, sin DJI Fly y sin Android.
 

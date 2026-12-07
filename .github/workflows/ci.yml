@@ -52,12 +52,11 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Locate FFmpeg (Windows: usa el dev local de la Legion)
+      - name: Locate FFmpeg dev de la Legion
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dir = Get-ChildItem 'C:\Users\Usuario\ffmpeg-9.1-dev' -Directory |
-            Select-Object -First 1 -ExpandProperty FullName
+          $dir = Get-ChildItem 'C:\Users\Usuario\ffmpeg-9.1-dev' -Directory | Select-Object -First 1 -ExpandProperty FullName
           if (-not $dir) { throw "No hay FFmpeg dev en la Legion" }
           "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append

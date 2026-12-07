@@ -18,7 +18,14 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "ffmpeg")]
 use std::sync::Arc;
 
-use crate::video::{strip_hevc_sei, Decoder, RgbFrame, VideoStats};
+#[cfg(feature = "ffmpeg")]
+use crate::video::strip_hevc_sei;
+#[cfg(feature = "ffmpeg")]
+use crate::video::Decoder;
+#[cfg(feature = "ffmpeg")]
+use crate::video::RgbFrame;
+#[cfg(feature = "ffmpeg")]
+use crate::video::VideoStats;
 
 #[cfg(feature = "ffmpeg")]
 use ffmpeg_next as ffmpeg;

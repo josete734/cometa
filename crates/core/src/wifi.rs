@@ -720,6 +720,7 @@ fn windows_close(state: &mut WindowsState) {
 }
 
 /// "Hardware Port: Wi-Fi\nDevice: en0" (o AirPort en Macs antiguos).
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_mac_wifi_device(output: &str) -> String {
     let mut lines = output.lines();
     while let Some(line) = lines.next() {

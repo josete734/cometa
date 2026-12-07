@@ -11,7 +11,7 @@ name = "cometa"
 path = "src/main.rs"
 
 [dependencies]
-cometa-core.workspace = true
+cometa-core = { workspace = true, default-features = false }
 eframe.workspace = true
 egui.workspace = true
 egui_plot.workspace = true

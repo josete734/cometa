@@ -1,25 +1,18 @@
 name: CI
 
-# Cometa RS: fmt, clippy (-D warnings) y tests en la Legion (Windows self-hosted,
-# runner etiquetado "cometa") y en un runner de nube para macOS. La Legion es la
-# plataforma de vuelo: allí compilan también los módulos cfg(windows) (wifi, hidapi,
-# nusb) y con builds incrementales el ciclo entero baja de 5-16 min a 2-3.
-# Si la Legion está apagada el job de Windows queda en cola; se re-dispara al encenderla.
-# FFmpeg es obligatorio en ambos: el binario `cometa` depende del core con su feature
-# por defecto, así que --no-default-features no lo excluye.
-
-# CI solo manual: se lanza a mano (workflow_dispatch) o por API. Nada corre
-# automáticamente al pushear.
+# Cometa RS: CI solo manual (workflow_dispatch). Se lanza a mano desde
+# https://github.com/josete734/cometa-rs/actions o con `gh workflow run CI`.
+# La Legion (Windows self-hosted, runner "cometa") es la plataforma de vuelo:
+# allí compilan los módulos cfg(windows) (wifi, hidapi, nusb) y con builds
+# incrementales el ciclo entero es 2-3 min. Si está apagada, el job queda en
+# cola hasta encenderla. FFmpeg es obligatorio: el binario `cometa` depende del
+# core con su feature por defecto.
 
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -44,20 +37,22 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          # El self-hosted de la Legion ya tiene target/ caliente; su cache propio
-          # basta y así no sube 2 GB de target al cache de GitHub en cada run.
           cache-on-failure: true
         if: runner.os == 'macOS'
 
+      # PowerShell y bash no están en el PATH del servicio del runner:
+      # solo cmd. Todo lo específico de Windows va con shell: cmd.
       - name: Locate FFmpeg dev de la Legion
         if: runner.os == 'Windows'
         shell: cmd
         run: |
-          for /d %%D in ("C:\Users\Usuario\ffmpeg-9.1-dev\*") do (
-            echo FFMPEG_DIR=%%D>> "%GITHUB_ENV%"
-            echo %%D\bin>> "%GITHUB_PATH%"
-            echo FFMPEG_DIR=%%D
-            goto :found
+          if exist "C:\Users\Usuario\ffmpeg-9.1-dev" (
+            for /d %%D in ("C:\Users\Usuario\ffmpeg-9.1-dev\*") do (
+              echo FFMPEG_DIR=%%D>> "%GITHUB_ENV%"
+              echo %%D\bin>> "%GITHUB_PATH%"
+              echo FFMPEG_DIR=%%D
+              goto :found
+            )
           )
           echo No hay FFmpeg dev en la Legion
           exit /b 1

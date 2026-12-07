@@ -80,6 +80,14 @@ pub struct AppOptions {
     pub start_replay: Option<PathBuf>,
 }
 
+/// Estado del hold antiparpadeo de cajas (v. F1.2a en el plan).
+type HoldState = (
+    Vec<cometa_core::encounters::Box>,
+    std::collections::BTreeSet<usize>,
+    Instant,
+    (u32, u32),
+);
+
 pub struct CometaApp {
     pub controller: Controller,
     pub settings: Settings,
@@ -100,6 +108,9 @@ pub struct CometaApp {
     pub sightings: Option<Arc<cometa_core::sightings::SightingStore>>,
     encounter_saved: std::collections::HashMap<u64, u64>,
     detect_frame: Arc<Mutex<Option<Arc<RgbFrame>>>>,
+    /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
+    /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
+    hold_state: Mutex<Option<HoldState>>,
     detect_position: Arc<Mutex<Option<(f64, f64)>>>,
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     video_src: Option<(u32, u32)>,
@@ -246,6 +257,7 @@ impl CometaApp {
             sightings: None,
             encounter_saved: std::collections::HashMap::new(),
             detect_frame: Arc::new(Mutex::new(None)),
+            hold_state: Mutex::new(None),
             detect_position: Arc::new(Mutex::new(None)),
             video_src: if opts.args.demo {
                 Some((1920, 1080))
@@ -1484,20 +1496,39 @@ impl CometaApp {
     }
 
     /// Cajas de fauna sobre el vídeo (confirmadas en ámbar, el resto en azul).
+    /// Hold 0,5 s (port de `DET_HOLD_S` en display.py:78): la inferencia va a
+    /// 12 Hz y la UI a 60, sin hold las cajas parpadean.
     fn paint_detections(&self, ui: &Ui, rect: Rect) {
         if !self.settings.detect {
             return;
         }
         let Some(det) = &self.detection else { return };
-        let (boxes, _, _) = det.latest();
-        if boxes.is_empty() {
-            return;
-        }
+        let now = Instant::now();
         let (fw, fh) = det.frame_wh();
         if fw == 0 || fh == 0 {
             return;
         }
-        let confirmed = det.latest_result().map(|r| r.confirmed).unwrap_or_default();
+        // Leer lo fresco y, si está vacío, poner el hold de 0,5 s.
+        let fresh = det.latest();
+        let (boxes, confirmed) = if !fresh.0.is_empty() {
+            let c = det.latest_result().map(|r| r.confirmed).unwrap_or_default();
+            if let Ok(mut h) = self.hold_state.lock() {
+                *h = Some((fresh.0.clone(), c.clone(), now, (fw, fh)));
+            }
+            (fresh.0, c)
+        } else {
+            match self.hold_state.lock().ok().and_then(|h| h.clone()).filter(
+                |(_, _, t, (hw, hh))| {
+                    *hw == fw && *hh == fh && now.duration_since(*t) <= Duration::from_millis(500)
+                },
+            ) {
+                Some((b, c, _, _)) => (b, c),
+                None => (Vec::new(), Default::default()),
+            }
+        };
+        if boxes.is_empty() {
+            return;
+        }
         let s = if self.settings.video_fill {
             (rect.width() / fw as f32).max(rect.height() / fh as f32)
         } else {

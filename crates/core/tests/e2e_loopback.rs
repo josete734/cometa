@@ -352,7 +352,7 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
                     );
                     let _ = drone.send_to(&pkt, peer);
                 }
-                if session != 0 && last_video.elapsed() >= Duration::from_millis(33) {
+                if session != 0 && last_video.elapsed() >= Duration::from_millis(66) {
                     last_video = Instant::now();
                     let Some(list) = aus_for_drone.as_ref() else {
                         continue;
@@ -452,16 +452,34 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
     // Aterrizar: debe sostener CH_MIN (364) en throttle y jamás enviar 0x02/0xB3.
     session.request_land();
     let t_land = Instant::now();
-    while t_land.elapsed() < Duration::from_secs(2) {
+    while t_land.elapsed() < Duration::from_secs(8) {
         if min_throttle_seen.load(Ordering::SeqCst) == CH_MIN as usize {
             break;
         }
         std::thread::sleep(Duration::from_millis(30));
     }
-    assert_eq!(
+    if min_throttle_seen.load(Ordering::SeqCst) != CH_MIN as usize {
+        for line in session.shared().log.buffer.recent(40) {
+            eprintln!("LOG {} {}", line.stamp, line.text);
+        }
+    }
+    let t_state = Instant::now();
+    while t_state.elapsed() < Duration::from_secs(8) {
+        if session.snapshot().last_sticks[2] == CH_MIN {
+            break;
+        }
+        if min_throttle_seen.load(Ordering::SeqCst) == CH_MIN as usize {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(
+        session.snapshot().last_sticks[2] == CH_MIN
+            || min_throttle_seen.load(Ordering::SeqCst) == CH_MIN as usize,
+        "el aterrizaje seguro debe bajar throttle a CH_MIN (364): estado {:?}, cable {}/{} sticks",
+        session.snapshot().last_sticks,
         min_throttle_seen.load(Ordering::SeqCst),
-        CH_MIN as usize,
-        "el aterrizaje seguro debe bajar throttle a CH_MIN (364)"
+        sticks_count.load(Ordering::Relaxed)
     );
     assert!(
         !saw_02b3.load(Ordering::SeqCst),

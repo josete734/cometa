@@ -8,10 +8,11 @@ name: CI
 # FFmpeg es obligatorio en ambos: el binario `cometa` depende del core con su feature
 # por defecto, así que --no-default-features no lo excluye.
 
+# CI solo manual: se lanza a mano (workflow_dispatch) o por API. Nada corre
+# automáticamente al pushear.
+
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

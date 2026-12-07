@@ -546,6 +546,21 @@ impl CometaApp {
         let fresh = connected && (!was_connected || slot != self.pad_slot);
         self.pad_slot = slot;
         if self.pad_seen != Some(connected) {
+            // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
+            // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
+            if self.pad_seen == Some(true) && !connected {
+                self.toast(
+                    "¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)",
+                    Tone::Danger,
+                );
+                self.controller.gamepad.rumble_pattern(&[
+                    (0.9, 300),
+                    (0.0, 150),
+                    (0.9, 300),
+                    (0.0, 150),
+                    (0.9, 300),
+                ]);
+            }
             let in_session = format::in_link(self.snapshot.stage);
             if !in_session && (self.pad_seen.is_some() || connected) {
                 self.controller.log.info(if connected {

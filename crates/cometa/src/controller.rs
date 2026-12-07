@@ -75,6 +75,8 @@ pub struct Controller {
     rx: Option<mpsc::Receiver<ConnectEvent>>,
     thread: Option<JoinHandle<()>>,
     pub record_path: Option<PathBuf>,
+    remux_pending: Vec<PathBuf>,
+    remux_handles: Vec<JoinHandle<()>>,
     notify_tx: mpsc::Sender<String>,
     notify_rx: mpsc::Receiver<String>,
     pub last_connect_kind: Option<ConnectKind>,
@@ -103,6 +105,8 @@ impl Controller {
             rx: None,
             thread: None,
             record_path: None,
+            remux_pending: Vec::new(),
+            remux_handles: Vec::new(),
             notify_tx,
             notify_rx,
             last_connect_kind: None,
@@ -151,8 +155,18 @@ impl Controller {
 
     /// Lanza el hilo de conexión. Para la sesión previa y espera al worker anterior dentro
     /// del nuevo hilo para que el cierre anterior no restaure la Wi-Fi bajo los pies de este.
-    /// En `ConnectKind::Udp` (Solo UDP) conserva la conexión Wi-Fi actual.
+    /// En `ConnectKind::Udp` (Solo UDP) conserva la conexión Wi-Fi actual y nunca cancela un
+    /// intento BLE/Wi-Fi en marcha (cancelarlo restauraría la Wi-Fi de casa).
     pub fn connect(&mut self, kind: ConnectKind, ip: String, port: u16) {
+        if matches!(kind, ConnectKind::Udp)
+            && self.connecting.load(Ordering::SeqCst)
+            && !matches!(self.last_connect_kind, Some(ConnectKind::Udp))
+        {
+            let _ = self
+                .notify_tx
+                .send("Conexión Wi-Fi en curso: espera a que termine o pulsa Desconectar.".into());
+            return;
+        }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
         let prev = self.stop_active(false, keep_wifi);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -221,6 +235,9 @@ impl Controller {
                     Ok(ev) => {
                         self.connecting.store(false, Ordering::SeqCst);
                         if let ConnectEvent::Failed(msg) = &ev {
+                            if msg == "conexión cancelada" {
+                                continue;
+                            }
                             self.set_banner("error", msg);
                         }
                         out.push(ev);
@@ -367,18 +384,56 @@ impl Controller {
         self.cold_retry = Some(state);
     }
 
+    fn is_flying(&self) -> bool {
+        self.session
+            .as_ref()
+            .map(|s| s.snapshot().motors_running())
+            .unwrap_or(false)
+    }
+
     /// Para la sesión y devuelve la Wi-Fi del equipo a la red de casa.
     pub fn disconnect(&mut self, log_banner: bool) {
         let _ = self.stop_active(log_banner, false);
     }
 
+    /// Cierre definitivo al salir de la app: espera hasta 15 s al hilo de conexión cancelado
+    /// (para que Windows termine de restaurar perfiles Wi-Fi pausados) y completa los remux pendientes.
+    pub fn shutdown(&mut self) {
+        let prev = self.stop_active(false, false);
+        if let Some(handle) = prev {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
+        self.flush_pending_remuxes();
+        for handle in self.remux_handles.drain(..) {
+            let _ = handle.join();
+        }
+    }
+
     fn stop_active(&mut self, log_banner: bool, keep_wifi: bool) -> Option<JoinHandle<()>> {
+        let was_flying = self.is_flying();
         self.cancel.store(true, Ordering::SeqCst);
         self.cold_retry = None;
+        if let Some(path) = self.record_path.take() {
+            if let Some(s) = &self.session {
+                s.set_record_path(None);
+            }
+            if !self.remux_pending.contains(&path) {
+                self.remux_pending.push(path);
+            }
+        }
         if let Some(mut s) = self.session.take() {
             s.stop();
         }
         self.shared = None;
+        if !was_flying {
+            self.flush_pending_remuxes();
+        }
         if !keep_wifi {
             self.low_latency.release();
             if let Some(mut conn) = self.wifi.lock().unwrap().take() {
@@ -520,19 +575,34 @@ impl Controller {
                 format!("No se pudo grabar: {err}")
             }
         } else {
+            let flying = self.is_flying();
             s.set_record_path(None);
             if let Some(path) = self.record_path.take() {
+                if flying {
+                    if !self.remux_pending.contains(&path) {
+                        self.remux_pending.push(path);
+                    }
+                    return "Grabación detenida · MP4 al aterrizar".into();
+                }
                 self.spawn_remux(path);
             }
             "Grabación detenida".into()
         }
     }
 
+    fn flush_pending_remuxes(&mut self) {
+        let pending: Vec<PathBuf> = std::mem::take(&mut self.remux_pending);
+        for path in pending {
+            self.spawn_remux(path);
+        }
+    }
+
     /// Remux del .hevc cerrado a .mp4 en un hilo aparte, avisando por la cola.
-    fn spawn_remux(&self, path: PathBuf) {
+    fn spawn_remux(&mut self, path: PathBuf) {
+        self.remux_handles.retain(|h| !h.is_finished());
         let worker = self.shared.as_ref().map(|sh| sh.worker.clone());
         let tx = self.notify_tx.clone();
-        std::thread::Builder::new()
+        if let Ok(handle) = std::thread::Builder::new()
             .name("cometa-remux".into())
             .spawn(move || {
                 if let Some(w) = worker {
@@ -563,7 +633,9 @@ impl Controller {
                     }
                 }
             })
-            .ok();
+        {
+            self.remux_handles.push(handle);
+        }
     }
 
     /// Foto no bloqueante: pide el frame nativo al decoder (2 s) o cae al último mostrado,
@@ -610,7 +682,7 @@ impl Controller {
 
 impl Drop for Controller {
     fn drop(&mut self) {
-        self.disconnect(false);
+        self.shutdown();
     }
 }
 
@@ -827,6 +899,113 @@ mod tests {
         let ctrl = Controller::new(log);
         let msg = ctrl.take_photo(None);
         assert!(msg.contains("no hay vídeo"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn solo_udp_does_not_cancel_active_wifi_connect() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        ctrl.connecting.store(true, Ordering::SeqCst);
+        ctrl.last_connect_kind = Some(ConnectKind::Ble);
+        let cancel_before = ctrl.cancel.clone();
+        ctrl.connect(ConnectKind::Udp, "192.168.2.1".into(), 9003);
+        assert!(
+            !cancel_before.load(Ordering::SeqCst),
+            "Solo UDP no debe cancelar la conexión Wi-Fi/BLE en curso"
+        );
+        let notices = ctrl.drain_notices();
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].contains("Conexión Wi-Fi en curso"));
+        ctrl.connecting.store(false, Ordering::SeqCst);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cancelled_connect_event_never_overwrites_disconnected_banner() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        let (tx, rx) = mpsc::channel();
+        ctrl.rx = Some(rx);
+        ctrl.connecting.store(true, Ordering::SeqCst);
+        ctrl.set_banner("disconnected", "Desconectado");
+        tx.send(ConnectEvent::Failed("conexión cancelada".into()))
+            .unwrap();
+        let events = ctrl.poll_connect();
+        assert!(events.is_empty());
+        assert_eq!(ctrl.banner().0, "disconnected");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remux_deferred_while_flying_and_flushed_on_ground_disconnect() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-remux-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log.clone());
+        let mut cfg = SessionConfig::new(log, Arc::new(NullSticks));
+        cfg.dry = true;
+        let session = Session::new(cfg);
+        let shared = session.shared();
+        // Simular dron en vuelo usando el OSD canónico de demo (motor_on=true, in_air=true).
+        shared.snapshot.lock().unwrap().osd = cometa_core::demo::demo_snapshot().osd;
+        assert!(session.snapshot().motors_running());
+        ctrl.shared = Some(shared.clone());
+        ctrl.session = Some(session);
+        let rec_path = dir.join("vuelo.hevc");
+        std::fs::write(&rec_path, b"basura").unwrap();
+        ctrl.record_path = Some(rec_path.clone());
+
+        // Parar REC en vuelo difiere el remux hasta aterrizar.
+        let msg = ctrl.toggle_record(false);
+        assert!(msg.contains("MP4 al aterrizar"), "msg={msg}");
+        assert_eq!(ctrl.remux_pending, vec![rec_path.clone()]);
+        assert!(ctrl.remux_handles.is_empty());
+
+        // Reconexión en vuelo (stop_active con motores aún en marcha) sigue difiriendo el remux.
+        let _ = ctrl.stop_active(false, true);
+        assert_eq!(ctrl.remux_pending, vec![rec_path.clone()]);
+        assert!(ctrl.remux_handles.is_empty());
+
+        // Al desconectar en tierra / cerrar la app se vacía remux_pending y se espera al worker.
+        ctrl.shutdown();
+        assert!(ctrl.remux_pending.is_empty());
+        assert!(ctrl.remux_handles.is_empty());
+        let notices = ctrl.drain_notices();
+        assert!(
+            notices.iter().any(|n| n.contains("vuelo.hevc")),
+            "notices={notices:?}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shutdown_waits_for_cancelled_connect_worker() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-shut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let restored = Arc::new(AtomicBool::new(false));
+        ctrl.cancel = cancel.clone();
+        let restored2 = restored.clone();
+        ctrl.thread = Some(std::thread::spawn(move || {
+            while !cancel.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // Simula lo que tarda netsh en restaurar los perfiles Wi-Fi de casa al cancelar.
+            std::thread::sleep(Duration::from_millis(80));
+            restored2.store(true, Ordering::SeqCst);
+        }));
+        ctrl.shutdown();
+        assert!(
+            restored.load(Ordering::SeqCst),
+            "shutdown debe esperar a que el hilo de conexión termine de restaurar la Wi-Fi"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

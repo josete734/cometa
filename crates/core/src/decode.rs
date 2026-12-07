@@ -32,9 +32,9 @@ fn init_ffmpeg() {
     });
 }
 
-/// Clave del cache de scaler: dimensiones/formato de origen, destino, rápido y matriz.
+/// Clave del cache de scaler: dimensiones/formato de origen, destino, rápido, matriz y rango.
 #[cfg(feature = "ffmpeg")]
-type ScalerKey = (u32, u32, i32, u32, u32, bool, i32);
+type ScalerKey = (u32, u32, i32, u32, u32, bool, i32, i32);
 
 /// El scaler de swscale contiene un puntero crudo (no Send por defecto). Solo lo usa
 /// el hilo de decode, que lo crea y lo consume: enviarlo entre hilos es seguro.
@@ -165,8 +165,13 @@ impl HevcDecoder {
             let raw: ffmpeg::ffi::AVColorSpace = cs.into();
             raw as i32
         };
+        let src_range: i32 = if frame.color_range() == ffmpeg::color::Range::JPEG {
+            1
+        } else {
+            0
+        };
         let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
-        let key: ScalerKey = (sw, sh, fmt as i32, dw, dh, fast, cs_override);
+        let key: ScalerKey = (sw, sh, fmt as i32, dw, dh, fast, cs_override, src_range);
         let need_new = match &self.scaler {
             Some((k, _)) => *k != key,
             None => true,
@@ -191,12 +196,22 @@ impl HevcDecoder {
             )
             .map_err(|e| format!("scaler: {e:?}"))
             .ok()?;
-            if cs_override >= 0 {
+            if cs_override >= 0 || src_range != 0 {
                 unsafe {
                     let sws = scaler.as_ptr() as *mut ffmpeg::ffi::SwsContext;
-                    let inv = ffmpeg::ffi::sws_getCoefficients(cs_override);
-                    let dst = ffmpeg::ffi::sws_getCoefficients(5); // SWS_CS_DEFAULT (salida RGB)
-                    ffmpeg::ffi::sws_setColorspaceDetails(sws, inv, 0, dst, 0, 0, 1 << 16, 1 << 16);
+                    let cs_coeff = if cs_override >= 0 { cs_override } else { 5 };
+                    let inv = ffmpeg::ffi::sws_getCoefficients(cs_coeff);
+                    let dst = ffmpeg::ffi::sws_getCoefficients(5); // SWS_CS_DEFAULT (salida RGB full range)
+                    ffmpeg::ffi::sws_setColorspaceDetails(
+                        sws,
+                        inv,
+                        src_range,
+                        dst,
+                        1,
+                        0,
+                        1 << 16,
+                        1 << 16,
+                    );
                 }
             }
             self.scaler = Some((key, SendScaler(scaler)));
@@ -553,5 +568,148 @@ mod tests {
         let s = video_convert_check();
         assert!(s.starts_with("rgb 1080p->1030x579"), "s={s}");
         assert!(s.contains("rapido"));
+    }
+
+    #[test]
+    fn hd_video_colors_are_exact_bt709_native_and_scaled() {
+        // Port del oráculo matemático de test_video_decode.py:
+        // 3 muestras YUV420P limited-range sin VUI en 1280x720 (HD -> BT.709):
+        //   (32, 128, 128)  -> RGB (19, 19, 19)
+        //   (224, 128, 128) -> RGB (242, 242, 242)
+        //   (128, 90, 200)  -> RGB (255, 100, 50)
+        // Con BT.601 por error la tercera daría (229, 105, 61) (desvío de 26 niveles en R).
+        let dir = tmp_dir("bt709");
+        let yuv_cases = [
+            ((32u8, 128u8, 128u8), [19i32, 19, 19]),
+            ((224u8, 128u8, 128u8), [242i32, 242, 242]),
+            ((128u8, 90u8, 200u8), [255i32, 100, 50]),
+        ];
+        let w = 1280usize;
+        let h = 720usize;
+        let raw_yuv_path = dir.join("patches.yuv");
+        let hevc_path = dir.join("patches.hevc");
+        let mut raw = Vec::with_capacity(yuv_cases.len() * w * h * 3 / 2);
+        for &((y, u, v), _) in &yuv_cases {
+            raw.extend(std::iter::repeat_n(y, w * h));
+            raw.extend(std::iter::repeat_n(u, (w / 2) * (h / 2)));
+            raw.extend(std::iter::repeat_n(v, (w / 2) * (h / 2)));
+        }
+        std::fs::write(&raw_yuv_path, &raw).unwrap();
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "yuv420p",
+                "-s",
+                "1280x720",
+                "-r",
+                "30",
+                "-i",
+            ])
+            .arg(&raw_yuv_path)
+            .args([
+                "-c:v",
+                "libx265",
+                "-x265-params",
+                "lossless=1:keyint=1:log-level=none",
+                "-f",
+                "hevc",
+                "-y",
+            ])
+            .arg(&hevc_path)
+            .status();
+        let Ok(st) = status else {
+            eprintln!("SKIP: ffmpeg CLI no disponible");
+            return;
+        };
+        if !st.success() {
+            eprintln!("SKIP: libx265 lossless no disponible");
+            return;
+        }
+        let es = std::fs::read(&hevc_path).unwrap();
+        let aus = split_aus(&es);
+        assert_eq!(aus.len(), 3, "esperadas 3 AUs lossless");
+        for target in [None, Some((640u32, 360u32, false))] {
+            let stats = Arc::new(VideoStats::default());
+            let mut dec = HevcDecoder::new(stats);
+            for (idx, (&(_, expected), au)) in yuv_cases.iter().zip(aus.iter()).enumerate() {
+                let frame = dec
+                    .decode_latest(au, target)
+                    .unwrap_or_else(|| panic!("AU {idx} no decodificada"));
+                let cx = (frame.width / 2) as usize;
+                let cy = (frame.height / 2) as usize;
+                let off = (cy * frame.width as usize + cx) * 3;
+                let got = [
+                    frame.rgb[off] as i32,
+                    frame.rgb[off + 1] as i32,
+                    frame.rgb[off + 2] as i32,
+                ];
+                for c in 0..3 {
+                    assert!(
+                        (got[c] - expected[c]).abs() <= 1,
+                        "target={target:?} caso #{idx} canal {c}: got={got:?} != expected={expected:?}"
+                    );
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remux_broken_hevc_leaves_no_partial_mp4() {
+        let dir = tmp_dir("remux-bad");
+        let bad = dir.join("broken.hevc");
+        std::fs::write(&bad, b"basura que no es HEVC").unwrap();
+        assert!(remux_to_mp4(&bad, 30).is_err());
+        assert!(!bad.with_extension("mp4").exists());
+        assert!(!dir.join("broken.mp4.part").exists());
+        assert!(bad.exists(), "el .hevc original nunca se borra");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remux_concatenated_reconnect_hevc_preserves_both_segments() {
+        let dir = tmp_dir("remux-concat");
+        let Some(seg) = hevc_fixture(&dir, "seg.hevc") else {
+            eprintln!("SKIP: ffmpeg CLI con libx265 no disponible");
+            return;
+        };
+        let bytes = std::fs::read(&seg).unwrap();
+        let joined = dir.join("joined.hevc");
+        let mut two = bytes.clone();
+        two.extend_from_slice(&bytes);
+        std::fs::write(&joined, &two).unwrap();
+        let mp4 = remux_to_mp4(&joined, 30).expect("remux concatenado");
+        let probe = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "default=nw=1:nk=1",
+            ])
+            .arg(&mp4)
+            .output();
+        if let Ok(out) = probe {
+            if out.status.success() {
+                let frames: u32 = String::from_utf8_lossy(&out.stdout)
+                    .trim()
+                    .parse()
+                    .unwrap_or(0);
+                assert!(
+                    frames >= 55,
+                    "esperados ~60 frames concatenados, leídos {frames}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

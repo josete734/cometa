@@ -525,6 +525,9 @@ impl VideoWorker {
                                 if let Some(mut old) = file.take() {
                                     use std::io::Write;
                                     let _ = old.flush();
+                                    drop(old);
+                                }
+                                if new.is_none() {
                                     rec_closed.store(true, Ordering::SeqCst);
                                 }
                                 file = new;
@@ -570,11 +573,25 @@ impl VideoWorker {
                 }
             }
         };
-        self.rec_closed.store(false, Ordering::SeqCst);
         let tx = self.rec_tx.lock().unwrap();
-        match tx.as_ref() {
-            Some(tx) => tx.send(RecItem::Swap(new)).is_ok(),
-            None => false,
+        let Some(tx) = tx.as_ref() else {
+            if new.is_none() {
+                self.recording.store(false, Ordering::SeqCst);
+                self.rec_closed.store(true, Ordering::SeqCst);
+            }
+            return false;
+        };
+        if new.is_none() && !self.recording.load(Ordering::SeqCst) {
+            // Ya estaba cerrado (p. ej. tras error de disco): aun así pasar por la cola pero sin colgar wait_rec_closed.
+            let _ = tx.send(RecItem::Swap(None));
+            return true;
+        }
+        self.rec_closed.store(false, Ordering::SeqCst);
+        if tx.send(RecItem::Swap(new)).is_ok() {
+            true
+        } else {
+            self.rec_closed.store(true, Ordering::SeqCst);
+            false
         }
     }
 
@@ -769,5 +786,37 @@ mod tests {
         assert_eq!(w.queue_drops.load(Ordering::SeqCst), 3);
         w.start();
         w.stop();
+    }
+
+    #[test]
+    fn worker_rec_close_drops_handle_and_never_hangs_when_already_stopped() {
+        let dir = std::env::temp_dir().join(format!("cometa-video-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rec_path = dir.join("clip.hevc");
+        let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 4);
+        // Sin arrancar: set_record_path devuelve false y deja rec_closed=true.
+        assert!(!w.set_record_path(None));
+        assert!(w.wait_rec_closed(Duration::from_millis(50)));
+
+        w.start();
+        assert!(w.set_record_path(Some(rec_path.clone())));
+        // Esperar a que el hilo cometa-rec procese Swap(Some).
+        let t0 = std::time::Instant::now();
+        while !w.recording.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(w.recording.load(Ordering::SeqCst));
+        w.submit(vec![0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xAA, 0xBB]);
+        assert!(w.set_record_path(None));
+        assert!(w.wait_rec_closed(Duration::from_secs(1)));
+        assert_eq!(
+            std::fs::read(&rec_path).unwrap(),
+            vec![0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xAA, 0xBB]
+        );
+        // Parar de nuevo cuando ya estaba parado no deja rec_closed colgado en false.
+        assert!(w.set_record_path(None));
+        assert!(w.wait_rec_closed(Duration::from_millis(100)));
+        w.stop();
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

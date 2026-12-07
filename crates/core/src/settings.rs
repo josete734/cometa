@@ -72,7 +72,12 @@ impl Settings {
         let Some(obj) = v.as_object() else {
             return data;
         };
-        let getf = |k: &str, d: f64| obj.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
+        let getf = |k: &str, d: f64| {
+            obj.get(k)
+                .and_then(|x| x.as_f64())
+                .filter(|x| x.is_finite())
+                .unwrap_or(d)
+        };
         let getb = |k: &str, d: bool| obj.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
         data.gain = clamp(getf("gain", data.gain), 0.1, 1.0);
         data.expo = clamp(getf("expo", 0.2), 0.0, 0.6);
@@ -190,6 +195,12 @@ mod tests {
         let s2 = Settings::load(&p);
         assert_eq!(s2.gain, 0.8);
         assert!(s2.invert_yaw);
+        // JSON corrupto o tipos erróneos caen a defaults sin pánico.
+        std::fs::write(&p, r#"{"gain": "fast", "mode": 99, "deadzone": -5}"#).unwrap();
+        let s3 = Settings::load(&p);
+        assert_eq!(s3.gain, 0.6);
+        assert_eq!(s3.mode, 2);
+        assert_eq!(s3.deadzone, 0.03);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

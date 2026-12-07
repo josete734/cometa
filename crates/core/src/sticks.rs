@@ -115,7 +115,7 @@ pub trait GamepadProvider: Send + Sync {
             self.rumble(strength, ms);
         }
     }
-    /// Ranuras presentes (slot, conectado) para diagnóstico de mando.
+    /// Otras ranuras conectadas distintas de la activa: (slot, en_movimiento).
     fn other_slots(&self) -> Vec<(u8, bool)> {
         Vec::new()
     }

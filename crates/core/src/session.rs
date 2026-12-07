@@ -2537,8 +2537,15 @@ impl Engine {
                 }
                 Action::Keyframe => self.request_keyframe(now, "manual", true),
                 Action::Takeoff => self.request_takeoff_internal(),
-                Action::MediaList { .. } => {
-                    // Gestionado en apply_control_requests (necesita el reply registrado).
+                Action::MediaList { reply, .. } => {
+                    // apply_control_requests (mismo tick, después de las acciones) envía
+                    // la consulta con el seq que asigna el hilo: devolverla a la cola.
+                    self.sh
+                        .controls
+                        .lock()
+                        .unwrap()
+                        .pending
+                        .push(Action::MediaList { seq: 0, reply });
                 }
             }
         }

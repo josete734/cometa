@@ -71,6 +71,18 @@ impl PadState {
         }
     }
 
+    fn is_moving(&self) -> bool {
+        self.lx
+            .abs()
+            .max(self.ly.abs())
+            .max(self.rx.abs())
+            .max(self.ry.abs())
+            > 0.2
+            || self.lt > 0.2
+            || self.rt > 0.2
+            || self.buttons != 0
+    }
+
     fn set_axis(&mut self, axis: Axis, v: f32) {
         let v = v as f64;
         match axis {
@@ -153,7 +165,7 @@ impl GilrsSticks {
         }
     }
 
-    /// Ranuras presentes (id, conectado) para la pantalla de prueba del mando.
+    /// Otras ranuras conectadas distintas de la activa: (slot, en_movimiento).
     pub fn other_slots(&self) -> Vec<(u8, bool)> {
         self.slots.lock().unwrap().clone()
     }
@@ -202,14 +214,16 @@ fn run_event_loop(
         let reading = current.and_then(|id| pads.get(&id).map(|p| p.reading(id)));
         *latest.lock().unwrap() = reading;
     };
-    let refresh_slots = |gilrs: &Gilrs, pads: &HashMap<GamepadId, PadState>| {
-        let mut s: Vec<(u8, bool)> = pads
-            .keys()
-            .map(|id| (usize::from(*id) as u8, gilrs.gamepad(*id).is_connected()))
-            .collect();
-        s.sort();
-        *slots.lock().unwrap() = s;
-    };
+    let refresh_slots =
+        |gilrs: &Gilrs, pads: &HashMap<GamepadId, PadState>, current: Option<GamepadId>| {
+            let mut s: Vec<(u8, bool)> = pads
+                .iter()
+                .filter(|&(&id, _)| Some(id) != current && gilrs.gamepad(id).is_connected())
+                .map(|(&id, pad)| (usize::from(id) as u8, pad.is_moving()))
+                .collect();
+            s.sort_by_key(|&(slot, _)| slot);
+            *slots.lock().unwrap() = s;
+        };
 
     // Sembrar mandos ya conectados al arrancar (p. ej. controles integrados de la Legion Go):
     // gilrs no garantiza emitir EventType::Connected para dispositivos previos a Gilrs::new().
@@ -222,7 +236,7 @@ fn run_event_loop(
         }
     }
     if !pads.is_empty() {
-        refresh_slots(gilrs, &pads);
+        refresh_slots(gilrs, &pads, current);
         publish(&pads, current);
     }
 
@@ -235,14 +249,14 @@ fn run_event_loop(
                     if current.is_none() || usize::from(id) < usize::from(current.unwrap()) {
                         current = Some(id);
                     }
-                    refresh_slots(gilrs, &pads);
+                    refresh_slots(gilrs, &pads, current);
                 }
                 EventType::Disconnected => {
                     pads.remove(&id);
                     if current == Some(id) {
                         current = pads.keys().copied().min_by_key(|id| usize::from(*id));
                     }
-                    refresh_slots(gilrs, &pads);
+                    refresh_slots(gilrs, &pads, current);
                     publish(&pads, current);
                     continue;
                 }
@@ -260,8 +274,8 @@ fn run_event_loop(
                     if current.is_none() {
                         current = Some(id);
                     }
-                    if is_new {
-                        refresh_slots(gilrs, &pads);
+                    if is_new || Some(id) != current {
+                        refresh_slots(gilrs, &pads, current);
                     }
                 }
                 EventType::ButtonReleased(b, _) => {
@@ -278,8 +292,8 @@ fn run_event_loop(
                     if current.is_none() {
                         current = Some(id);
                     }
-                    if is_new {
-                        refresh_slots(gilrs, &pads);
+                    if is_new || Some(id) != current {
+                        refresh_slots(gilrs, &pads, current);
                     }
                 }
                 EventType::ButtonChanged(b, v, _) => {
@@ -295,8 +309,8 @@ fn run_event_loop(
                     if current.is_none() {
                         current = Some(id);
                     }
-                    if is_new {
-                        refresh_slots(gilrs, &pads);
+                    if is_new || Some(id) != current {
+                        refresh_slots(gilrs, &pads, current);
                     }
                 }
                 EventType::AxisChanged(a, v, _) => {
@@ -307,8 +321,8 @@ fn run_event_loop(
                     if current.is_none() {
                         current = Some(id);
                     }
-                    if is_new {
-                        refresh_slots(gilrs, &pads);
+                    if is_new || Some(id) != current {
+                        refresh_slots(gilrs, &pads, current);
                     }
                 }
                 _ => {}
@@ -487,16 +501,26 @@ mod tests {
     #[test]
     fn axis_normalization_and_triggers() {
         let mut p = PadState::default();
+        assert!(!p.is_moving());
+        p.set_axis(Axis::LeftStickY, 0.15);
+        assert!(!p.is_moving()); // ruido por debajo de 0.2 no cuenta como movimiento fantasma
         p.set_axis(Axis::LeftStickY, 1.0);
+        assert!(p.is_moving());
         assert_eq!(p.ly, 1.0); // +Y arriba, sin invertir
+        p.set_axis(Axis::LeftStickY, 0.0);
         p.set_axis(Axis::LeftZ, -1.0);
         assert_eq!(p.lt, 0.0); // gatillo en reposo
+        assert!(!p.is_moving());
         p.set_axis(Axis::RightZ, 1.0);
         assert_eq!(p.rt, 1.0);
+        assert!(p.is_moving());
+        p.set_axis(Axis::RightZ, -1.0);
         p.set_axis(Axis::DPadX, 1.0);
         assert_eq!(p.buttons & XINPUT_DPAD_RIGHT, XINPUT_DPAD_RIGHT);
+        assert!(p.is_moving());
         p.set_axis(Axis::DPadX, 0.0);
         assert_eq!(p.buttons & XINPUT_DPAD_RIGHT, 0);
+        assert!(!p.is_moving());
     }
 
     #[test]

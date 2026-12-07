@@ -121,6 +121,8 @@ pub struct CometaApp {
     pad_seen: Option<bool>,
     pad_slot: Option<u8>,
     pad_buttons: u16,
+    other_slots_seen: Vec<u8>,
+    other_moving_warned: bool,
     dry_hint_since: Option<Instant>,
     dry_hint_next: Option<Instant>,
     pub pad_hogs: Vec<String>,
@@ -258,6 +260,8 @@ impl CometaApp {
             pad_seen: None,
             pad_slot: None,
             pad_buttons: 0,
+            other_slots_seen: Vec::new(),
+            other_moving_warned: false,
             dry_hint_since: None,
             dry_hint_next: None,
             pad_hogs: Vec::new(),
@@ -384,8 +388,9 @@ impl CometaApp {
             .last_frame_at
             .map(|t| t.elapsed() < Duration::from_secs_f64(1.5))
             .unwrap_or(false);
+        let typing = ctx.egui_wants_keyboard_input();
         self.drain_log();
-        self.poll_gamepad();
+        self.poll_gamepad(typing);
         let recording = self.snapshot.recording;
         if recording && !self.was_recording {
             self.rec_since = Some(Instant::now());
@@ -486,7 +491,7 @@ impl CometaApp {
         }
     }
 
-    fn poll_gamepad(&mut self) {
+    fn poll_gamepad(&mut self, text_focused: bool) {
         let pad = self.controller.gamepad.read_full();
         self.pad_reading = pad;
         let now = Instant::now();
@@ -509,25 +514,66 @@ impl CometaApp {
             self.pad_seen = Some(connected);
         }
 
+        // Otras ranuras conectadas (p. ej. ranura fantasma XInput 0 en Windows mientras el mando real está en 1).
+        let others = self.controller.gamepad.other_slots();
+        let other_ids: Vec<u8> = others.iter().map(|&(s, _)| s).collect();
+        if other_ids != self.other_slots_seen {
+            self.other_slots_seen = other_ids.clone();
+            if other_ids.is_empty() {
+                self.other_moving_warned = false;
+            } else {
+                let list = other_ids
+                    .iter()
+                    .map(|s| format!("#{s}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.controller.log.info(&format!(
+                    "[mando] varios mandos detectados: activo {}, otras ranuras: {list}",
+                    slot.map(|s| format!("#{s}")).unwrap_or_else(|| "—".into())
+                ));
+            }
+        }
+        let active_idle = pad
+            .map(|p| {
+                p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs()) < 0.1
+                    && p.lt < 0.1
+                    && p.rt < 0.1
+                    && p.buttons == 0
+            })
+            .unwrap_or(true);
+        if !self.other_moving_warned
+            && active_idle
+            && others.iter().any(|&(_, moving)| moving)
+            && !(self.menu_open && self.menu_tab == Tab::Pad)
+        {
+            self.other_moving_warned = true;
+            self.toast(
+                "Otro mando se mueve mientras la ranura activa está quieta · MENÚ → MANDO",
+                Tone::Warn,
+            );
+        }
+
         let buttons = pad.map(|p| p.buttons).unwrap_or(0);
         let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
         self.pad_buttons = buttons;
 
-        if pressed & XINPUT_A != 0 {
-            self.take_photo();
-        }
-        if pressed & XINPUT_X != 0 {
-            self.toggle_record();
+        if !text_focused && self.confirm.is_none() {
+            if pressed & XINPUT_A != 0 {
+                self.take_photo();
+            }
+            if pressed & XINPUT_X != 0 {
+                self.toggle_record();
+            }
         }
 
         // Cruceta: con sesión viva viene por su cola; sin sesión se lee directo del mando
         // para poder navegar el menú antes de conectar (trampa de la 1.7.1).
         if format::in_link(self.snapshot.stage) {
             for ev in self.controller.drain_dpad().into_iter().take(1) {
-                self.dispatch_dpad(&ev);
+                self.dispatch_dpad(&ev, text_focused);
             }
         } else if let Some(dir) = dpad_edge_dir(pressed) {
-            self.dispatch_dpad(dir);
+            self.dispatch_dpad(dir, text_focused);
         }
 
         // Sonda de Steam (Windows) en hilo de fondo: nunca bloquear los 60 fps con tasklist.
@@ -566,14 +612,15 @@ impl CometaApp {
         }
     }
 
-    fn dispatch_dpad(&mut self, dir: &str) {
-        if self.confirm.is_some() {
+    fn dispatch_dpad(&mut self, dir: &str, text_focused: bool) {
+        if self.confirm.is_some() || text_focused {
             return;
         }
         if self.menu_open {
             match dir {
                 "up" => self.menu_tab = self.menu_tab.prev(),
                 "down" => self.menu_tab = self.menu_tab.next(),
+                "left" => self.menu_open = false,
                 _ => {}
             }
         }
@@ -976,7 +1023,6 @@ impl CometaApp {
             .gamepad
             .other_slots()
             .into_iter()
-            .filter(|&(slot, ok)| ok && Some(slot) != active_slot)
             .map(|(slot, _)| slot)
             .collect();
         let mut out = vec![
@@ -2546,8 +2592,8 @@ impl eframe::App for CometaApp {
     }
 
     fn on_exit(&mut self) {
-        // Garantiza cierre limpio de sesión, volcado de REC/CSV y restauración de la Wi-Fi de casa.
-        self.controller.disconnect(false);
+        // Garantiza cierre limpio de sesión, espera al worker Wi-Fi (15 s) y completa remux pendientes.
+        self.controller.shutdown();
     }
 }
 

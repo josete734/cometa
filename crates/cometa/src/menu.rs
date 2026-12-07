@@ -872,7 +872,6 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         .gamepad
         .other_slots()
         .into_iter()
-        .filter(|&(s, ok)| ok && Some(s) != slot)
         .map(|(s, _)| s)
         .collect();
     ui.label(

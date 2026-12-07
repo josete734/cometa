@@ -279,13 +279,13 @@ impl DumlStreamDecoder {
     }
 
     pub fn feed(&mut self, data: &[u8]) -> Vec<DumlPacket> {
-        if self.buffer.len() + data.len() > self.max_buffer {
-            // Tirar el prefijo viejo antes que atascar el receptor BLE.
-            let overflow = self.buffer.len() + data.len() - self.max_buffer;
+        self.buffer.extend_from_slice(data);
+        if self.buffer.len() > self.max_buffer {
+            // Tirar el prefijo viejo antes que atascar el receptor BLE; nunca pánico si data > max_buffer.
+            let overflow = self.buffer.len() - self.max_buffer;
             self.discarded_bytes += overflow;
             self.buffer.drain(..overflow);
         }
-        self.buffer.extend_from_slice(data);
         let mut frames = Vec::new();
         while !self.buffer.is_empty() {
             let marker = match self.buffer.iter().position(|&b| b == SOF) {
@@ -432,5 +432,19 @@ mod tests {
     fn too_long_frame_rejected() {
         let pkt = DumlPacket::new(0x02, 0x03, 1, 0x40, 0x03, 0x2A, vec![0u8; 1024]);
         assert!(pkt.encode().is_err());
+    }
+
+    #[test]
+    fn stream_decoder_chunk_larger_than_max_buffer_recovers_without_panic() {
+        let mut dec = DumlStreamDecoder::new(1024);
+        let real = DumlPacket::new(0x02, 0x07, 42, 0x40, 0x07, 0x45, b"ok".to_vec())
+            .encode()
+            .unwrap();
+        let mut big = vec![0xEE; 5000];
+        big.extend_from_slice(&real);
+        let got = dec.feed(&big);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].payload, b"ok");
+        assert!(dec.discarded_bytes >= 5000 - 1024);
     }
 }

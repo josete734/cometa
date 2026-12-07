@@ -278,8 +278,8 @@ impl Link {
             Ok(s) => s,
             Err(_) => return false,
         };
-        // 16 MB: las ráfagas IDR de ~100 paquetes HEVC no se caen en Windows.
-        let _ = sock.set_recv_buffer_size(16 * 1024 * 1024);
+        // 16 MB en Windows; escalera descendente para macOS (kern.ipc.maxsockbuf ~7 MB devuelve ENOBUFS).
+        set_best_recv_buffer(&sock);
         // Fijar la IP de origen a la subred del dron evita que una VPN u otra NIC se lleve el tráfico.
         let bind_addr = self
             .bind_ip
@@ -713,8 +713,16 @@ impl PcapWriter {
     }
 }
 
+fn set_best_recv_buffer(sock: &Socket) {
+    for mb in [16usize, 8, 4, 2, 1] {
+        if sock.set_recv_buffer_size(mb * 1024 * 1024).is_ok() {
+            break;
+        }
+    }
+}
+
 /// Prueba con sockets reales para `--selftest`: en Windows, enviar a un puerto cerrado
-/// deja un WSAECONNRESET (10054) pendiente; `pump` debe absorberlo y seguir recibiendo.
+/// desde el propio socket deja un WSAECONNRESET (10054) pendiente; `pump` debe absorberlo y seguir recibiendo.
 pub fn udp_loopback_check() -> Result<String, String> {
     let peer = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let probe = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
@@ -730,8 +738,9 @@ pub fn udp_loopback_check() -> Result<String, String> {
         None,
     );
     link.attach_socket(sock);
-    let probe2 = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    probe2
+    link.sock
+        .as_ref()
+        .unwrap()
         .send_to(b"x", ("127.0.0.1", closed_port))
         .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(50));
@@ -908,5 +917,31 @@ mod tests {
     fn loopback_check_passes() {
         let msg = udp_loopback_check().unwrap();
         assert!(msg.starts_with("udp ok"));
+    }
+
+    #[test]
+    fn recv_buffer_ladder_allocates_at_least_one_mib() {
+        let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)).unwrap();
+        set_best_recv_buffer(&sock);
+        let got = sock.recv_buffer_size().unwrap();
+        assert!(
+            got >= 1024 * 1024,
+            "SO_RCVBUF demasiado pequeño ({got} B): riesgo de caída en IDR 1080p"
+        );
+    }
+
+    #[test]
+    fn pcap_limit_stops_cleanly_without_breaking_link() {
+        let dir = std::env::temp_dir().join(format!("cometa-pcap-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cap.pcap");
+        let mut cap = PcapWriter::new(&path).unwrap();
+        cap.bytes = PcapWriter::MAX_BYTES;
+        let local: SocketAddr = "192.168.2.20:5000".parse().unwrap();
+        let drone: SocketAddr = "192.168.2.1:9003".parse().unwrap();
+        cap.write(&hello(1, 8), local, drone, true).unwrap();
+        assert!(cap.full);
+        assert_eq!(cap.packets, 0);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

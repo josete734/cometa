@@ -857,7 +857,10 @@ struct State {
     gimbal: Option<GimbalPos>,
     home: Option<HomePoint>,
     fc_ack: Option<(u8, Instant)>,
-
+    /// Último 0x03/0x2a enviado (takeoff/forceland/gohome): el ACK del FC no
+    /// ecoa el action, así que el handler de respuesta solo cuenta como
+    /// confirmación si el código coincide con el pending y llega pronto.
+    funcctrl_pending: Option<u8>,
     dseq: u16,
     wdseq: u32,
     sub_ctr: u8,
@@ -948,6 +951,7 @@ impl State {
             gimbal: None,
             home: None,
             fc_ack: None,
+            funcctrl_pending: None,
             dseq: 0xE600,
             wdseq: 1,
             sub_ctr: 2,
@@ -1353,14 +1357,31 @@ impl Engine {
             && !f.payload.is_empty()
         {
             let code = f.payload[0];
-            self.st.fc_ack = Some((code, Instant::now()));
+            // F1.5: un ACK de FORCE_LAND/GOHOME durante la ventana de despegue
+            // daría por confirmado un despegue sin respuesta. El ACK no ecoa el
+            // action, pero el FC responde al último comando dentro de ~100 ms:
+            // registrar el pending y el dseq del envío; el ACK solo cuenta si
+            // llega en esa ventanita.
+            let pending = self.st.funcctrl_pending;
+            self.st.funcctrl_pending = None;
+            let ok_for_takeoff = matches!(pending, Some(AUTO_FLY)) && code == 0x00;
+            self.st.fc_ack = if ok_for_takeoff {
+                Some((code, Instant::now()))
+            } else {
+                self.st.fc_ack
+            };
             let meaning = match code {
                 0x00 => "OK",
                 0x85 => "rechazado (sin GPS / no listo)",
                 _ => "ver HUD",
             };
             self.log(&format!(
-                "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning})"
+                "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning}){}",
+                if pending.is_none() {
+                    " (sin pending)"
+                } else {
+                    ""
+                }
             ));
         } else if f.cmd_set == 0x03 && f.cmd_id == 0x43 {
             if let Some(parsed) = decode_osd(&f.payload) {
@@ -2667,6 +2688,7 @@ impl Engine {
                 self.st.next_takeoff = Some(now + Duration::from_millis(50));
                 return;
             }
+            self.st.funcctrl_pending = Some(AUTO_FLY);
             self.st.takeoff_tries += 1;
             self.st.next_takeoff = Some(now + Duration::from_secs_f64(TAKEOFF_RETRY_S));
             self.log(if self.st.takeoff_tries == 1 {

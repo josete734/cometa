@@ -1348,6 +1348,7 @@ mod tests {
         assert!(!detail.contains("MiCasa_5G"));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn console_output_decodes_utf8_on_non_windows() {
         assert_eq!(decode_console_output("José".as_bytes()), "José");

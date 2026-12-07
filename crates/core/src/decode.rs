@@ -15,6 +15,7 @@
 //!     ritmo fijo (90000/fps), escritura atómica (.part + rename).
 
 use std::path::{Path, PathBuf};
+#[cfg(feature = "ffmpeg")]
 use std::sync::Arc;
 
 use crate::video::{strip_hevc_sei, Decoder, RgbFrame, VideoStats};

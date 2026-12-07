@@ -77,12 +77,28 @@ pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
 }
 
 /// output0 [1,300,6] (x1,y1,x2,y2,conf,clase; sin NMS) → cajas en el frame original, recortadas.
-pub fn postprocess(out: &[f32], r: f64, dw: i32, dh: i32, w: u32, h: u32, conf: f64) -> Vec<Box> {
+#[allow(clippy::too_many_arguments)]
+pub fn postprocess(
+    out: &[f32],
+    r: f64,
+    dw: i32,
+    dh: i32,
+    w: u32,
+    h: u32,
+    conf: f64,
+    class_filter: Option<usize>,
+) -> Vec<Box> {
     let mut boxes = Vec::new();
     for row in out.as_chunks::<6>().0 {
         let c = row[4] as f64;
         if c < conf {
             continue;
+        }
+        // La clase va en la columna 5 (YAML del modelo: 1 entrada por clase).
+        if let Some(only) = class_filter {
+            if row[5] as usize != only {
+                continue;
+            }
         }
         let (x1, y1, x2, y2) = (row[0] as f64, row[1] as f64, row[2] as f64, row[3] as f64);
         let bx1 = ((x1 - dw as f64) / r).clamp(0.0, w as f64);
@@ -258,7 +274,7 @@ impl Detector for OnnxDetector {
             .try_extract_array::<f32>()
             .map_err(|e| e.to_string())?;
         let flat: Vec<f32> = arr.iter().copied().collect();
-        Ok(postprocess(&flat, r, dw, dh, w, h, conf))
+        Ok(postprocess(&flat, r, dw, dh, w, h, conf, None))
     }
 }
 
@@ -663,15 +679,38 @@ mod tests {
     fn postprocess_maps_back_to_frame_coordinates() {
         // Una detección [1,6] con conf 0.9 en el tensor (sin letterbox).
         let out = [10.0f32, 10.0, 110.0, 60.0, 0.9, 0.0];
-        let boxes = postprocess(&out, 1.0, 0, 0, 200, 100, 0.25);
+        let boxes = postprocess(&out, 1.0, 0, 0, 200, 100, 0.25, None);
         assert_eq!(boxes.len(), 1);
         assert_eq!(boxes[0][..4], [10.0, 10.0, 110.0, 60.0]);
         assert!((boxes[0][4] - 0.9).abs() < 1e-6);
         // Por debajo del umbral no sale.
-        assert!(postprocess(&out, 1.0, 0, 0, 200, 100, 0.95).is_empty());
+        assert!(postprocess(&out, 1.0, 0, 0, 200, 100, 0.95, None).is_empty());
         // Caja degenerada fuera del frame: recortada y descartada si queda vacía.
         let outside = [-50.0f32, -50.0, -10.0, -10.0, 0.9, 0.0];
-        assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25).is_empty());
+        assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25, None).is_empty());
+    }
+
+    #[test]
+    fn postprocess_class_filter() {
+        // Dos detecciones: clase 0 y clase 1.
+        let out = [
+            10.0f32, 10.0, 110.0, 60.0, 0.9, 0.0, // clase 0
+            200.0, 200.0, 300.0, 260.0, 0.88, 1.0, // clase 1
+        ];
+        // Sin filtro → ambas.
+        assert_eq!(postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, None).len(), 2);
+        // Con Some(0) → solo la primera.
+        assert_eq!(
+            postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, Some(0)).len(),
+            1
+        );
+        // Con Some(1) → solo la segunda.
+        assert_eq!(
+            postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, Some(1)).len(),
+            1
+        );
+        // Con Some(5) (clase inexistente) → ninguna.
+        assert!(postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, Some(5)).is_empty());
     }
 
     #[test]

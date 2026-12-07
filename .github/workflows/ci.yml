@@ -50,7 +50,7 @@ jobs:
 
       - name: Locate FFmpeg dev de la Legion
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: |
           $dir = Get-ChildItem 'C:\Users\Usuario\ffmpeg-9.1-dev' -Directory | Select-Object -First 1 -ExpandProperty FullName
           if (-not $dir) { throw "No hay FFmpeg dev en la Legion" }

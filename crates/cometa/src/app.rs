@@ -132,6 +132,7 @@ pub struct CometaApp {
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
     pub llm_models: crate::menu::LlmModelsState,
     pub llm_key_input: String,
+    pub llm_model_input: String,
     pub llm_key_saved_flash: Option<bool>,
     /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
     /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
@@ -289,6 +290,7 @@ impl CometaApp {
             chat: crate::chat::ChatState::default(),
             llm_models: crate::menu::LlmModelsState::default(),
             llm_key_input: String::new(),
+            llm_model_input: String::new(),
             llm_key_saved_flash: None,
             hold_state: Mutex::new(None),
             detect_position: Arc::new(Mutex::new(None)),

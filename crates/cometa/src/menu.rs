@@ -1109,26 +1109,29 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     .font(proportional(10.0))
                     .color(MUT),
             );
-            let mut model = s.llm_model.clone();
+            // Buffer en app state: un `settings.clone()` por frame reseteaba el
+            // texto en cada frame y el usuario no podía escribir (bug raíz).
+            if app.llm_model_input.is_empty() && !s.llm_model.is_empty() {
+                app.llm_model_input = s.llm_model.clone();
+            }
             let hint = match s.llm_provider {
                 cometa_core::settings::LlmProvider::Openai => "gpt-5.5",
                 cometa_core::settings::LlmProvider::Anthropic => "claude-sonnet-4-5",
                 cometa_core::settings::LlmProvider::Ollama => "llama4",
-                _ => "",
+                _ => "escribe el id del modelo",
             };
-            let changed = ui
-                .add(
-                    egui::TextEdit::singleline(&mut model)
-                        .hint_text(hint)
-                        .font(mono(12.0))
-                        .desired_width(260.0),
-                )
-                .lost_focus()
-                && model != s.llm_model;
-            if changed {
-                app.edit_settings(|st| {
-                    st.llm_model = model.trim().to_string();
-                });
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut app.llm_model_input)
+                    .hint_text(hint)
+                    .font(mono(12.0))
+                    .desired_width(260.0),
+            );
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (resp.lost_focus() || (enter && resp.has_focus()))
+                && app.llm_model_input.trim() != s.llm_model
+            {
+                let m = app.llm_model_input.trim().to_string();
+                app.edit_settings(|st| st.llm_model = m);
             }
         });
         // API KEY del proveedor: campo password → fichero 0600 en la carpeta
@@ -1158,7 +1161,25 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                         .desired_width(300.0),
                 );
                 app.llm_key_input = keybuf;
-                if resp.changed() && !app.llm_key_input.trim().is_empty() {
+                // NUNCA guardar en `changed()`: eso borraba el campo en cada
+                // tecla y el usuario no podía escribir (bug real 8-dic). Se
+                // guarda al pulsar Enter, al salir del campo con texto, o con
+                // el botón GUARDAR.
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let quiere_guardar = (!app.llm_key_input.trim().is_empty())
+                    && (resp.lost_focus() || (enter && resp.has_focus()));
+                let boton = widgets::touch(
+                    ui,
+                    Vec2::new(110.0, 30.0),
+                    "GUARDAR",
+                    "",
+                    Kind::Primary,
+                    10.0,
+                    0.0,
+                    !app.llm_key_input.trim().is_empty(),
+                )
+                .clicked();
+                if quiere_guardar || boton {
                     let provider = s.llm_provider;
                     let k = app.llm_key_input.trim().to_string();
                     match cometa_core::llm::save_key_file(provider, &k) {
@@ -1180,13 +1201,18 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             let ok = cometa_core::llm::has_key_file(s.llm_provider)
                 || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
             ui.label(
-                egui::RichText::new(if ok {
-                    "✓ clave guardada (o variable de entorno preparada)"
-                } else {
-                    "pega tu API key arriba: se guarda en tu equipo, nunca en el repo"
+                egui::RichText::new(match (app.llm_key_saved_flash, ok) {
+                    (Some(true), _) => "✓ clave guardada: ya puedes elegir modelo",
+                    (Some(false), _) => "✗ no se pudo guardar la clave",
+                    (_, true) => "✓ clave lista (fichero local o variable de entorno)",
+                    (_, false) => "pega tu API key y pulsa GUARDAR (o Enter)",
                 })
                 .font(mono(11.0))
-                .color(if ok { GRN } else { AMB }),
+                .color(if ok || app.llm_key_saved_flash == Some(true) {
+                    GRN
+                } else {
+                    AMB
+                }),
             );
         } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
             ui.label(

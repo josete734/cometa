@@ -237,10 +237,10 @@ impl BleWriter for WinRtWriter {
         let shared = self.shared.clone();
         let data = data.to_vec();
         // El guard del mutex NO cruza el await (WinRT objects no Send): se clona la
-        // característica dentro de un bloque síncrono y se suelta antes del await.
-        let writer = {
-            let l = shared.link.lock().map_err(|e| format!("BLE: lock: {e}"))?;
-            l.writer.clone()
+        // característica síncronamente y se suelta antes del await.
+        let writer = match shared.link.lock() {
+            Ok(l) => l.writer.clone(),
+            Err(e) => return Box::pin(async move { Err(format!("BLE: lock: {e}")) }),
         };
         Box::pin(async move {
             let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;

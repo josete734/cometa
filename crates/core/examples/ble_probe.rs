@@ -97,14 +97,34 @@ async fn main() {
     println!("--- PASO 1: escucha pasiva 8 s ---");
     listen(&mut stream, 8, "pasiva").await;
 
-    if let Some(w) = writer {
-        println!("--- PASO 2: GetWifiMac 0x07/0x0C a fff5, escucha 10 s ---");
-        // Frame DUML corto con cabecera 0x55 0x1c sin CRC: el exchange real lo
-        // rechazaría por CRC, pero sirve para ver si el dron responde algo.
-        let g: Vec<u8> = vec![0x55, 0x1c, 0x07, 0x0c, 0x02, 0x07, 0x40, 0x00, 0x01, 0x00];
-        println!("  frame: {:02x?}", g);
-        let _ = periph.write(&w, &g, WriteType::WithoutResponse).await;
-        listen(&mut stream, 10, "getmac").await;
+    if let (Some(w), true) = (writer, true) {
+        println!("--- PASO 2: pairing REAL 0x07/0x45 (builder del crate + CRC), escucha 12 s ---");
+        let pkt = match cometa_core::ble::build_pair_pin_request(
+            0x0100,
+            "PROBEIDENT0000000000000000001",
+            cometa_core::ble::PAIR_MODEL_PRIMARY,
+        ) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("build pair: {e}");
+                let _ = periph.disconnect().await;
+                return;
+            }
+        };
+        let raw = match pkt.encode() {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("encode: {e}");
+                let _ = periph.disconnect().await;
+                return;
+            }
+        };
+        println!("  frame {} B: {:02x?}", raw.len(), raw);
+        for chunk in raw.chunks(20) {
+            let _ = periph.write(&w, chunk, WriteType::WithoutResponse).await;
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+        listen(&mut stream, 12, "pair").await;
     }
     let _ = periph.disconnect().await;
     println!("fin");

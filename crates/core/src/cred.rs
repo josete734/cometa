@@ -395,7 +395,6 @@ mod tests {
             println!("cand {} removable={}", root.display(), rem);
         }
         println!("flights_dir elegido: {}", flights_dir().display());
-        assert!(true);
     }
 
     #[test]

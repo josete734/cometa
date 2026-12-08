@@ -1,0 +1,54 @@
+# Changelog
+
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
+(siguiendo semver, cambios no compatibles suben el minor).
+
+## [0.2.0] — 2026-12-08
+
+### Añadido
+- **Gate de despegue por GPS (F1.9)**: exige ≥12 sats estables 10 s (configurable
+  con steppers en AJUSTES; 6-11 avisa sin bloquear, <6 bloquea como siempre).
+- **Perfiles de vuelo**: presets primer-vuelo/fauna/bosque + guardar como perfil
+  custom (hasta 8) con aplicación en caliente.
+- **Informe de vuelo**: `.md` automático al detener la sesión (duración, batería,
+  alt/dist/vel máx, avistamientos, incidencias WARN+).
+- **Banco de failsafes** (`--firefight`): 5 casos simulados contra el motor real,
+  31 checks PASS/FAIL sin dron.
+- **Decodificación por GPU**: D3D11VA en Windows con fallback automático a
+  software; `--sw-decode` y `hw=d3d11va|sw` en el heartbeat para A/B en campo.
+- **Datos en unidad extraíble**: REC/CSV/fotos/pcap/informes van a la primera
+  unidad removible conectada con fallback local; override en ajustes.
+- **REC HUD**: indicador ● parpadeante + cronómetro; tecla `R` alterna en caliente.
+- **Navegación por teclado**: F1-F6 para las pestañas; ayuda contextual en la
+  barra inferior; `R`/`K`/`H`/`M` sin ratón.
+- **Backend BLE WinRT** en Windows: MTU real del GattSession (btleplug hardcodea
+  20 y troceaba el frame de pairing — verificado en campo hasta vídeo).
+  btleplug sigue en macOS/Linux.
+
+### Corregido
+- CCCD duplicado en Windows (0x80650080 al suscribir fff4).
+- DRIVE_REMOVABLE (2, no 3) y raíz de unidad Windows tratada como sistema — los
+  datos de vuelo ya van a la microSD.
+- Colisión de mando por id bajo en sesión activa; chequeo de batería pisado en
+  el merge del GPS gate.
+
+## [0.1.0] — 2026-12-07
+
+### Añadido
+- Port completo de Cometa (ally-neo 1.7.2, Python) a Rust sin cambios funcionales.
+- Motor de sesión con protocolo DUML/SWUDP/WLM 0x51 verificado byte a byte con
+  capturas reales de un DJI Neo 1.
+- UI egui/eframe con renderer glow, HUD de vuelo, 6 pestañas y replay de CSV.
+- BLE QuickConnect GATT 0xFFF0 (btleplug), Wi-Fi oculto por netsh, mando
+  XInput/gilrs.
+- FAUNA: detección en vivo con ONNX (DirectML / CPU), avistamientos con foto +
+  GPS + JSON y pestaña propia.
+- HID de la Legion Go: aviso MANDO MUDO por interfaz de fabricante 0xFFA0.
+- `cometa --usb`: credenciales Wi-Fi del dron por USB-C (DUML bulk, nusb).
+- `cometa forest analizar`: análisis forestal offline (copas, NDVI/ExG,
+  world files) verificado contra el original.
+
+### Fuera de alcance (documentado)
+- Instalador Inno Setup del original (el port es un `.exe` portable).
+- Pipeline de DeepForest (Python): la entrada en Rust son predicciones JSON.
+- Descarga de medios por HTTP: desactivada como en el original.

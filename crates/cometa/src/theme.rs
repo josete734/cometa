@@ -72,13 +72,10 @@ pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
 pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
 pub const FONT_BODY: f32 = 13.0;
 pub const FONT_TITLE: f32 = 16.0;
-pub const FONT_DISPLAY: f32 = 24.0;
 /// Altura de la barra superior y de los raíles laterales.
 pub const BAR_H: f32 = 52.0;
-pub const RAIL_W: f32 = 148.0;
 /// Altura de cada pestaña en la columna del menú (>44 px: legible a 2 m).
 pub const TAB_ITEM_H: f32 = 52.0;
-pub const TEXT_SCALE_MAX: f32 = 1.35;
 
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -226,7 +223,6 @@ pub fn install(ctx: &egui::Context) {
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(12.0));
-    let _ = (FONT_SMALL, FONT_DISPLAY, BAR_H, RAIL_W, TEXT_SCALE_MAX);
     style.spacing.item_spacing = egui::vec2(SPACE_2, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
     // Legion Go: nada táctil por debajo de 38 px de alto.

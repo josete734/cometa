@@ -101,7 +101,7 @@ async fn main() {
         println!("--- PASO 2: pairing REAL 0x07/0x45 (builder del crate + CRC), escucha 12 s ---");
         let pkt = match cometa_core::ble::build_pair_pin_request(
             0x0100,
-            "PROBEIDENT0000000000000000001",
+            "PROBEIDENT000000000000000000000001",
             cometa_core::ble::PAIR_MODEL_PRIMARY,
         ) {
             Ok(p) => p,

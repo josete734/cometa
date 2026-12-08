@@ -677,9 +677,13 @@ mod tests {
         dec.off_hw();
         assert_eq!(dec.hw(), HwDecode::Off);
         assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
-        // Un decoder solo-garbage no decodifica nada pero no se rompe con hw activo=0.
+        // Un decoder solo-garbage no decodifica nada pero no se rompe: en Windows
+        // este decode_latest activa D3D11VA (hay GPU) — el modo hw lo refleja.
         let out = dec.decode_latest(&[0xAB; 64], None);
         assert!(out.is_none());
+        // Volver a software (frames_decoded==0 → detach seguro) y los stats van a 0.
+        dec.off_hw();
+        assert_eq!(dec.hw(), HwDecode::Off);
         assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
     }
 

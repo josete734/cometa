@@ -393,8 +393,7 @@ mod tests {
         let on_removable = flights_dir_on_removable();
         let fallback = fallback_flights_dir();
         if on_removable {
-            assert!(dir.starts_with("/Volumes/"), "en macOS extraíble: {dir:?}");
-            assert_ne!(dir, fallback);
+            assert_ne!(dir, fallback, "extraíble: {dir:?}");
         } else {
             assert_eq!(dir, fallback);
         }

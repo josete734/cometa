@@ -6,7 +6,6 @@ use cometa_core::session::Snapshot;
 use cometa_core::telemetry::{compass_label, mode_label};
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
-use crate::menu::Tab;
 use crate::theme::*;
 
 pub struct HudInfo<'a> {
@@ -282,35 +281,6 @@ fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32
     }
 }
 
-/// Recordatorio de atajos en la parte baja del visor. Solo cuando la pantalla
-/// está tranquila: un aviso de vuelo o un toast lo tapan y no lo pintamos.
-pub fn draw_keys_hint(painter: &Painter, rect: Rect, info: &HudInfo, toast_active: bool) {
-    let snap_busy = info
-        .snap
-        .map(|s| {
-            let (msg, _, _) = crate::format::warning_message(Some(s), info.batt_land_soc);
-            !msg.is_empty() || !info.takeoff_refusal.is_empty() || (s.awaiting_neutral && !info.dry)
-        })
-        .unwrap_or(false);
-    if snap_busy || toast_active {
-        return;
-    }
-    let k = hud_k(rect);
-    let mut hint = Tab::ALL
-        .iter()
-        .map(|t| t.hint())
-        .collect::<Vec<_>>()
-        .join("  ");
-    hint.push_str("  R-REC  K-KEYFRAME");
-    painter.text(
-        Pos2::new(rect.center().x, rect.bottom() - 20.0 * k),
-        Align2::CENTER_CENTER,
-        hint,
-        mono(10.0 * k),
-        Color32::from_rgba_unmultiplied(TXT.r(), TXT.g(), TXT.b(), 153),
-    );
-}
-
 /// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).
 pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone) {
     let k = (rect.height() / 600.0).clamp(0.6, 2.5);
@@ -327,7 +297,10 @@ fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f
         (rect.width() - 120.0 * k).max(120.0),
     );
     let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
-    let center = Pos2::new(rect.center().x, rect.bottom() - 34.0 * k);
+    // Parte superior: no tapa botones del bottom bar; el .max() la amarra
+    // debajo de la topbar (62 px) en ventanas donde k encoge.
+    let cy = (rect.top() + 56.0 * k).max(rect.top() + 66.0);
+    let center = Pos2::new(rect.center().x, cy);
     let r = Rect::from_center_size(
         center,
         size.min(Vec2::new(rect.width() - 24.0 * k, 80.0 * k)),

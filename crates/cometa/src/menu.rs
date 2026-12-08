@@ -268,7 +268,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(SPACE_3);
     widgets::section(ui, "CONECTAR", |ui| {
         if widgets::touch(
             ui,
@@ -316,7 +316,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(SPACE_3);
     widgets::section(ui, "OPCIONES AVANZADAS", |ui| {
         ui.horizontal(|ui| {
             let w = (ui.available_width() - 6.0) / 2.0;
@@ -353,7 +353,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(SPACE_3);
     widgets::section(ui, "WI-FI DEL DRON", |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -456,9 +456,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     let mut shown = 0usize;
     for (keys, draw) in groups {
         if show(keys) {
+            if shown > 0 {
+                ui.add_space(SPACE_3);
+            }
             shown += 1;
             draw(app, ui);
-            ui.add_space(space(2));
         }
     }
     let note = if shown == 0 {
@@ -1295,7 +1297,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 if on { BLU } else { MUT },
             );
         }
-        ui.add_space(space(2));
+        ui.add_space(SPACE_3);
         ui.horizontal(|ui| {
             if widgets::touch(
                 ui,
@@ -1357,7 +1359,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 });
         }
     }
-    ui.add_space(space(2));
+    ui.add_space(SPACE_3);
     widgets::section(ui, "ASIGNACIÓN", |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.0;

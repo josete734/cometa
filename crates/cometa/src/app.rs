@@ -28,11 +28,29 @@ use crate::controller::{ConnectEvent, ConnectKind, Controller};
 use crate::format;
 use crate::hud::{self, HudInfo};
 use crate::menu::{self, LogFilter, Tab};
-use crate::theme::{space, *};
+use crate::theme::{self, space, *};
 use crate::widgets::{self, Kind};
 
 const TOPBAR_H: f32 = 62.0;
 const TELE_H: f32 = 80.0;
+/// Separación entre celdas de telemetría y antes del bloque MANDO.
+const SIDE_GAP: f32 = 6.0;
+/// Franja inferior de la barra de telemetría reservada al hint de F-keys.
+const HINT_STRIP_H: f32 = 16.0;
+
+/// Valor de celda con unidad implícita: sin dato es «—», nunca un cero inventado.
+fn fmt_opt(v: Option<f64>, fmt: impl Fn(f64) -> String) -> String {
+    v.map(fmt).unwrap_or_else(|| format::format_cell(None))
+}
+
+/// Color de valor de celda: TXT con dato y enlace vivo, MUT si no.
+fn val_color(has: bool, lost: bool) -> Color32 {
+    if has && !lost {
+        TXT
+    } else {
+        MUT
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum ConfirmAction {
@@ -2188,11 +2206,13 @@ impl CometaApp {
                 [Pos2::new(cx - 16.0, y), Pos2::new(cx - 8.0, y)],
                 Stroke::new(1.0, MUT),
             );
-            p.text(
-                Pos2::new(cx - 20.0, y),
-                Align2::RIGHT_CENTER,
-                format!("{deg:.0}").replace('-', "−"),
-                mono(10.0),
+            let label = format!("{deg:.0}").replace('-', "−");
+            let gal = p.layout_no_wrap(label.clone(), mono(10.0), MUT);
+            // Ancla con ancho reservado: el texto nunca se recorta en raíles estrechos.
+            let anchor_x = (cx - 24.0).max(rect.left() + gal.size().x + 2.0);
+            p.galley(
+                Pos2::new(anchor_x - gal.size().x, y - gal.size().y / 2.0),
+                gal,
                 MUT,
             );
         }
@@ -2252,8 +2272,10 @@ impl CometaApp {
     fn draw_telemetry(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
         let w = rect.width();
-        let pad_w = (w * 0.13).clamp(120.0, 170.0);
-        let cells_w = w - pad_w;
+        // Respiro lateral igual que la tabbar superior (margin 12 + gap 8).
+        let side = 12.0;
+        let pad_w = (w * 0.13).clamp(130.0, 180.0);
+        let cells_w = w - 2.0 * side - pad_w - SIDE_GAP;
         let cw = cells_w / 6.0;
         let p = ui.painter_at(rect);
         p.hline(rect.x_range(), rect.top(), Stroke::new(1.0, G2));
@@ -2266,62 +2288,117 @@ impl CometaApp {
         let hdg = self.snapshot.heading_deg;
         let sats = self.snapshot.osd.as_ref().map(|o| o.sats);
         let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
-        let rows: [(&str, Option<String>, &str); 6] = [
-            ("ALTITUD", osd_h.map(|v| format!("{v:.1}")), "m"),
-            ("VELOCIDAD", spd.map(|v| format!("{:.1}", v * 3.6)), "km/h"),
-            ("VERTICAL", vs.map(|v| format!("{v:+.1}")), "m/s"),
-            ("DISTANCIA", dist.map(|v| format!("{v:.0}")), "m"),
+        // GPS: «12 sat» en verde si ok y ámbar si débil o sin casa; «—» si no hay dato.
+        let (gps_val, gps_color) = match sats {
+            Some(n) if !lost && n >= 6 && home => (format!("{n} sat"), GRN),
+            Some(n) => (format!("{n} sat"), AMB),
+            None => (format::format_cell(None), MUT),
+        };
+        let rows: [(&str, String, &str, Color32); 6] = [
+            (
+                "ALTITUD",
+                fmt_opt(osd_h, |v| format!("{v:.1}")),
+                "m",
+                val_color(osd_h.is_some(), lost),
+            ),
+            (
+                "VELOCIDAD",
+                fmt_opt(spd, |v| format!("{:.1}", v * 3.6)),
+                "km/h",
+                val_color(spd.is_some(), lost),
+            ),
+            (
+                "VERTICAL",
+                fmt_opt(vs, |v| format!("{v:+.1}")),
+                "m/s",
+                val_color(vs.is_some(), lost),
+            ),
+            (
+                "DISTANCIA",
+                fmt_opt(dist, |v| format!("{v:.0}")),
+                "m",
+                val_color(dist.is_some(), lost),
+            ),
             (
                 "RUMBO",
-                hdg.map(|v| format!("{v:03.0}°")),
+                hdg.map(|v| format!("{v:03.0}°"))
+                    .unwrap_or_else(|| format::format_cell(None)),
                 compass_label(hdg),
+                val_color(hdg.is_some(), lost),
             ),
-            (
-                "GPS",
-                sats.map(|v| v.to_string()),
-                if home { "sat · casa ✓" } else { "sat" },
-            ),
+            ("GPS", gps_val, if home { "casa" } else { "" }, gps_color),
         ];
-        for (i, (label, value, unit)) in rows.iter().enumerate() {
-            let x = rect.left() + i as f32 * cw;
-            if i > 0 {
-                p.vline(
-                    x,
-                    rect.top() + 10.0..=rect.bottom() - 10.0,
-                    Stroke::new(1.0, G2),
-                );
-            }
+        let label_font = mono(9.0);
+        let value_font = mono_bold(19.0);
+        // Las celdas dejan franja abajo para el hint de F-keys (P8): siempre
+        // visible, nunca flota sobre contenido. Única fuente: Tab::hint().
+        let cell_h = rect.height() - 8.0 - HINT_STRIP_H;
+        for (i, (label, value, unit, color)) in rows.iter().enumerate() {
+            let x = rect.left() + side + i as f32 * cw;
+            // Mini-caja por métrica, coherente con los paneles del resto de la app.
+            let cell = Rect::from_min_size(
+                Pos2::new(x, rect.top() + 8.0),
+                Vec2::new((cw - SIDE_GAP / 2.0).max(0.0), cell_h),
+            );
+            p.rect(
+                cell,
+                CornerRadius::same(RADIUS),
+                G1,
+                Stroke::new(1.0, G2),
+                StrokeKind::Inside,
+            );
             p.text(
-                Pos2::new(x + 14.0, rect.top() + 16.0),
+                Pos2::new(cell.left() + 10.0, cell.top() + 11.0),
                 Align2::LEFT_CENTER,
                 *label,
-                head(10.0),
+                label_font.clone(),
                 MUT,
             );
-            let text = format::format_cell(value.as_deref());
-            let color = if value.is_some() && !lost { TXT } else { MUT };
-            let font = head(22.0);
-            let galley = p.layout_no_wrap(text.clone(), font.clone(), color);
+            let galley = p.layout_no_wrap(value.clone(), value_font.clone(), *color);
             let vw = galley.size().x;
-            p.galley(Pos2::new(x + 14.0, rect.top() + 38.0), galley, color);
-            p.text(
-                Pos2::new(x + 18.0 + vw, rect.top() + 56.0),
-                Align2::LEFT_BOTTOM,
-                *unit,
-                mono(10.0),
-                MUT,
+            let unit_y = cell.top() + 24.0 + galley.size().y;
+            p.galley(
+                Pos2::new(cell.left() + 10.0, cell.top() + 24.0),
+                galley,
+                *color,
             );
+            if !unit.is_empty() {
+                p.text(
+                    Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y),
+                    Align2::LEFT_BOTTOM,
+                    *unit,
+                    mono(9.0),
+                    MUT,
+                );
+            }
         }
-        // Bloque del mando: dos cruces + qué se está enviando.
+        // Bloque del mando: dos cruces + qué se está enviando, alineado con el
+        // mismo margen lateral que las celdas y la tabbar superior.
         let (vals, (head_text, head_tone), (detail, detail_tone)) = format::sticks_view(
             Some(&self.snapshot),
             self.pad_reading.as_ref(),
             self.key_axes,
             self.pad_mute,
         );
-        let x0 = rect.left() + cells_w;
+        let hint = Tab::ALL
+            .iter()
+            .map(|t| t.hint())
+            .collect::<Vec<_>>()
+            .join("  ")
+            + "  R-REC  K-KEYFRAME";
         p.text(
-            Pos2::new(x0 + 12.0, rect.top() + 14.0),
+            Pos2::new(
+                rect.left() + side + cells_w / 2.0,
+                rect.bottom() - HINT_STRIP_H / 2.0 - 3.0,
+            ),
+            Align2::CENTER_CENTER,
+            hint,
+            mono(9.0),
+            Color32::from_rgba_unmultiplied(TXT.r(), TXT.g(), TXT.b(), 102),
+        );
+        let x0 = rect.left() + w - side - pad_w;
+        p.text(
+            Pos2::new(x0 + 12.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
             &head_text,
             head(10.0),
@@ -2334,8 +2411,8 @@ impl CometaApp {
                 (vals[2], vals[3])
             };
             let r = Rect::from_min_size(
-                Pos2::new(x0 + 10.0 + i as f32 * 58.0, rect.top() + 24.0),
-                Vec2::new(52.0, 34.0),
+                Pos2::new(x0 + 8.0 + i as f32 * 56.0, rect.top() + 22.0),
+                Vec2::new(50.0, 34.0),
             );
             p.rect(
                 r,
@@ -2366,7 +2443,7 @@ impl CometaApp {
             p.circle_filled(Pos2::new(px, py), 5.0, if moved { BLU } else { MUT });
         }
         p.text(
-            Pos2::new(x0 + 12.0, rect.top() + 64.0),
+            Pos2::new(x0 + 12.0, rect.top() + 62.0),
             Align2::LEFT_CENTER,
             theme_elide(ui, &detail, &mono(9.0), pad_w - 20.0),
             mono(9.0),
@@ -2403,10 +2480,6 @@ impl CometaApp {
                 dry: self.dry,
             };
             hud::draw(&ui.painter_at(rect), rect, &info);
-            if !self.menu_open && self.confirm.is_none() {
-                let toast_active = self.current_toast().is_some();
-                hud::draw_keys_hint(&ui.painter_at(rect), rect, &info, toast_active);
-            }
         }
         if !self.video_live && !self.menu_open {
             self.draw_connection_card(ui, rect);
@@ -2513,26 +2586,51 @@ impl CometaApp {
                             .max_height(body_h)
                             .show(ui, |ui| {
                                 ui.add_space(space(2));
+                                let now = ui.input(|i| i.time);
                                 ui.horizontal(|ui| {
                                     let col = (inner_w - 4.0 * 10.0) / 5.0;
-                                    for (name, ok) in stages {
+                                    let last_ok = stages
+                                        .iter()
+                                        .rposition(|(_, ok)| *ok)
+                                        .unwrap_or(usize::MAX);
+                                    for (i, (name, ok)) in stages.iter().enumerate() {
+                                        let (fill, line, fg) = if *ok {
+                                            let (bg, li, c) = Tone::Ok.colors();
+                                            (bg, Stroke::new(1.0, li), c)
+                                        } else if i == last_ok + 1 {
+                                            // Etapa activa: pulso a 2 Hz (mismo ritmo que blink_crit).
+                                            let a = if theme::blink_crit(now) { 1.0 } else { 0.45 };
+                                            (BLU_BG, Stroke::new(1.5, BLU.gamma_multiply(a)), BLU)
+                                        } else {
+                                            let (bg, li, c) = Tone::Off.colors();
+                                            (bg, Stroke::new(1.0, li), c)
+                                        };
+                                        let mark = if *ok {
+                                            " ✔"
+                                        } else if i == last_ok + 1 {
+                                            " …"
+                                        } else {
+                                            ""
+                                        };
                                         ui.allocate_ui_with_layout(
                                             Vec2::new(col, 30.0),
                                             Layout::top_down(egui::Align::Min),
                                             |ui| {
                                                 ui.label(
-                                                    RichText::new(name)
+                                                    RichText::new(format!("{name}{mark}"))
                                                         .font(mono_bold(9.0))
-                                                        .color(if ok { GRN } else { MUT }),
+                                                        .color(fg),
                                                 );
                                                 let (r, _) = ui.allocate_exact_size(
                                                     Vec2::new(col, 3.0),
                                                     Sense::hover(),
                                                 );
-                                                ui.painter().rect_filled(
+                                                ui.painter().rect(
                                                     r,
                                                     CornerRadius::ZERO,
-                                                    if ok { GRN } else { G2 },
+                                                    fill,
+                                                    line,
+                                                    StrokeKind::Inside,
                                                 );
                                             },
                                         );

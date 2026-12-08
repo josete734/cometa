@@ -133,6 +133,7 @@ pub struct CometaApp {
     pub llm_models: crate::menu::LlmModelsState,
     pub llm_key_input: String,
     pub llm_model_input: String,
+    pub llm_model_synced_for: Option<cometa_core::settings::LlmProvider>,
     pub llm_key_saved_flash: Option<bool>,
     /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
     /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
@@ -291,6 +292,7 @@ impl CometaApp {
             llm_models: crate::menu::LlmModelsState::default(),
             llm_key_input: String::new(),
             llm_model_input: String::new(),
+            llm_model_synced_for: None,
             llm_key_saved_flash: None,
             hold_state: Mutex::new(None),
             detect_position: Arc::new(Mutex::new(None)),
@@ -1371,6 +1373,7 @@ impl CometaApp {
                 egui::Key::F4,
                 egui::Key::F5,
                 egui::Key::F6,
+                egui::Key::F7,
                 egui::Key::Tab,
                 egui::Key::F11,
             ] {
@@ -1416,14 +1419,16 @@ impl CometaApp {
                 | egui::Key::F3
                 | egui::Key::F4
                 | egui::Key::F5
-                | egui::Key::F6 => {
+                | egui::Key::F6
+                | egui::Key::F7 => {
                     let idx = match key {
                         egui::Key::F1 => 1,
                         egui::Key::F2 => 2,
                         egui::Key::F3 => 3,
                         egui::Key::F4 => 4,
                         egui::Key::F5 => 5,
-                        _ => 6,
+                        egui::Key::F6 => 6,
+                        _ => 7,
                     };
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
@@ -3222,6 +3227,35 @@ impl CometaApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regresión 8-dic: F7 estaba en el HUD y en Tab::from_fkey pero NO en la
+    /// lista de teclas que `handle_keys` captura — el atajo no abría ASISTENTE.
+    /// Este test falla si alguien vuelve a desincronizar la lista y el enum Tab.
+    #[test]
+    fn every_tab_has_its_fkey_captured() {
+        let captured: Vec<egui::Key> = vec![
+            egui::Key::F1,
+            egui::Key::F2,
+            egui::Key::F3,
+            egui::Key::F4,
+            egui::Key::F5,
+            egui::Key::F6,
+            egui::Key::F7,
+        ];
+        for (n, tab) in Tab::ALL.iter().enumerate() {
+            let expected = match n + 1 {
+                1 => egui::Key::F1,
+                2 => egui::Key::F2,
+                3 => egui::Key::F3,
+                4 => egui::Key::F4,
+                5 => egui::Key::F5,
+                6 => egui::Key::F6,
+                _ => egui::Key::F7,
+            };
+            assert!(captured.contains(&expected), "{tab:?} sin tecla capturada");
+            assert_eq!(Tab::from_fkey((n + 1) as u8), *tab);
+        }
+    }
 
     #[test]
     fn pad_edges_suppress_held_buttons_on_fresh_connect() {

@@ -229,8 +229,10 @@ pub fn stepper(
         if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
             changed = Some((value - step).clamp(lo, hi));
         }
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(avail - 2.0 * (bw + 12.0), h), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new((avail - 2.0 * (bw + 12.0)).max(40.0), h),
+            Sense::hover(),
+        );
         let painter = ui.painter_at(rect);
         painter.rect(
             rect,
@@ -258,7 +260,7 @@ pub fn stepper(
 pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool> {
     let mut changed = None;
     ui.horizontal(|ui| {
-        let width = ui.available_width() - 104.0;
+        let width = (ui.available_width() - 104.0).max(120.0);
         ui.allocate_ui_with_layout(
             Vec2::new(width, 46.0),
             egui::Layout::top_down(egui::Align::Min),

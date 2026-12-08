@@ -618,6 +618,11 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             .clicked()
             {
                 app.edit_settings(|s| s.apply_flight_profile(&p));
+                // El perfil puede encender/apagar FAUNA: aplicar al detector real
+                // (antes el switch decía ON y no detectaba nada — B5).
+                if let Some(det) = &app.detection {
+                    det.apply(app.settings.detect, app.settings.detect_conf);
+                }
                 app.toast(format!("Perfil «{}» aplicado", p.name), Tone::Ok);
             }
         }
@@ -1017,7 +1022,17 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .clicked()
                 {
                     let provider = p;
-                    app.edit_settings(|st| st.llm_provider = provider);
+                    app.edit_settings(|st| {
+                        if st.llm_provider != provider {
+                            st.llm_provider = provider;
+                            st.llm_model.clear(); // modelo de otro proveedor no vale
+                        }
+                    });
+                    app.llm_model_input.clear();
+                    app.llm_model_synced_for = Some(provider);
+                    app.llm_key_input.clear();
+                    app.llm_key_saved_flash = None;
+                    *app.llm_models.error.lock().unwrap() = None;
                 }
             }
         });
@@ -1111,8 +1126,11 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             );
             // Buffer en app state: un `settings.clone()` por frame reseteaba el
             // texto en cada frame y el usuario no podía escribir (bug raíz).
-            if app.llm_model_input.is_empty() && !s.llm_model.is_empty() {
+            // Sincroniza el buffer SOLO al entrar o cambiar de proveedor: con
+            // `if is_empty()` el texto viejo reaparecía en cada frame al borrar.
+            if app.llm_model_synced_for != Some(s.llm_provider) {
                 app.llm_model_input = s.llm_model.clone();
+                app.llm_model_synced_for = Some(s.llm_provider);
             }
             let hint = match s.llm_provider {
                 cometa_core::settings::LlmProvider::Openai => "gpt-5.5",
@@ -1969,6 +1987,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             ui.set_min_height(body_h);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
+                .stick_to_bottom(true)
                 .max_height(body_h)
                 .show(ui, |ui| {
                     if app.chat.history.is_empty() && !app.chat.streaming() {

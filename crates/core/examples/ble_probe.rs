@@ -74,6 +74,17 @@ async fn listen_count(
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--print-frame") {
+        let pkt = cometa_core::ble::build_pair_pin_request(
+            0x0100,
+            "P000000000000000000000000000000A",
+            cometa_core::ble::PAIR_MODEL_PRIMARY,
+        )
+        .unwrap();
+        let raw = pkt.encode().unwrap();
+        println!("{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        return;
+    }
     let manager = Manager::new().await.unwrap();
     let adapter = manager.adapters().await.unwrap().into_iter().next().unwrap();
     let Some(periph) = find_neo(&adapter).await else {

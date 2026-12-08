@@ -170,8 +170,8 @@ fn removable_candidates() -> Vec<(PathBuf, bool)> {
         let letter = (b'A' + i as u8) as char;
         let root = PathBuf::from(format!("{letter}:\\"));
         let query: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
-        // DRIVE_REMOVABLE = 3 (no está en windows-sys 0.101)
-        let removable = unsafe { GetDriveTypeW(query.as_ptr()) } == 3;
+        // DRIVE_REMOVABLE = 2 (no está en windows-sys 0.101; 3 es DRIVE_FIXED)
+        let removable = unsafe { GetDriveTypeW(query.as_ptr()) } == 2;
         out.push((root, removable));
     }
     out

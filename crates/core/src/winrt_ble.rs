@@ -18,6 +18,7 @@ use crate::ble::{
     BleWriter, StatusFn, PAIR_MODEL_PRIMARY,
 };
 use crate::cred::{self, WifiCredentials};
+use std::collections::BTreeMap;
 use std::future::IntoFuture as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -40,33 +41,56 @@ fn err(e: &windows::core::Error) -> String {
     format!("{e} (0x{hres:08x})")
 }
 
-/// (nombre, dirección mac u64) de cada DJI Neo visible en la caché de
-/// enumeración del sistema.
-pub async fn scan_neos() -> Result<Vec<(String, u64)>, String> {
-    let devs = DeviceInformation::FindAllAsync()
-        .map_err(|e| format!("BLE: escaneo: {}", err(&e)))?
-        .await
-        .map_err(|e| format!("BLE: escaneo.await: {}", err(&e)))?;
+/// (nombre, dirección mac u64) de cada DJI Neo visible. Scan ACTIVO con
+/// BluetoothLEAdvertisementWatcher (la enumeración en caché no descubre Neos
+/// recién encendidos) durante ~el timeout pedido.
+pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> {
+    let watcher =
+        BluetoothLEAdvertisementWatcher::new().map_err(|e| format!("BLE: watcher: {}", err(&e)))?;
+    // Modo activo: pide scan response (el nombre completo del Neo vive ahí).
+    let _ = watcher.ScanningMode(1); // 1 = Active
+    let found: Arc<std::sync::Mutex<BTreeMap<u64, String>>> =
+        Arc::new(std::sync::Mutex::new(BTreeMap::new()));
+    let found2 = found.clone();
+    let token = watcher
+        .Received(&TypedEventHandler::<
+            BluetoothLEAdvertisementWatcher,
+            windows::Devices::Bluetooth::Advertisement::BluetoothLEAdvertisementReceivedEventArgs,
+        >::new(move |_w, args| {
+            let Some(args) = args.ok() else { return Ok(()) };
+            let Ok(addr) = args.BluetoothAddress() else {
+                return Ok(());
+            };
+            let name = args
+                .Advertisement()
+                .ok()
+                .and_then(|a| a.LocalName().ok())
+                .map(|n| n.to_string())
+                .unwrap_or_default();
+            let name_up = name.to_uppercase();
+            if name_up.contains("DJI") || name_up.contains("NEO") {
+                if let Ok(mut m) = found2.lock() {
+                    let e = m.entry(addr).or_default();
+                    if e.is_empty() {
+                        *e = name;
+                    }
+                }
+            }
+            Ok(())
+        }))
+        .map_err(|e| format!("BLE: watcher.received: {}", err(&e)))?;
+    watcher
+        .Start()
+        .map_err(|e| format!("BLE: watcher.start: {}", err(&e)))?;
+    tokio::time::sleep(timeout.max(Duration::from_secs(4))).await;
+    let _ = watcher.Stop();
+    let _ = watcher.RemoveReceived(token);
     let mut out = Vec::new();
-    let size = devs.Size().map_err(|e| err(&e))?;
-    for i in 0..size {
-        let d = devs.GetAt(i).map_err(|e| err(&e))?;
-        let name = d.Name().map(|n| n.to_string()).unwrap_or_default();
-        if !(name.contains("DJI") || name.contains("NEO")) {
-            continue;
-        }
-        let id = d.Id().map(|s| s.to_string()).unwrap_or_default();
-        // id de BLE: "BluetoothLE#BluetoothLE04:a8:5a:23:38:9f-…" — primer MAC de 12 hex.
-        let mac = id
-            .split(['-', ':'])
-            .find(|s| s.len() == 12 && s.chars().all(|c| c.is_ascii_hexdigit()))
-            .and_then(|s| u64::from_str_radix(s, 16).ok());
-        if let Some(addr) = mac {
-            out.push((name, addr));
+    if let Ok(m) = found.lock() {
+        for (addr, name) in m.iter() {
+            out.push((name.clone(), *addr));
         }
     }
-    out.sort();
-    out.dedup();
     Ok(out)
 }
 
@@ -130,6 +154,12 @@ impl WinRtLink {
             .map_err(|e| format!("BLE: servicios: {}", err(&e)))?
             .await
             .map_err(|e| format!("BLE: servicios.await: {}", err(&e)))?;
+        if services.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
+            return Err(format!(
+                "BLE: servicios no accesibles ({:?}) — ¿el dron sigue despierto?",
+                services.Status().map_err(|e| err(&e))
+            ));
+        }
         let svc_list = services
             .Services()
             .map_err(|e| format!("BLE: servicios.list: {}", err(&e)))?;
@@ -299,46 +329,96 @@ pub fn pair_and_get_wifi(
     let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
 
     runtime.block_on(async move {
-        let target = if let Some(addr_str) = &opts.address {
-            let hex = addr_str.replace(':', "");
-            u64::from_str_radix(&hex, 16).ok()
-        } else {
-            emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
-            let list = scan_neos().await?;
-            if list.is_empty() {
-                return Err(
-                    "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
-                        .to_string(),
-                );
+        // Cola de candidatos: dirección fija o los del scan, NEO primero y hasta 3
+        // (btleplug hacía lo mismo en ble.rs; un "DJI Mic" cacheado no debe bloquear).
+        let candidates: Vec<u64> = match &opts.address {
+            Some(addr_str) => {
+                let hex = addr_str.replace(':', "");
+                u64::from_str_radix(&hex, 16).into_iter().collect()
             }
-            list.first().map(|(_, a)| *a)
+            None => {
+                emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
+                let mut list = scan_neos(opts.scan_timeout).await?;
+                list.sort_by_key(|(name, _)| (!name.to_uppercase().contains("NEO"), name.clone()));
+                list.into_iter().map(|(_, a)| a).take(3).collect()
+            }
         };
-        let Some(addr) = target else {
-            return Err("BLE: dirección del dron no válida".into());
-        };
-        emit(
-            &on_status,
-            "ble_connect",
-            &format!("BLE: conectando a DJI ({addr:012x})..."),
-        );
+        if candidates.is_empty() {
+            return Err(
+                "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
+                    .to_string(),
+            );
+        }
 
-        let (link, sys_rx) = WinRtLink::connect_and_subscribe(addr).await?;
-        let link = Arc::new(Mutex::new(link));
-        let rx = bridge_to_tokio(sys_rx);
-        let shared = Arc::new(WinRtShared { link: link.clone() });
-        let writer = WinRtWriter { shared };
-        let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
-        let out: Result<WifiCredentials, String> = {
-            let flow = async {
+        let mut out: Result<WifiCredentials, String> = Err("BLE: sin intento de conexión".into());
+        let mut link_holder: Option<Arc<Mutex<WinRtLink>>> = None;
+        for (idx, addr) in candidates.iter().enumerate() {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("Emparejamiento BLE cancelado".into());
+            }
+            emit(
+                &on_status,
+                "ble_connect",
+                &format!("BLE: conectando a DJI ({addr:012x})..."),
+            );
+            let (link, sys_rx) = match WinRtLink::connect_and_subscribe(*addr).await {
+                Ok(x) => x,
+                Err(e) => {
+                    out = Err(e);
+                    continue;
+                }
+            };
+            let link = Arc::new(Mutex::new(link));
+            let rx = bridge_to_tokio(sys_rx);
+            let shared = Arc::new(WinRtShared { link: link.clone() });
+            let writer = WinRtWriter { shared };
+            let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
+            let attempt = async {
                 pair_and_read(&mut ex, &ident, PAIR_MODEL_PRIMARY, opts, &on_status).await
             };
-            flow.await.map_err(|e| e.msg().to_string())
-        };
-        if let Ok(l) = link.lock() {
-            l.stop();
+            // Sondeo de cancelación mientras corre el flujo (el botón puede esperar 35 s).
+            let result = tokio::select! {
+                r = attempt => r,
+                _ = wait_cancel(cancel) => {
+                    Err(FlowError::from("Emparejamiento BLE cancelado".to_string()))
+                }
+            };
+            link_holder = Some(link);
+            match result {
+                Ok(creds) => {
+                    let _ = cred::save_credentials(&creds, None);
+                    emit(
+                        &on_status,
+                        "ble_done",
+                        &format!("BLE OK: SSID={} (guardado en caché).", creds.ssid),
+                    );
+                    out = Ok(creds);
+                    break;
+                }
+                Err(e) => {
+                    out = Err(e.msg().to_string());
+                    if idx + 1 < candidates.len() {
+                        emit(&on_status, "ble_retry", "BLE: probando otro candidato...");
+                    }
+                }
+            }
+        }
+        if let Some(l) = &link_holder {
+            if let Ok(l) = l.lock() {
+                l.stop();
+            }
         }
         out
     })
+}
+
+async fn wait_cancel(cancel: &AtomicBool) {
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn emit(on_status: &Option<StatusFn>, stage: &str, msg: &str) {

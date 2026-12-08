@@ -580,12 +580,10 @@ impl<W: BleWriter> BleExchange<W> {
         }
         let raw = pkt.encode()?;
         let raw_limit = self.writer.max_write_without_response_size();
-        let limit = if (20..=500).contains(&raw_limit) {
-            raw_limit
-        } else {
-            20
-        }
-        .min(MAX_WRITE_CHUNK);
+        // Clamp (no fallback a 20): con MTU real > 500 se escribe en chunks de 500;
+        // con WinRT (510) el frame de pairing de ~56 B sale en UN write. El fallback
+        // a 20 que había aquí troceaba el frame y el Neo lo descartaba en silencio.
+        let limit = raw_limit.clamp(20, MAX_WRITE_CHUNK);
         let mut off = 0;
         while off < raw.len() {
             let end = (off + limit).min(raw.len());

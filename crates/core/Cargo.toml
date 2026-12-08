@@ -31,6 +31,7 @@ nusb = "0.2"
 windows-sys.workspace = true
 windows = { version = "0.62", features = [
   "Devices_Bluetooth",
+  "Devices_Bluetooth_Advertisement",
   "Devices_Enumeration",
   "Foundation",
   "Storage_Streams",

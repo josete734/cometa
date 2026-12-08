@@ -1131,12 +1131,10 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 });
             }
         });
-        // Nombre de la env var de la key (jamás la key).
-        if matches!(
-            s.llm_provider,
-            cometa_core::settings::LlmProvider::Openai
-                | cometa_core::settings::LlmProvider::Anthropic
-        ) {
+        // Nombre de la env var de la key (jamás la key). Todos los proveedores
+        // con clave (OpenAI/Anthropic/QDiv0/NaN) — B1 de la auditoría: el flujo
+        // era imposible de completar desde la UI para QDiv0/NaN.
+        if cometa_core::llm::provider_needs_key(s.llm_provider) {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("VARIABLE DE ENTORNO DE LA CLAVE")
@@ -1144,10 +1142,17 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                         .color(MUT),
                 );
                 let mut env = s.llm_api_key_env.clone();
+                let hint = match s.llm_provider {
+                    cometa_core::settings::LlmProvider::Openai => "OPENAI_API_KEY",
+                    cometa_core::settings::LlmProvider::Anthropic => "ANTHROPIC_API_KEY",
+                    cometa_core::settings::LlmProvider::Qdiv0 => "QDIV0_API_KEY",
+                    cometa_core::settings::LlmProvider::Nan => "NAN_API_KEY",
+                    _ => "",
+                };
                 let changed = ui
                     .add(
                         egui::TextEdit::singleline(&mut env)
-                            .hint_text("OPENAI_API_KEY o ANTHROPIC_API_KEY")
+                            .hint_text(format!("{hint} o el nombre de tu variable").as_str())
                             .font(mono(12.0))
                             .desired_width(260.0),
                     )
@@ -1177,7 +1182,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .font(proportional(10.0))
                 .color(MUT),
             );
-        } else {
+        } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
             ui.label(
                 egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
                     .font(proportional(10.0))

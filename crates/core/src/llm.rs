@@ -23,6 +23,14 @@ para manipular hardware. Si el usuario pide algo que tocaría el vuelo (despegar
 recuerda que esas acciones se hacen desde la UI de Cometa y no mediante tu respuesta. \
 Responde en español, conciso y técnico.";
 
+/// ¿El proveedor exige API key? (Ollama local no; QDiv0/NaN sí).
+pub fn provider_needs_key(provider: LlmProvider) -> bool {
+    matches!(
+        provider,
+        LlmProvider::Openai | LlmProvider::Anthropic | LlmProvider::Qdiv0 | LlmProvider::Nan
+    )
+}
+
 /// Un turno de conversación (el historial lo guarda la UI, aquí no hay estado).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatRole {

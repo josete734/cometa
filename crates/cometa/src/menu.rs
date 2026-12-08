@@ -1013,7 +1013,7 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
 /// La clave nunca se escribe aquí: vive en el entorno o keychain del SO.
 fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "ASISTENTE (COPILOTO LLM)", |ui| {
+    widgets::section(ui, "ASISTENTE", |ui| {
         ui.label(
             egui::RichText::new(
                 "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
@@ -1132,9 +1132,11 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         });
         if let Some(e) = &models_err {
             ui.label(
-                egui::RichText::new(format!("⚠ no pude listar: {e} — escribe el modelo a mano"))
-                    .font(mono(FONT_SMALL))
-                    .color(AMB),
+                egui::RichText::new(format!(
+                    "No se pudo listar ({e}). Escribe el modelo a mano."
+                ))
+                .font(mono(FONT_SMALL))
+                .color(AMB),
             );
         }
         // Fallback manual: sigue operativo siempre (p. ej. modelo nuevo aún
@@ -1242,10 +1244,10 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
             ui.label(
                 egui::RichText::new(match (app.llm_key_saved_flash, ok) {
-                    (Some(true), _) => "✓ clave guardada: ya puedes elegir modelo",
-                    (Some(false), _) => "✗ no se pudo guardar la clave",
-                    (_, true) => "✓ clave lista (fichero local o variable de entorno)",
-                    (_, false) => "pega tu API key y pulsa GUARDAR (o Enter)",
+                    (Some(true), _) => "Clave guardada. Ya puedes elegir modelo.",
+                    (Some(false), _) => "No se pudo guardar la clave.",
+                    (_, true) => "Clave lista (fichero local o variable de entorno).",
+                    (_, false) => "Pega la clave y pulsa GUARDAR.",
                 })
                 .font(mono(FONT_SMALL))
                 .color(if ok || app.llm_key_saved_flash == Some(true) {
@@ -1446,9 +1448,13 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
     let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
     ui.label(
-        egui::RichText::new(format!("{duration:.1} s · {} muestras", xs.len()))
-            .font(mono(FONT_LABEL))
-            .color(MUT),
+        egui::RichText::new(format!(
+            "{} · {} muestras",
+            cometa_core::telemetry::fmt_clock(Some(duration)),
+            xs.len()
+        ))
+        .font(mono(FONT_LABEL))
+        .color(MUT),
     );
 }
 
@@ -1508,9 +1514,9 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         .collect();
     ui.label(
         egui::RichText::new(match (reading, slot) {
-            (Some(_), Some(slot)) => format!("● MANDO CONECTADO · XInput #{slot}"),
-            (Some(_), None) => "● MANDO CONECTADO".to_string(),
-            (None, _) => "● SIN MANDO (XInput)".to_string(),
+            (Some(_), Some(slot)) => format!("Mando conectado · XInput {slot}"),
+            (Some(_), None) => "Mando conectado".to_string(),
+            (None, _) => "Sin mando".to_string(),
         })
         .font(head(13.0))
         .color(if reading.is_some() { GRN } else { AMB }),
@@ -1525,7 +1531,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
     if cfg!(windows) {
         ui.label(
             egui::RichText::new(format!(
-                "HID Legion: {} · MOVIDO RECIENTEMENTE: {}",
+                "Legion HID: {} · movimiento reciente: {}",
                 cometa_core::legion_hid::status_text(),
                 if cometa_core::legion_hid::moved_recently(1.0) {
                     "sí"
@@ -1849,7 +1855,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     if have {
                         m.full_label()
                     } else {
-                        "onnx no descargado"
+                        "modelo no descargado"
                     },
                     kind,
                     11.0,
@@ -1876,7 +1882,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             } else {
                 let (_, ts, fps) = det.latest();
                 if ts > 0.0 {
-                    format!("activa · {fps:.1} inferencias/s")
+                    format!("activa · {fps:.1} por segundo")
                 } else {
                     "activa · esperando vídeo".into()
                 }
@@ -1954,7 +1960,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
 fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     let env = app.settings.llm_api_key_env.clone();
     if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
-        widgets::section(ui, "ASISTENTE (COPILOTO)", |ui| {
+        widgets::section(ui, "ASISTENTE", |ui| {
             ui.label(
                 egui::RichText::new("Sin configurar")
                     .font(head(FONT_TITLE))
@@ -1991,7 +1997,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     }
     ui.label(
         egui::RichText::new(format!(
-            "COPILOTO · {} · {}",
+            "ASISTENTE · {} · {}",
             app.settings.llm_provider.label(),
             if app.settings.llm_model.is_empty() {
                 "modelo sin configurar"
@@ -2043,7 +2049,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                             chat_bubble(ui, ChatRole::Assistant, &p);
                         } else {
                             ui.label(
-                                egui::RichText::new("● pensando…")
+                                egui::RichText::new("● Pensando…")
                                     .font(mono(FONT_SMALL))
                                     .color(MUT),
                             );
@@ -2104,7 +2110,7 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
     ui.add_space(space(1));
     let (label, color) = match role {
         ChatRole::User => ("TÚ", BLU),
-        ChatRole::Assistant => ("COPILOTO", GRN),
+        ChatRole::Assistant => ("ASISTENTE", GRN),
     };
     ui.label(egui::RichText::new(label).font(mono_bold(9.0)).color(color));
     ui.label(

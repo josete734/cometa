@@ -54,21 +54,18 @@ async fn listen_count(
     let mut count = 0usize;
     while t0.elapsed() < Duration::from_secs(secs) {
         let next = poll_fn(|cx| stream.as_mut().poll_next(cx));
-        match tokio::time::timeout(Duration::from_millis(150), next).await {
-            Ok(Some(n)) => {
-                count += 1;
-                println!(
-                    "[{}][{:>5} ms] {} : {:02x?}",
-                    label,
-                    t0.elapsed().as_millis(),
-                    n.uuid,
-                    n.value
-                );
-                if count > 40 {
-                    break;
-                }
+        if let Ok(Some(n)) = tokio::time::timeout(Duration::from_millis(150), next).await {
+            count += 1;
+            println!(
+                "[{}][{:>5} ms] {} : {:02x?}",
+                label,
+                t0.elapsed().as_millis(),
+                n.uuid,
+                n.value
+            );
+            if count > 40 {
+                break;
             }
-            _ => {}
         }
     }
     println!("[{label}] total: {count} notificaciones");

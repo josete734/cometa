@@ -28,7 +28,8 @@ fn main() {
     let mut n_pkts = 0usize;
     let mut n_frames = 0usize;
     let mut seen: BTreeMap<(u8, u8, u8, u8), usize> = BTreeMap::new();
-    let mut dump_first: HashMap<(u8, u8, u8, u8), (usize, Vec<u8>)> = HashMap::new();
+    type FrameDump = HashMap<(u8, u8, u8, u8), (usize, Vec<u8>)>;
+    let mut dump_first: FrameDump = HashMap::new();
     while t0.elapsed() < Duration::from_secs(secs) {
         match sock.recv(&mut buf) {
             Ok(n) => {

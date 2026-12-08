@@ -120,7 +120,7 @@ async fn main() {
             }
         };
         println!("  frame {} B: {:02x?}", raw.len(), raw);
-        for chunk in raw.chunks(20) {
+        for chunk in raw.chunks(240) {
             let _ = periph.write(&w, chunk, WriteType::WithoutResponse).await;
             tokio::time::sleep(Duration::from_millis(80)).await;
         }

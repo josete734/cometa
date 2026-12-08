@@ -203,7 +203,11 @@ pub fn paint_chip(
 /// mono pequeño y con el gris secundario (legible sobre cualquier fondo).
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let title = title.to_uppercase();
-    ui.label(egui::RichText::new(&title).font(mono_bold(11.0)).color(MUT));
+    ui.label(
+        egui::RichText::new(&title)
+            .font(mono_bold(FONT_SMALL))
+            .color(MUT),
+    );
     ui.painter().hline(
         ui.max_rect().x_range(),
         ui.cursor().top(),
@@ -226,11 +230,15 @@ pub fn stepper(
     fmt: &dyn Fn(f64) -> String,
 ) -> Option<f64> {
     let mut changed = None;
-    ui.label(egui::RichText::new(label).font(medium(12.0)).color(TXT));
+    ui.label(
+        egui::RichText::new(label)
+            .font(medium(FONT_CAPTION))
+            .color(TXT),
+    );
     if !hint.is_empty() {
         ui.label(
             egui::RichText::new(hint)
-                .font(proportional(10.0))
+                .font(proportional(FONT_LABEL))
                 .color(MUT),
         );
     }
@@ -257,7 +265,7 @@ pub fn stepper(
             rect.center(),
             Align2::CENTER_CENTER,
             fmt(value),
-            mono_bold(16.0),
+            mono_bold(FONT_TITLE),
             TXT,
         );
         if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
@@ -280,11 +288,15 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
                 // El texto debe ocupar el ancho reservado: si avanza por su
                 // min_rect (ancho real), el SÍ/NO de al lado cambia de columna.
                 ui.set_min_width(width);
-                ui.label(egui::RichText::new(label).font(medium(12.0)).color(TXT));
+                ui.label(
+                    egui::RichText::new(label)
+                        .font(medium(FONT_CAPTION))
+                        .color(TXT),
+                );
                 if !hint.is_empty() {
                     ui.label(
                         egui::RichText::new(hint)
-                            .font(proportional(10.0))
+                            .font(proportional(FONT_LABEL))
                             .color(MUT),
                     );
                 }

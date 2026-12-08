@@ -342,7 +342,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                     &format!("● {name}"),
                     if ok { Tone::Ok } else { Tone::Off },
                     24.0,
-                    head(10.0),
+                    head(FONT_LABEL),
                 );
             }
         });
@@ -354,7 +354,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(state.mark())
-                            .font(mono_bold(11.0))
+                            .font(mono_bold(FONT_SMALL))
                             .color(state.color()),
                     );
                     ui.label(
@@ -1509,7 +1509,11 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 18.0;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(title).font(head(12.0)).color(TXT));
+            ui.label(
+                egui::RichText::new(title)
+                    .font(head(FONT_CAPTION))
+                    .color(TXT),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(format!("máx {hi:.1} · mín {lo:.1}"))
@@ -1551,7 +1555,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             (Some(_), None) => "Mando conectado".to_string(),
             (None, _) => "Sin mando".to_string(),
         })
-        .font(head(13.0))
+        .font(head(FONT_BODY))
         .color(if reading.is_some() { GRN } else { AMB }),
     );
     if !other_slots.is_empty() {
@@ -1700,7 +1704,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 br.center(),
                 Align2::CENTER_CENTER,
                 *name,
-                mono_bold(10.0),
+                mono_bold(FONT_LABEL),
                 if on { BLU } else { MUT },
             );
         }
@@ -1787,7 +1791,11 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.add_sized(
                         Vec2::new(110.0, 18.0),
-                        egui::Label::new(egui::RichText::new(key).font(mono_bold(10.0)).color(TXT)),
+                        egui::Label::new(
+                            egui::RichText::new(key)
+                                .font(mono_bold(FONT_LABEL))
+                                .color(TXT),
+                        ),
                     );
                     ui.label(
                         egui::RichText::new(action)
@@ -2039,7 +2047,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                 &app.settings.llm_model
             }
         ))
-        .font(head(13.0))
+        .font(head(FONT_BODY))
         .color(TXT),
     );
     ui.label(
@@ -2181,7 +2189,11 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
         ChatRole::User => ("TÚ", BLU),
         ChatRole::Assistant => ("ASISTENTE", GRN),
     };
-    ui.label(egui::RichText::new(label).font(mono_bold(9.0)).color(color));
+    ui.label(
+        egui::RichText::new(label)
+            .font(mono_bold(FONT_LABEL))
+            .color(color),
+    );
     ui.label(
         egui::RichText::new(text)
             .font(proportional(FONT_CAPTION))

@@ -101,7 +101,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             } else {
                 Tone::Quiet.colors()
             };
-            let font = head(10.0 * k);
+            let font = head(FONT_LABEL * k);
             let galley = painter.layout_no_wrap(label, font, fg);
             let r = Rect::from_min_size(
                 Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 30.0 * k),
@@ -145,11 +145,11 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
                 rect.center(),
                 Align2::CENTER_CENTER,
                 "VÍDEO VIEJO — pulsa K (pedir keyframe)",
-                FontId::proportional(14.0 * k),
+                FontId::proportional(FONT_SUB * k),
                 Color32::WHITE,
             );
         }
-        let font = mono(10.0 * k);
+        let font = mono(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), TXT);
         let r = Rect::from_min_size(
             Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k),
@@ -160,7 +160,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     }
     if let Some(secs) = info.rec_secs {
         let label = format!("REC {}", fmt_secs(secs));
-        let font = mono_bold(10.0 * k);
+        let font = mono_bold(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), RED_HI);
         let dot_r = 3.5 * k;
         let gap = 5.0 * k;
@@ -186,7 +186,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     // Badge FAUNA: modelo activo bajo el REC (solo con la detección encendida).
     if let Some(model) = info.fauna_model {
         let label = format!("FAUNA · {model}");
-        let font = mono(10.0 * k);
+        let font = mono(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
         let r = Rect::from_min_size(
             Pos2::new(
@@ -250,12 +250,12 @@ fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool
             band.center(),
             Align2::CENTER_CENTER,
             msg,
-            head(17.0 * k),
+            head(FONT_TITLE * k),
             fg,
         );
         return;
     }
-    let font = head(13.0 * k);
+    let font = head(FONT_BODY * k);
     let galley = painter.layout_no_wrap(msg.to_string(), font.clone(), fg);
     let half = (galley.size().x / 2.0 + 20.0 * k).min(rect.width() / 2.0 - 8.0 * k);
     let band = Rect::from_center_size(
@@ -275,7 +275,7 @@ fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool
 
 fn draw_band(painter: &Painter, rect: Rect, msg: &str, tone: Tone, k: f32, y: f32) {
     let (fill, outline, fg) = tone.colors();
-    let font = head(12.0 * k);
+    let font = head(FONT_CAPTION * k);
     let galley = painter.layout_no_wrap(msg.to_string(), font, fg);
     let half = (galley.size().x / 2.0 + 16.0 * k).min(rect.width() / 2.0 - 8.0 * k);
     let band = Rect::from_center_size(
@@ -307,7 +307,7 @@ pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone)
 
 fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32) {
     let (fill, outline, fg) = tone.colors();
-    let font = proportional(13.0 * k);
+    let font = proportional(FONT_BODY * k);
     let galley = painter.layout(
         text.to_string(),
         font,
@@ -378,9 +378,9 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
                 Align2::CENTER_CENTER,
                 &label,
                 if cardinal {
-                    head(11.0 * k)
+                    head(FONT_SMALL * k)
                 } else {
-                    mono(10.0 * k)
+                    mono(FONT_LABEL * k)
                 },
                 if cardinal { TXT } else { MUT },
             );
@@ -396,7 +396,7 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
         Stroke::new(1.0, Color32::BLACK),
     ));
     let label = format!("{heading:03.0}° {}", compass_label(Some(heading)));
-    let font = mono_bold(10.0 * k);
+    let font = mono_bold(FONT_LABEL * k);
     let galley = painter.layout_no_wrap(label, font, TXT);
     let r = Rect::from_center_size(
         Pos2::new(cx, cy + 31.0 * k),
@@ -433,7 +433,7 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
                 Pos2::new(cx + a * cos + dy * sin, cy + a * sin - dy * cos),
                 Align2::CENTER_CENTER,
                 label,
-                mono(10.0 * k),
+                mono(FONT_LABEL * k),
                 TXT,
             );
         }
@@ -462,7 +462,7 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
     ];
     line(painter, &wings, TXT, 2.0);
     let label = format!("R {roll:+.0}°  P {pitch:+.0}°").replace('-', "−");
-    let font = mono(10.0 * k);
+    let font = mono(FONT_LABEL * k);
     let galley = painter.layout_no_wrap(label, font, TXT);
     let r = Rect::from_center_size(
         Pos2::new(cx, cy + 28.0 * k),

@@ -1775,7 +1775,7 @@ impl CometaApp {
                     r.left_top() + Vec2::new(4.0, 2.0),
                     Align2::LEFT_TOP,
                     format!("{:.0}%", b[4] * 100.0),
-                    mono(10.0),
+                    mono(FONT_LABEL),
                     AMB,
                 );
             }
@@ -1961,7 +1961,7 @@ impl CometaApp {
             Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
             Align2::LEFT_CENTER,
             "Cometa",
-            head(14.0),
+            head(FONT_SUB),
             TXT,
         );
         // Badge del driver activo según el método de la sesión (mspockets
@@ -1974,7 +1974,7 @@ impl CometaApp {
             Pos2::new(rect.left() + 32.0, rect.center().y + 9.0),
             Align2::LEFT_CENTER,
             badge,
-            mono(9.0),
+            mono(FONT_LABEL),
             MUT,
         );
     }
@@ -2000,12 +2000,12 @@ impl CometaApp {
         } else {
             (text, MUT)
         };
-        let sub = theme_elide(ui, &sub, &mono(9.0), rect.width() - 4.0);
+        let sub = theme_elide(ui, &sub, &mono(FONT_LABEL), rect.width() - 4.0);
         p.text(
             Pos2::new(rect.left() + 2.0, chip.bottom() + 9.0),
             Align2::LEFT_CENTER,
             sub,
-            mono(9.0),
+            mono(FONT_LABEL),
             sub_color,
         );
         let resp = ui.interact(rect, egui::Id::unique("link-chip"), Sense::click());
@@ -2129,7 +2129,7 @@ impl CometaApp {
             Pos2::new(x0 + 30.0, rect.center().y),
             Align2::LEFT_CENTER,
             soc.map(|s| format!("{s}%")).unwrap_or_else(|| "—".into()),
-            mono_bold(11.0),
+            mono_bold(FONT_SMALL),
             if soc.is_some() && state != "none" {
                 TXT
             } else {
@@ -2141,7 +2141,7 @@ impl CometaApp {
                 Pos2::new(rect.right() - 8.0, rect.center().y),
                 Align2::RIGHT_CENTER,
                 format!("{volts:.2} V"),
-                mono(10.0),
+                mono(FONT_LABEL),
                 MUT,
             );
         }
@@ -2150,7 +2150,7 @@ impl CometaApp {
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.add_space(2.0);
         ui.add_space(2.0); // margen lateral del título, igual que el padding del raíl
-        ui.label(RichText::new("VUELO").font(head(10.0)).color(MUT));
+        ui.label(RichText::new("VUELO").font(head(FONT_LABEL)).color(MUT));
         ui.add_space(2.0);
         let w = ui.available_width();
         let link = self.link_up();
@@ -2281,7 +2281,7 @@ impl CometaApp {
     fn draw_right_rail(&mut self, ui: &mut Ui) {
         ui.add_space(2.0);
         ui.add_space(2.0); // margen lateral del título, igual que el padding del raíl
-        ui.label(RichText::new("CÁMARA").font(head(10.0)).color(MUT));
+        ui.label(RichText::new("CÁMARA").font(head(FONT_LABEL)).color(MUT));
         ui.add_space(2.0);
         let w = ui.available_width();
         if widgets::touch(
@@ -2325,7 +2325,7 @@ impl CometaApp {
         ui.add_space(space(2));
         ui.label(
             RichText::new(format!("GIMBAL {:+.0}°", self.gimbal_target).replace('-', "−"))
-                .font(head(10.0))
+                .font(head(FONT_LABEL))
                 .color(MUT),
         );
         ui.add_space(2.0);
@@ -2380,7 +2380,7 @@ impl CometaApp {
                 Stroke::new(1.0, MUT),
             );
             let label = format!("{deg:.0}").replace('-', "−");
-            let gal = p.layout_no_wrap(label.clone(), mono(10.0), MUT);
+            let gal = p.layout_no_wrap(label.clone(), mono(FONT_LABEL), MUT);
             // Ancla con ancho reservado: el texto nunca se recorta en raíles estrechos.
             let anchor_x = (cx - 24.0).max(rect.left() + gal.size().x + 2.0);
             p.galley(
@@ -2501,8 +2501,8 @@ impl CometaApp {
             ),
             ("GPS", gps_val, if home { "casa" } else { "" }, gps_color),
         ];
-        let label_font = mono(9.0);
-        let value_font = mono_bold(19.0);
+        let label_font = mono(FONT_LABEL);
+        let value_font = mono_bold(FONT_KPI);
         // Las celdas dejan franja abajo para el hint de F-keys (P8): siempre
         // visible, nunca flota sobre contenido. Única fuente: Tab::hint().
         let cell_h = rect.height() - 8.0 - HINT_STRIP_H;
@@ -2540,7 +2540,7 @@ impl CometaApp {
                     Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y),
                     Align2::LEFT_BOTTOM,
                     *unit,
-                    mono(9.0),
+                    mono(FONT_LABEL),
                     MUT,
                 );
             }
@@ -2566,7 +2566,7 @@ impl CometaApp {
             ),
             Align2::CENTER_CENTER,
             hint,
-            mono(9.0),
+            mono(FONT_LABEL),
             Color32::from_rgba_unmultiplied(TXT.r(), TXT.g(), TXT.b(), 102),
         );
         let x0 = rect.left() + w - side - pad_w;
@@ -2574,7 +2574,7 @@ impl CometaApp {
             Pos2::new(x0 + 12.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
             &head_text,
-            head(10.0),
+            head(FONT_LABEL),
             head_tone.fg(),
         );
         for i in 0..2 {
@@ -2618,8 +2618,8 @@ impl CometaApp {
         p.text(
             Pos2::new(x0 + 12.0, rect.top() + 62.0),
             Align2::LEFT_CENTER,
-            theme_elide(ui, &detail, &mono(9.0), pad_w - 20.0),
-            mono(9.0),
+            theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 20.0),
+            mono(FONT_LABEL),
             detail_tone.fg(),
         );
     }
@@ -2742,7 +2742,7 @@ impl CometaApp {
                         let inner_w = card_w - 32.0;
                         ui.set_width(inner_w);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&title).font(head(22.0)).color(tone.fg()));
+                            ui.label(RichText::new(&title).font(head(FONT_H1)).color(tone.fg()));
                             if frozen {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -2752,13 +2752,17 @@ impl CometaApp {
                                             "VÍDEO CONGELADO",
                                             Tone::Warn,
                                             24.0,
-                                            head(10.0),
+                                            head(FONT_LABEL),
                                         );
                                     },
                                 );
                             }
                         });
-                        ui.label(RichText::new(&text).font(proportional(12.0)).color(MUT));
+                        ui.label(
+                            RichText::new(&text)
+                                .font(proportional(FONT_CAPTION))
+                                .color(MUT),
+                        );
                         let actions_h = if mode == "idle" { 108.0 } else { 58.0 };
                         let body_h = (ui.available_height() - actions_h - 6.0).max(120.0);
                         ScrollArea::vertical()
@@ -2798,7 +2802,7 @@ impl CometaApp {
                                             |ui| {
                                                 ui.label(
                                                     RichText::new(format!("{name}{mark}"))
-                                                        .font(mono_bold(9.0))
+                                                        .font(mono_bold(FONT_LABEL))
                                                         .color(fg),
                                                 );
                                                 let (r, _) = ui.allocate_exact_size(
@@ -2825,17 +2829,19 @@ impl CometaApp {
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 RichText::new(state.mark())
-                                                    .font(mono_bold(11.0))
+                                                    .font(mono_bold(FONT_SMALL))
                                                     .color(state.color()),
                                             );
                                             ui.label(
-                                                RichText::new(item).font(proportional(11.0)).color(
-                                                    if *state == format::CheckState::Pending {
-                                                        MUT
-                                                    } else {
-                                                        TXT
-                                                    },
-                                                ),
+                                                RichText::new(item)
+                                                    .font(proportional(FONT_SMALL))
+                                                    .color(
+                                                        if *state == format::CheckState::Pending {
+                                                            MUT
+                                                        } else {
+                                                            TXT
+                                                        },
+                                                    ),
                                             );
                                         });
                                     }
@@ -3039,13 +3045,17 @@ impl CometaApp {
                     .inner_margin(egui::Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_min_size(card.size() - Vec2::splat(44.0));
-                        ui.label(RichText::new(&c.title).font(head(24.0)).color(if c.danger {
-                            RED_HI
-                        } else {
-                            TXT
-                        }));
+                        ui.label(
+                            RichText::new(&c.title)
+                                .font(head(FONT_H1))
+                                .color(if c.danger { RED_HI } else { TXT }),
+                        );
                         ui.add_space(space(1));
-                        ui.label(RichText::new(&c.text).font(proportional(13.0)).color(TXT));
+                        ui.label(
+                            RichText::new(&c.text)
+                                .font(proportional(FONT_BODY))
+                                .color(TXT),
+                        );
                         let y = ui.available_height() - 56.0;
                         if y > 0.0 {
                             ui.add_space(y);
@@ -3123,7 +3133,7 @@ fn paint_chip_icon(ui: &Ui, rect: Rect, text: &str, tone: Tone, icon: Option<&st
         Stroke::new(1.0, line),
         StrokeKind::Inside,
     );
-    let font = head(10.0);
+    let font = head(FONT_LABEL);
     let icon_w = if icon.is_some() { 16.0 } else { 0.0 };
     let room = (rect.width() - 16.0 - icon_w).max(20.0);
     let shown = theme_elide(ui, text, &font, room);

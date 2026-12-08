@@ -143,9 +143,10 @@ impl WinRtLink {
                 },
                 Err(_) => continue,
             };
-            let cn = chars.Size().map_err(|e| err(&e))?;
+            let view = chars.Characteristics().map_err(|e| err(&e))?;
+            let cn = view.Size().map_err(|e| err(&e))?;
             for j in 0..cn {
-                let c = chars.GetAt(j).map_err(|e| err(&e))?;
+                let c = view.GetAt(j).map_err(|e| err(&e))?;
                 let u = c.Uuid().map_err(|e| err(&e))?;
                 if u == UUID_FFF5 {
                     writer = Some(c);
@@ -254,7 +255,7 @@ impl BleWriter for WinRtWriter {
                 .await
                 .map_err(|e| format!("BLE: write fff5.await: {}", err(&e)))?;
             // GattWriteResult: ProtocolError 0 = OK
-            if result.Status() != GattCommunicationStatus::Success {
+            if result.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
                 return Err(format!(
                     "BLE: write fff5 status {:?}",
                     result.Status().map_err(|e| err(&e))

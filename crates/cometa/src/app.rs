@@ -2084,7 +2084,10 @@ impl CometaApp {
         let dry = self.dry;
         // Sin enlace no hay nada armado: antes decía «ARMADO» en frío y el chip
         // de SEGURO compartía color, así que ambos estados se confundían.
-        let (text, tone) = if !self.link_up() && !dry {
+        let (text, tone) = if self.demo.is_some() {
+            // En demo no hay dron: decir ARMADO es mentira.
+            ("SIMULADO", Tone::Quiet)
+        } else if !self.link_up() && !dry {
             ("SIN ENLACE", Tone::Quiet)
         } else if dry {
             ("SEGURO", Tone::Info)

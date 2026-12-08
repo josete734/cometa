@@ -509,6 +509,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
+    tab_title(ui, "AJUSTES", "Se guardan solos al cambiar");
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new("Buscar ajuste")
@@ -1306,7 +1307,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
 fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("Registro")
+            egui::RichText::new("REGISTRO")
                 .font(head(FONT_TITLE))
                 .color(TXT),
         );
@@ -1871,11 +1872,16 @@ pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
 
 /// FAUNA: detección YOLO experimental y avistamientos guardados en la sesión.
 fn fauna(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "DETECCIÓN DE FAUNA (EXPERIMENTAL)", |ui| {
+    tab_title(
+        ui,
+        "FAUNA",
+        "Detección sobre el vídeo del dron: informa, nunca toca el vuelo",
+    );
+    widgets::section(ui, "DETECCIÓN EN VIVO (EXPERIMENTAL)", |ui| {
         if let Some(on) = widgets::switch(
             ui,
             "Detección en vivo",
-            "YOLO sobre el vídeo del dron; solo informa, nunca toca el vuelo",
+            "Analiza cada frame del vídeo con el modelo elegido abajo",
             app.settings.detect,
         ) {
             app.edit_settings(|s| s.detect = on);

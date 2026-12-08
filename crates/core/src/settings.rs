@@ -97,7 +97,7 @@ impl LlmProvider {
             LlmProvider::Openai => "OpenAI",
             LlmProvider::Anthropic => "Anthropic",
             LlmProvider::Ollama => "Ollama (local)",
-            LlmProvider::Qdiv0 => "QDivZero (z.ai GLM)",
+            LlmProvider::Qdiv0 => "QDivZero",
             LlmProvider::Nan => "NaN builders",
         }
     }

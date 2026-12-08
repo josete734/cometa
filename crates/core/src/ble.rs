@@ -71,6 +71,12 @@ impl FlowError {
     }
 }
 
+impl FlowError {
+    pub(crate) fn msg(&self) -> &str {
+        &self.msg
+    }
+}
+
 impl From<String> for FlowError {
     fn from(msg: String) -> Self {
         Self {
@@ -495,7 +501,7 @@ pub(crate) struct BleExchange<W: BleWriter> {
 }
 
 impl<W: BleWriter> BleExchange<W> {
-    fn with_notifications(
+    pub(crate) fn with_notifications(
         writer: W,
         request_timeout: Duration,
         notifications: mpsc::Receiver<Vec<u8>>,

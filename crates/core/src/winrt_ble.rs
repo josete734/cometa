@@ -4,16 +4,25 @@
 //! 54 B del pairing en 3 writes que el Neo 1 descarta en silencio (CRC de trama
 //! incompleta). bleak (WinRT) negocia MTU 510 y el mismo frame responde al
 //! instante (verificado 8-dic-2026 con bleak_probe.py: respuesta `00 02`
-//! inmediata en fff4). En Windows este módulo sustituye a btleplug para el
-//! flujo QuickConnect; macOS y Linux siguen con btleplug.
+//! inmediata en fff4 — `00 02` = verificación con botón físico).
+//!
+//! Estructura:
+//! - `WinRtLink`: conexión GATT + suscripción fff4 (ValueChanged → canal sistema).
+//! - `WinRtWriter`: implementación de `BleWriter` con MTU real (hasta 510).
+//! - `pair_and_get_wifi`: flujo completo reutilizando el exchange de `ble.rs`.
+//!
+//! macOS y Linux siguen con btleplug.
 
-use crate::ble::{pair_and_read, BleExchange, BleOptions, BleWriter, FlowError, StatusFn};
+use crate::ble::{
+    pair_and_read, parse_bssid_reply, parse_counted_string_reply, BleExchange, BleOptions,
+    BleWriter, StatusFn, PAIR_MODEL_PRIMARY,
+};
 use crate::cred::{self, WifiCredentials};
+use std::future::IntoFuture as _;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use windows::core::Guid;
+use windows::core::GUID;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
     GattCommunicationStatus, GattSession, GattValueChangedEventArgs,
@@ -23,20 +32,21 @@ use windows::Devices::Enumeration::DeviceInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter};
 
-const UUID_FFF4: Guid = Guid::from_u128(0x0000fff4_0000_1000_8000_00805f9b34fb);
-const UUID_FFF5: Guid = Guid::from_u128(0x0000fff5_0000_1000_8000_00805f9b34fb);
+const UUID_FFF4: GUID = GUID::from_u128(0x0000fff4_0000_1000_8000_00805f9b34fb);
+const UUID_FFF5: GUID = GUID::from_u128(0x0000fff5_0000_1000_8000_00805f9b34fb);
 
 fn err(e: &windows::core::Error) -> String {
     let hres = e.code().0 as u32;
     format!("{e} (0x{hres:08x})")
 }
 
-/// (nombre, dirección mac u64) de cada candidato DJI Neo visible.
-pub fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> {
+/// (nombre, dirección mac u64) de cada DJI Neo visible en la caché de
+/// enumeración del sistema.
+pub fn scan_neos() -> Result<Vec<(String, u64)>, String> {
     let devs = DeviceInformation::FindAllAsync()
         .map_err(|e| format!("BLE: escaneo: {}", err(&e)))?
-        .get()
-        .map_err(|e| format!("BLE: escaneo.get: {}", err(&e)))?;
+        .await
+        .map_err(|e| format!("BLE: escaneo.await: {}", err(&e)))?;
     let mut out = Vec::new();
     let size = devs.Size().map_err(|e| err(&e))?;
     for i in 0..size {
@@ -46,9 +56,9 @@ pub fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> {
             continue;
         }
         let id = d.Id().map(|s| s.to_string()).unwrap_or_default();
-        // id de BLE: "BluetoothLE#BluetoothLE04:a8:5a:23:38:9f-…" — tomamos el primer MAC.
+        // id de BLE: "BluetoothLE#BluetoothLE04:a8:5a:23:38:9f-…" — primer MAC de 12 hex.
         let mac = id
-            .split(&['-', ':'][..])
+            .split(['-', ':'])
             .find(|s| s.len() == 12 && s.chars().all(|c| c.is_ascii_hexdigit()))
             .and_then(|s| u64::from_str_radix(s, 16).ok());
         if let Some(addr) = mac {
@@ -57,35 +67,50 @@ pub fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> {
     }
     out.sort();
     out.dedup();
-    let _ = timeout; // FindAllAsync usa la caché del sistema ya actualizada; el scan en vivo lo hace el watcher de btleplug si hace falta.
     Ok(out)
 }
 
 pub struct WinRtLink {
-    #[allow(dead_code)]
-    device: BluetoothLEDevice,
-    #[allow(dead_code)]
-    session: GattSession,
-    writer: GattCharacteristic,
-    notifier: GattCharacteristic,
+    pub writer: GattCharacteristic,
+    pub notifier: GattCharacteristic,
     /// MTU negociada menos los 3 B de cabecera ATT (mínimo 20).
     pub max_write: usize,
     tokens: Vec<i64>,
+    session: GattSession,
+}
+
+fn channel_bytes_from_value(
+    v: &windows::Storage::Streams::IBuffer,
+    tx: &Arc<std::sync::mpsc::SyncSender<Vec<u8>>>,
+) {
+    let len = match v.Length() {
+        Ok(l) => l as usize,
+        Err(_) => return,
+    };
+    let Ok(reader) = DataReader::FromBuffer(v) else {
+        return;
+    };
+    let mut out = vec![0u8; len];
+    if reader.ReadBytes(&mut out).is_ok() {
+        let _ = tx.try_send(out);
+    }
 }
 
 impl WinRtLink {
-    pub async fn connect(addr: u64) -> Result<Self, String> {
+    /// Conecta, suscribe fff4 (ValueChanged → receptor de sistema) y da MTU real.
+    pub async fn connect_and_subscribe(
+        addr: u64,
+    ) -> Result<(Self, std::sync::mpsc::Receiver<Vec<u8>>), String> {
         let device = BluetoothLEDevice::FromBluetoothAddressAsync(addr)
             .map_err(|e| format!("BLE: apertura: {}", err(&e)))?
-            .get()
-            .map_err(|e| format!("BLE: apertura.get: {}", err(&e)))?;
+            .await
+            .map_err(|e| format!("BLE: apertura.await: {}", err(&e)))?;
         let session =
             GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId().map_err(|e| err(&e))?)
                 .map_err(|e| format!("BLE: sesión: {}", err(&e)))?
-                .get()
-                .map_err(|e| format!("BLE: sesión.get: {}", err(&e)))?;
-        let _ = session.MaintainConnection(true);
-        // Espera a connnected (máx 12 s)
+                .await
+                .map_err(|e| format!("BLE: sesión.await: {}", err(&e)))?;
+        let _ = session.SetMaintainConnection(true);
         let t0 = tokio::time::Instant::now();
         loop {
             if device.ConnectionStatus().map_err(|e| err(&e))?
@@ -98,23 +123,25 @@ impl WinRtLink {
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
-        // Servicios: pedir directamente por el servicio 0xFFF0 es más fiable.
         let mut writer = None;
         let mut notifier = None;
         let services = device
             .GetGattServicesAsync()
             .map_err(|e| format!("BLE: servicios: {}", err(&e)))?
-            .get()
-            .map_err(|e| format!("BLE: servicios.get: {}", err(&e)))?;
+            .await
+            .map_err(|e| format!("BLE: servicios.await: {}", err(&e)))?;
         let svc_list = services
             .Services()
             .map_err(|e| format!("BLE: servicios.list: {}", err(&e)))?;
         let n = svc_list.Size().map_err(|e| err(&e))?;
         for i in 0..n {
             let svc = svc_list.GetAt(i).map_err(|e| err(&e))?;
-            let chars = match svc.GetCharacteristicsAsync().map_err(|e| err(&e))?.get() {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Ok(chars) = svc
+                .GetCharacteristicsAsync()
+                .map_err(|e| err(&e))
+                .and_then(|op| op.await)
+            else {
+                continue;
             };
             let cn = chars.Size().map_err(|e| err(&e))?;
             for j in 0..cn {
@@ -129,59 +156,53 @@ impl WinRtLink {
         }
         let writer = writer.ok_or_else(|| "BLE: el dron no expone fff5".to_string())?;
         let notifier = notifier.ok_or_else(|| "BLE: el dron no expone fff4".to_string())?;
-        let mtu = session
-            .MaxPduSize()
-            .map_err(|e| format!("BLE: MTU: {}", err(&e)))? as usize;
-        Ok(Self {
-            device,
-            session,
-            writer,
-            notifier,
-            max_write: mtu.saturating_sub(3).max(20),
-            tokens: Vec::new(),
-        })
-    }
 
-    /// Suscribe notify en fff4 y devuelve el receptor de bytes crudos.
-    pub fn subscribe(&mut self) -> Result<std_mpsc::Receiver<Vec<u8>>, String> {
-        let (tx, rx) = std_mpsc::channel::<Vec<u8>>();
-        let tx = Arc::new(tx);
-        let tx2 = tx.clone();
-        let token = self
-            .notifier
+        // Suscripción: ValueChanged → canal sistema (bounded, try_send en el callback COM).
+        let (sys_tx, sys_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(512);
+        let sys_tx = Arc::new(sys_tx);
+        let tx2 = sys_tx.clone();
+        let token = notifier
             .ValueChanged(&TypedEventHandler::<
                 GattCharacteristic,
                 GattValueChangedEventArgs,
             >::new(move |_c, args| {
-                let Some(args) = args else { return Ok(()) };
+                let Some(args) = args.ok() else { return Ok(()) };
                 let v = args
                     .CharacteristicValue()
-                    .map_err(|e| windows::core::Error::from(e))?;
-                let len = v.Length().map_err(|e| windows::core::Error::from(e))? as usize;
-                let reader =
-                    DataReader::FromBuffer(&v).map_err(|e| windows::core::Error::from(e))?;
-                let mut out = vec![0u8; len];
-                reader
-                    .ReadBytes(&mut out)
-                    .map_err(|e| windows::core::Error::from(e))?;
-                let _ = tx2.send(out);
+                    .map_err(windows::core::Error::from)?;
+                channel_bytes_from_value(&v, &tx2);
                 Ok(())
             }))
             .map_err(|e| format!("BLE: subscribe: {}", err(&e)))?;
-        self.tokens.push(token);
-        let status = self
-            .notifier
+        let status = notifier
             .WriteClientCharacteristicConfigurationDescriptorAsync(
                 GattClientCharacteristicConfigurationDescriptorValue::Notify,
             )
             .map_err(|e| format!("BLE: CCCD notify: {}", err(&e)))?
-            .get()
-            .map_err(|e| format!("BLE: CCCD.get: {}", err(&e)))?;
+            .await
+            .map_err(|e| format!("BLE: CCCD.await: {}", err(&e)))?;
         if status != GattCommunicationStatus::Success {
             return Err(format!("BLE: CCCD status {status:?}"));
         }
+        let mtu = session
+            .MaxPduSize()
+            .map_err(|e| format!("BLE: MTU: {}", err(&e)))? as usize;
+        let _ = session.SetMaintainConnection(true);
         std::thread::sleep(Duration::from_millis(300));
-        Ok(rx)
+        Ok((
+            Self {
+                writer,
+                notifier,
+                max_write: mtu.saturating_sub(3).max(20),
+                tokens: vec![token],
+                session,
+            },
+            sys_rx,
+        ))
+    }
+
+    fn stop(&self) {
+        let _ = self.session.SetMaintainConnection(false);
     }
 }
 
@@ -193,59 +214,69 @@ impl Drop for WinRtLink {
     }
 }
 
-/// Escritor WinRT: pide el frame completo en un solo write-without-response.
-pub struct WinRtWriter {
-    link: Arc<Mutex<WinRtLink>>,
+/// El shared entre writer y el flujo: link con mutex.
+pub struct WinRtShared {
+    pub link: Mutex<WinRtLink>,
 }
 
-impl WinRtWriter {
-    pub fn new(link: Arc<Mutex<WinRtLink>>) -> Self {
-        Self { link }
-    }
+/// Escritor WinRT: el frame COMPLETO por write-without-response (1 write).
+pub struct WinRtWriter {
+    pub shared: Arc<WinRtShared>,
 }
 
 impl BleWriter for WinRtWriter {
     fn max_write_without_response_size(&self) -> usize {
-        self.link.lock().map(|l| l.max_write).unwrap_or(20)
+        self.shared.link.lock().map(|l| l.max_write).unwrap_or(20)
     }
 
     fn write_without_response<'a>(
         &'a mut self,
         data: &'a [u8],
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), FlowError>> + Send + 'a>>
-    {
-        let link = self.link.clone();
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        let shared = self.shared.clone();
         let data = data.to_vec();
         Box::pin(async move {
-            let writer = {
-                let l = link
-                    .lock()
-                    .map_err(|e| FlowError::from(format!("lock: {e}")))?;
-                l.writer.clone()
-            };
-            let dw = DataWriter::new()
-                .map_err(|e| FlowError::from(format!("BLE: writer: {}", err(&e))))?;
+            let writer = shared
+                .link
+                .lock()
+                .map_err(|e| format!("BLE: lock: {e}"))?
+                .writer
+                .clone();
+            let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;
             dw.WriteBytes(&data)
-                .map_err(|e| FlowError::from(format!("BLE: writer.write: {}", err(&e))))?;
+                .map_err(|e| format!("BLE: writer.write: {}", err(&e)))?;
             let buf = dw
                 .DetachBuffer()
-                .map_err(|e| FlowError::from(format!("BLE: writer.buffer: {}", err(&e))))?;
+                .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
             let status = writer
                 .WriteValueWithResultAsync(&buf)
-                .map_err(|e| FlowError::from(format!("BLE: write fff5: {}", err(&e))))?
-                .get()
-                .map_err(|e| FlowError::from(format!("BLE: write fff5.get: {}", err(&e))))?;
+                .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
+                .await
+                .map_err(|e| format!("BLE: write fff5.await: {}", err(&e)))?;
             if status != GattCommunicationStatus::Success {
-                return Err(FlowError::from(format!(
-                    "BLE: write fff5 status {status:?}"
-                )));
+                return Err(format!("BLE: write fff5 status {status:?}"));
             }
             Ok(())
         })
     }
 }
 
-/// Flujo completo de pairing en Windows por WinRT. Misma forma que `ble::pair_and_get_wifi`.
+/// Convierte el receptor de sistema (bloqueante) en uno tokio con hilo puente.
+fn bridge_to_tokio(
+    mut sys_rx: std::sync::mpsc::Receiver<Vec<u8>>,
+) -> tokio::sync::mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
+    std::thread::spawn(move || {
+        while let Ok(data) = sys_rx.recv() {
+            if tx.blocking_send(data).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// Flujo completo de pairing en Windows por WinRT (misma forma que ble.rs).
 pub fn pair_and_get_wifi(
     opts: &BleOptions,
     on_status: Option<StatusFn>,
@@ -260,14 +291,13 @@ pub fn pair_and_get_wifi(
         .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
     let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
 
-    runtime.block_on(async {
-        // candidato: address fija o scan
+    runtime.block_on(async move {
         let target = if let Some(addr_str) = &opts.address {
             let hex = addr_str.replace(':', "");
             u64::from_str_radix(&hex, 16).ok()
         } else {
             emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
-            let list = scan_neos(opts.scan_timeout)?;
+            let list = scan_neos()?;
             if list.is_empty() {
                 return Err(
                     "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
@@ -277,56 +307,26 @@ pub fn pair_and_get_wifi(
             list.first().map(|(_, a)| *a)
         };
         let Some(addr) = target else {
-            return Err("BLE: dirección del dron no válida".to_string());
+            return Err("BLE: dirección del dron no válida".into());
         };
-
-        let label = format!("{addr:012x}");
         emit(
             &on_status,
             "ble_connect",
-            &format!("BLE: conectando a DJI ({label})..."),
+            &format!("BLE: conectando a DJI ({addr:012x})..."),
         );
-        let mut link = WinRtLink::connect(addr).await?;
-        let rx = link.subscribe()?;
-        let link_arc = Arc::new(Mutex::new(link));
-        let writer = WinRtWriter::new(link_arc);
-        let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
 
-        let flow = async {
-            let creds = pair_and_read(&mut ex, &ident, crate::ble::PAIR_MODEL_PRIMARY, &on_status)
-                .await
-                .map_err(|e| e.msg)?;
-            // BSSID,SSID,PSK (mismo orden que ble.rs)
-            let bssid = ex
-                .request(&crate::ble::build_get_bssid_request(ex.next_seq()), None)
-                .await
-                .map_err(|e| e.msg)?;
-            let mac = parse_bssid_reply(&bssid.payload).map_err(|e| FlowError::from(e))?;
-            let ssid_rep = ex
-                .request(&crate::ble::build_get_ssid_request(ex.next_seq()), None)
-                .await
-                .map_err(|e| e.msg)?;
-            let ssid = parse_counted_string_reply(&ssid_rep.payload, "SSID")
-                .map_err(|e| FlowError::from(e))?;
-            let psk_rep = ex
-                .request(&crate::ble::build_get_psk_request(ex.next_seq()), None)
-                .await
-                .map_err(|e| e.msg)?;
-            let psk = parse_counted_string_reply(&psk_rep.payload, "PSK")
-                .map_err(|e| FlowError::from(e))?;
-            emit(&on_status, "ble_ok", &format!("BLE OK: SSID={ssid}"));
-            Ok(WifiCredentials {
-                ssid,
-                passphrase: psk,
-                mac,
-            })
-        };
+        let (link, sys_rx) = WinRtLink::connect_and_subscribe(addr).await?;
+        let link = Arc::new(Mutex::new(link));
+        let rx = bridge_to_tokio(sys_rx);
+        let shared = Arc::new(WinRtShared { link: link.clone() });
+        let writer = WinRtWriter { shared };
+        let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
+        let flow =
+            async { pair_and_read(&mut ex, &ident, PAIR_MODEL_PRIMARY, opts, &on_status).await };
         let out = flow.await;
-        // desconectar: soltar GattSession
-        if let Ok(mut l) = link_arc.lock() {
-            let _ = l.session.MaintainConnection(false);
+        if let Ok(l) = link.lock() {
+            l.stop();
         }
-        drop(link_arc);
         out
     })
 }

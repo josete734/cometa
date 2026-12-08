@@ -719,6 +719,9 @@ impl CometaApp {
                 "up" => self.menu_tab = self.menu_tab.prev(),
                 "down" => self.menu_tab = self.menu_tab.next(),
                 "left" => self.menu_open = false,
+                // Sin foco de contenido en el panel, → no tenía efecto: el mando
+                // no podía pulsar nada. De momento abre la primera acción útil
+                // de la pestaña (ver siguiente commit) — no-op explícito.
                 _ => {}
             }
         }
@@ -1915,12 +1918,12 @@ impl CometaApp {
         let r = next(reg);
         let errs = self.log_counts.1.saturating_sub(self.errs_seen);
         let (reg_text, reg_kind) = if errs > 0 {
-            (format!("{} ERR", errs.min(99)), Kind::Warn)
+            (format!("{} ERRORES", errs.min(99)), Kind::Warn)
         } else {
             ("REGISTRO".to_string(), Kind::Normal)
         };
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            if widgets::touch(ui, r.size(), &reg_text, "F1", reg_kind, 11.0, 0.0, true).clicked() {
+            if widgets::touch(ui, r.size(), &reg_text, "F3", reg_kind, 11.0, 0.0, true).clicked() {
                 self.menu_open = true;
                 self.menu_tab = Tab::Log;
             }

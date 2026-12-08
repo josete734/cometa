@@ -195,10 +195,16 @@ type SettingsGroup = (&'static str, fn(&mut CometaApp, &mut Ui));
 /// Dibuja el menú completo dentro de `rect` (el área central, sobre el vídeo).
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
-    painter.rect(
+    // Semitransparente: abrir el menú en vuelo no debe ocultar el vídeo ni los
+    // avisos del HUD (batería, enlace, VÍDEO VIEJO). 0.96 opaco tapaba todo.
+    painter.rect_filled(
         rect,
         CornerRadius::same(RADIUS_PANEL),
-        G0.gamma_multiply(0.96),
+        egui::Color32::from_rgba_unmultiplied(0x0C, 0x12, 0x17, 235),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS_PANEL),
         Stroke::new(1.0, G2),
         StrokeKind::Inside,
     );

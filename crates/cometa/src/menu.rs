@@ -205,7 +205,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let area = rect.shrink(12.0);
     let nav_w = 150.0f32.min(area.width() * 0.28);
     let nav = Rect::from_min_size(area.min, Vec2::new(nav_w, area.height()));
-    let body = Rect::from_min_max(Pos2::new(nav.right() + 12.0, area.top()), area.max);
+    // En ventanas muy estrechas nav.right()+12 puede pasar del área: el body
+    // arrancaría a la izquierda del nav (rect invertido, pinta al revés).
+    let body_x = (nav.right() + 12.0).min(area.right() - 1.0);
+    let body = Rect::from_min_max(Pos2::new(body_x, area.top()), area.max);
     // Columna de pestañas.
     ui.scope_builder(
         egui::UiBuilder::new()
@@ -1162,9 +1165,11 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                         .font(proportional(10.0))
                         .color(MUT),
                 );
-                let mut keybuf = app.llm_key_input.clone();
+                // El buffer vive en el App state: escribir el TextEdit sobre una
+                // copia local lo reseteaba cada frame (misma clase de bug que el
+                // modelo). Aquí se edita app.llm_key_input directamente.
                 let resp = ui.add(
-                    egui::TextEdit::singleline(&mut keybuf)
+                    egui::TextEdit::singleline(&mut app.llm_key_input)
                         .password(true)
                         .hint_text(match s.llm_provider {
                             cometa_core::settings::LlmProvider::Qdiv0 => {
@@ -1178,7 +1183,6 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                         .font(mono(12.0))
                         .desired_width(300.0),
                 );
-                app.llm_key_input = keybuf;
                 // NUNCA guardar en `changed()`: eso borraba el campo en cada
                 // tecla y el usuario no podía escribir (bug real 8-dic). Se
                 // guarda al pulsar Enter, al salir del campo con texto, o con

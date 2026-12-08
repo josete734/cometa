@@ -1336,6 +1336,10 @@ impl CometaApp {
                 egui::Key::M,
                 egui::Key::F1,
                 egui::Key::F2,
+                egui::Key::F3,
+                egui::Key::F4,
+                egui::Key::F5,
+                egui::Key::F6,
                 egui::Key::Tab,
                 egui::Key::F11,
             ] {
@@ -1375,10 +1379,23 @@ impl CometaApp {
                 egui::Key::P => self.take_photo(),
                 egui::Key::K => self.request_keyframe(),
                 egui::Key::H => self.edit_settings(|s| s.hud = !s.hud),
-                egui::Key::M | egui::Key::F2 => self.menu_open = !self.menu_open,
-                egui::Key::F1 => {
+                egui::Key::M => self.menu_open = !self.menu_open,
+                egui::Key::F1
+                | egui::Key::F2
+                | egui::Key::F3
+                | egui::Key::F4
+                | egui::Key::F5
+                | egui::Key::F6 => {
+                    let idx = match key {
+                        egui::Key::F1 => 1,
+                        egui::Key::F2 => 2,
+                        egui::Key::F3 => 3,
+                        egui::Key::F4 => 4,
+                        egui::Key::F5 => 5,
+                        _ => 6,
+                    };
                     self.menu_open = true;
-                    self.menu_tab = Tab::Log;
+                    self.menu_tab = Tab::from_fkey(idx);
                 }
                 egui::Key::Tab => self.toggle_sport(),
                 egui::Key::F11 => {
@@ -2381,6 +2398,10 @@ impl CometaApp {
                 dry: self.dry,
             };
             hud::draw(&ui.painter_at(rect), rect, &info);
+            if !self.menu_open && self.confirm.is_none() {
+                let toast_active = self.current_toast().is_some();
+                hud::draw_keys_hint(&ui.painter_at(rect), rect, &info, toast_active);
+            }
         }
         if !self.video_live && !self.menu_open {
             self.draw_connection_card(ui, rect);

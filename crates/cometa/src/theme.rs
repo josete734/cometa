@@ -68,6 +68,8 @@ pub const FONT_DISPLAY: f32 = 24.0;
 /// Altura de la barra superior y de los raíles laterales.
 pub const BAR_H: f32 = 52.0;
 pub const RAIL_W: f32 = 148.0;
+/// Altura de cada pestaña en la columna del menú (>44 px: legible a 2 m).
+pub const TAB_ITEM_H: f32 = 52.0;
 pub const TEXT_SCALE_MAX: f32 = 1.35;
 
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
@@ -217,7 +219,7 @@ pub fn install(ctx: &egui::Context) {
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(12.0));
     let _ = (FONT_SMALL, FONT_DISPLAY, BAR_H, RAIL_W, TEXT_SCALE_MAX);
-    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.item_spacing = egui::vec2(SPACE_2, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
     // Legion Go: nada táctil por debajo de 38 px de alto.
     style.spacing.interact_size.y = TOUCH_MIN;
@@ -262,6 +264,8 @@ fn visuals() -> egui::Visuals {
     w.open.bg_stroke = egui::Stroke::new(1.0, G2);
     w.open.fg_stroke = egui::Stroke::new(1.0, TXT);
     w.open.corner_radius = egui::CornerRadius::same(RADIUS);
+    // Hover de elementos de lista/selectable: azul tenue, no el gris de serie.
+    v.widgets.hovered.weak_bg_fill = BLU_BG;
     v
 }
 

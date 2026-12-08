@@ -6,6 +6,7 @@ use cometa_core::session::Snapshot;
 use cometa_core::telemetry::{compass_label, mode_label};
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
+use crate::menu::Tab;
 use crate::theme::*;
 
 pub struct HudInfo<'a> {
@@ -22,6 +23,10 @@ pub struct HudInfo<'a> {
     /// Última orden de despegue rechazada por la sesión.
     pub takeoff_refusal: &'a str,
     pub dry: bool,
+}
+
+fn hud_k(rect: Rect) -> f32 {
+    (rect.height() / 600.0).clamp(0.6, 2.5)
 }
 
 fn shadow_text(
@@ -63,7 +68,7 @@ fn boxed(painter: &Painter, rect: Rect, fill: Color32, outline: Color32) {
 
 /// Dibuja todo el HUD dentro de `rect` (el área de vídeo).
 pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
-    let k = (rect.height() / 600.0).clamp(0.6, 2.5);
+    let k = hud_k(rect);
     let m = 14.0 * k;
     // Esquinas del visor: solo enmarcan.
     let arm = 24.0 * k;
@@ -275,6 +280,35 @@ fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32
     if let Some((text, tone)) = toast {
         draw_toast_scaled(painter, rect, text, tone, k);
     }
+}
+
+/// Recordatorio de atajos en la parte baja del visor. Solo cuando la pantalla
+/// está tranquila: un aviso de vuelo o un toast lo tapan y no lo pintamos.
+pub fn draw_keys_hint(painter: &Painter, rect: Rect, info: &HudInfo, toast_active: bool) {
+    let snap_busy = info
+        .snap
+        .map(|s| {
+            let (msg, _, _) = crate::format::warning_message(Some(s), info.batt_land_soc);
+            !msg.is_empty() || !info.takeoff_refusal.is_empty() || (s.awaiting_neutral && !info.dry)
+        })
+        .unwrap_or(false);
+    if snap_busy || toast_active {
+        return;
+    }
+    let k = hud_k(rect);
+    let mut hint = Tab::ALL
+        .iter()
+        .map(|t| t.hint())
+        .collect::<Vec<_>>()
+        .join("  ");
+    hint.push_str("  R-REC  K-KEYFRAME");
+    painter.text(
+        Pos2::new(rect.center().x, rect.bottom() - 20.0 * k),
+        Align2::CENTER_CENTER,
+        hint,
+        mono(10.0 * k),
+        Color32::from_rgba_unmultiplied(TXT.r(), TXT.g(), TXT.b(), 153),
+    );
 }
 
 /// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).

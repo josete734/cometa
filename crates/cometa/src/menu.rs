@@ -24,7 +24,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    pub(crate) const ALL: [Tab; 6] = [
         Tab::Connection,
         Tab::Settings,
         Tab::Log,
@@ -52,6 +52,34 @@ impl Tab {
     pub fn prev(self) -> Self {
         let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
         Self::ALL[(i + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    /// Tecla de función que abre esta pestaña (1..6); None = pestaña sin F-key.
+    pub fn fkey(self) -> Option<u8> {
+        let i = Self::ALL.iter().position(|&t| t == self)?;
+        Some((i + 1) as u8)
+    }
+
+    /// Pestaña que abre la tecla Fn (1..6). El orden es el del enum.
+    pub fn from_fkey(n: u8) -> Self {
+        Self::ALL
+            .get((n.clamp(1, 6) - 1) as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// «F1-CONEXIÓN» para la ayuda del HUD y el subtítulo de la tabbar.
+    pub fn hint(self) -> String {
+        match self.fkey() {
+            Some(n) => format!("F{n}-{}", self.label()),
+            None => self.label().to_string(),
+        }
+    }
+
+    /// Subtítulo de la tabbar: la F-key a secas («F1»); todas las pestañas
+    /// están en el ciclo de atajos, así que siempre hay una.
+    pub fn hint_fkey(self) -> String {
+        format!("F{}", self.fkey().unwrap_or_default())
     }
 }
 
@@ -114,13 +142,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_2;
-            for tab in [
-                Tab::Connection,
-                Tab::Settings,
-                Tab::Log,
-                Tab::Replay,
-                Tab::Pad,
-            ] {
+            for tab in Tab::ALL {
                 let kind = if app.menu_tab == tab {
                     Kind::Selected
                 } else {
@@ -128,11 +150,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 };
                 if widgets::touch(
                     ui,
-                    Vec2::new(ui.available_width(), 44.0),
+                    Vec2::new(ui.available_width(), TAB_ITEM_H),
                     tab.label(),
-                    "",
+                    &tab.hint_fkey(),
                     kind,
-                    12.0,
+                    FONT_BODY,
                     0.0,
                     true,
                 )
@@ -171,17 +193,20 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 .fill(G1)
                 .stroke(Stroke::new(1.0, G2))
                 .corner_radius(CornerRadius::same(RADIUS_PANEL))
-                .inner_margin(egui::Margin::same(14))
+                .inner_margin(egui::Margin::same(16))
                 .show(ui, |ui| {
                     ScrollArea::vertical()
                         .auto_shrink([false, false])
-                        .show(ui, |ui| match app.menu_tab {
-                            Tab::Connection => connection(app, ui),
-                            Tab::Settings => settings(app, ui),
-                            Tab::Log => log(app, ui),
-                            Tab::Replay => replay(app, ui),
-                            Tab::Pad => pad(app, ui),
-                            Tab::Fauna => fauna(app, ui),
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_3;
+                            match app.menu_tab {
+                                Tab::Connection => connection(app, ui),
+                                Tab::Settings => settings(app, ui),
+                                Tab::Log => log(app, ui),
+                                Tab::Replay => replay(app, ui),
+                                Tab::Pad => pad(app, ui),
+                                Tab::Fauna => fauna(app, ui),
+                            }
                         });
                 });
         },
@@ -1481,4 +1506,27 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 }
             });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fkeys_follow_tab_order() {
+        for (n, tab) in Tab::ALL.iter().enumerate() {
+            assert_eq!(Tab::from_fkey((n + 1) as u8), *tab);
+            assert_eq!(tab.fkey(), Some((n + 1) as u8));
+        }
+        assert_eq!(Tab::from_fkey(0), Tab::Connection);
+        assert_eq!(Tab::from_fkey(42), Tab::Fauna);
+    }
+
+    #[test]
+    fn hints_are_stable() {
+        assert_eq!(Tab::Log.hint(), "F3-REGISTRO");
+        assert_eq!(Tab::Pad.hint_fkey(), "F5");
+        assert_eq!(Tab::Connection.hint(), "F1-CONEXIÓN");
+        assert_eq!(Tab::Fauna.hint(), "F6-FAUNA");
+    }
 }

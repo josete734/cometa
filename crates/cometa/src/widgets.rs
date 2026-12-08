@@ -184,15 +184,17 @@ pub fn paint_chip(
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
 }
 
-/// Título de bloque discreto con filete.
+/// Título de bloque discreto con filete. Los títulos van en mayúsculas,
+/// mono pequeño y con el gris secundario (legible sobre cualquier fondo).
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.label(egui::RichText::new(title).font(head(11.0)).color(MUT));
+    let title = title.to_uppercase();
+    ui.label(egui::RichText::new(&title).font(mono_bold(11.0)).color(MUT));
     ui.painter().hline(
         ui.max_rect().x_range(),
         ui.cursor().top(),
         Stroke::new(1.0, G2),
     );
-    ui.add_space(4.0);
+    ui.add_space(SPACE_2);
     add(ui)
 }
 

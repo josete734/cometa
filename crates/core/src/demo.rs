@@ -49,6 +49,7 @@ pub fn demo_snapshot() -> Snapshot {
         gimbal,
         home,
         video_synced: true,
+        gps_streak_s: 12,
         video_packets: 1200,
         video_kept: 300,
         video_decoded: 298,

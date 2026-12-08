@@ -513,6 +513,7 @@ impl Controller {
             Some(settings.geofence_dist_m),
             Some(settings.geofence_land),
         );
+        s.set_gps_gate(settings.gps_takeoff_min, settings.gps_stable_s);
         s.set_control_profile(
             settings.expo,
             [

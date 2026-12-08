@@ -557,6 +557,7 @@ dependencies = [
  "chrono",
  "encoding_rs",
  "ffmpeg-next",
+ "futures-core",
  "gilrs",
  "hidapi",
  "image",

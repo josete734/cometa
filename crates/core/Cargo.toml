@@ -31,3 +31,6 @@ nusb = "0.2"
 windows-sys.workspace = true
 encoding_rs.workspace = true
 oem_cp.workspace = true
+
+[dev-dependencies]
+futures-core = "0.3"

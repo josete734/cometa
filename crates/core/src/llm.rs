@@ -23,6 +23,51 @@ para manipular hardware. Si el usuario pide algo que tocaría el vuelo (despegar
 recuerda que esas acciones se hacen desde la UI de Cometa y no mediante tu respuesta. \
 Responde en español, conciso y técnico.";
 
+// ---------------------------------------------------------------------------
+// Key en fichero local 0600: el campo password de la UI pega la clave una vez
+// y la app la guarda en ~/.cometa-rs/keys/<proveedor>.key (Documentos\cometa-rs
+// en Windows). La resuelve ANTES que la env var: pegar en la app es la vía
+// principal; la env var queda como override de scripting/CI.
+// ---------------------------------------------------------------------------
+
+/// Directorio de keys por proveedor.
+fn key_file(provider: LlmProvider) -> Option<std::path::PathBuf> {
+    let name = match provider {
+        LlmProvider::Qdiv0 => Some("qdiv0"),
+        LlmProvider::Nan => Some("nan"),
+        LlmProvider::Openai => Some("openai"),
+        LlmProvider::Anthropic => Some("anthropic"),
+        _ => None,
+    }?;
+    let dir = crate::cred::config_dir().join("keys");
+    Some(dir.join(format!("{name}.key")))
+}
+
+/// Guarda la API key en fichero 0600 (el TextEdit password de la UI).
+pub fn save_key_file(provider: LlmProvider, key: &str) -> Result<(), String> {
+    let path = key_file(provider).ok_or("proveedor sin key")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, key.trim()).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(windows)]
+    {
+        // ACL a solo el usuario actual: best-effort; el fichero está en el
+        // perfil del usuario, que ya está protegido por defecto en NTFS.
+    }
+    Ok(())
+}
+
+/// ¿Hay key en fichero local?
+pub fn has_key_file(provider: LlmProvider) -> bool {
+    key_file(provider).map(|p| p.is_file()).unwrap_or(false)
+}
+
 /// ¿El proveedor exige API key? (Ollama local no; QDiv0/NaN sí).
 pub fn provider_needs_key(provider: LlmProvider) -> bool {
     matches!(
@@ -121,12 +166,22 @@ pub fn provider_ready(provider: LlmProvider, key_env: &str) -> bool {
 /// Lee la API key de la env var (el nombre está en settings, el valor en el
 /// entorno o keychain del SO). Devuelve None si el nombre está vacío o la var
 /// no existe.
-pub fn read_api_key(key_env: &str) -> Option<String> {
-    let name = key_env.trim();
-    if name.is_empty() || name == "0" {
-        return None;
+pub fn read_api_key(provider: LlmProvider, key_env: &str) -> Option<String> {
+    // 1) fichero local 0600 (pegado desde el campo password de la UI)
+    if let Some(path) = key_file(provider) {
+        if let Ok(k) = std::fs::read_to_string(&path) {
+            if !k.trim().is_empty() {
+                return Some(k.trim().to_string());
+            }
+        }
     }
-    std::env::var(name).ok().filter(|k| !k.trim().is_empty())
+    // 2) env var (scripting/CI; el nombre lo configura la UI)
+    let k = std::env::var(key_env.trim()).ok()?;
+    if k.trim().is_empty() {
+        None
+    } else {
+        Some(k.trim().to_string())
+    }
 }
 
 /// Proveedor + modelo resueltos, listos para pedir `stream_simple`.
@@ -162,7 +217,7 @@ pub async fn list_models(provider: LlmProvider, key_env: &str) -> Result<Vec<Str
     let client = reqwest::Client::new();
     let mut req = client.get(url);
     if needs_key {
-        let key = read_api_key(key_env)
+        let key = read_api_key(provider, key_env)
             .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
         if provider == LlmProvider::Anthropic {
             req = req
@@ -226,7 +281,7 @@ pub fn resolve_provider(
     match provider {
         LlmProvider::None => Err("asistente no configurado".into()),
         LlmProvider::Openai => {
-            let key = read_api_key(key_env)
+            let key = read_api_key(provider, key_env)
                 .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
             let p = ai::providers::openai::builder()
                 .api_key(Some(&key))
@@ -239,7 +294,7 @@ pub fn resolve_provider(
             })
         }
         LlmProvider::Anthropic => {
-            let key = read_api_key(key_env)
+            let key = read_api_key(provider, key_env)
                 .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
             let p = ai::providers::anthropic::builder()
                 .api_key(key)
@@ -264,7 +319,7 @@ pub fn resolve_provider(
             })
         }
         LlmProvider::Qdiv0 => {
-            let key = read_api_key(key_env)
+            let key = read_api_key(provider, key_env)
                 .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
             let p = ai::providers::openai::builder()
                 .provider_id("qdiv0")
@@ -279,7 +334,7 @@ pub fn resolve_provider(
             })
         }
         LlmProvider::Nan => {
-            let key = read_api_key(key_env)
+            let key = read_api_key(provider, key_env)
                 .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
             let p = ai::providers::openai::builder()
                 .provider_id("nan")
@@ -331,12 +386,12 @@ mod tests {
     #[test]
     fn api_key_only_from_env_var_name() {
         // Nombre vacío o el literal "0" → nunca key.
-        assert!(read_api_key("").is_none());
-        assert!(read_api_key("0").is_none());
+        assert!(read_api_key(LlmProvider::Openai, "").is_none());
+        assert!(read_api_key(LlmProvider::Openai, "0").is_none());
         // Con la env var puesta, se lee; sin ella, None (no pánico ni fuga).
         let name = "COMETA_TEST_LLM_KEY";
         std::env::remove_var(name);
-        assert!(read_api_key(name).is_none());
+        assert!(read_api_key(LlmProvider::Openai, name).is_none());
         // El key NEVER va a settings: Settings::default no tiene campo de key,
         // solo el nombre (llm_api_key_env). settings.json no puede contenerla.
         let s = crate::settings::Settings::default();

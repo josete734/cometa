@@ -42,7 +42,7 @@ fn err(e: &windows::core::Error) -> String {
 
 /// (nombre, dirección mac u64) de cada DJI Neo visible en la caché de
 /// enumeración del sistema.
-pub fn scan_neos() -> Result<Vec<(String, u64)>, String> {
+pub async fn scan_neos() -> Result<Vec<(String, u64)>, String> {
     let devs = DeviceInformation::FindAllAsync()
         .map_err(|e| format!("BLE: escaneo: {}", err(&e)))?
         .await
@@ -136,12 +136,12 @@ impl WinRtLink {
         let n = svc_list.Size().map_err(|e| err(&e))?;
         for i in 0..n {
             let svc = svc_list.GetAt(i).map_err(|e| err(&e))?;
-            let Ok(chars) = svc
-                .GetCharacteristicsAsync()
-                .map_err(|e| err(&e))
-                .and_then(|op| op.await)
-            else {
-                continue;
+            let chars = match svc.GetCharacteristicsAsync().map_err(|e| err(&e)) {
+                Ok(op) => match op.await {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                },
+                Err(_) => continue,
             };
             let cn = chars.Size().map_err(|e| err(&e))?;
             for j in 0..cn {
@@ -166,7 +166,7 @@ impl WinRtLink {
                 GattCharacteristic,
                 GattValueChangedEventArgs,
             >::new(move |_c, args| {
-                let Some(args) = args.ok() else { return Ok(()) };
+                let Ok(args) = args.ok() else { return Ok(()) };
                 let v = args
                     .CharacteristicValue()
                     .map_err(windows::core::Error::from)?;
@@ -216,7 +216,7 @@ impl Drop for WinRtLink {
 
 /// El shared entre writer y el flujo: link con mutex.
 pub struct WinRtShared {
-    pub link: Mutex<WinRtLink>,
+    pub link: Arc<Mutex<WinRtLink>>,
 }
 
 /// Escritor WinRT: el frame COMPLETO por write-without-response (1 write).
@@ -248,13 +248,17 @@ impl BleWriter for WinRtWriter {
             let buf = dw
                 .DetachBuffer()
                 .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
-            let status = writer
+            let result = writer
                 .WriteValueWithResultAsync(&buf)
                 .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
                 .await
                 .map_err(|e| format!("BLE: write fff5.await: {}", err(&e)))?;
-            if status != GattCommunicationStatus::Success {
-                return Err(format!("BLE: write fff5 status {status:?}"));
+            // GattWriteResult: ProtocolError 0 = OK
+            if result.Status() != GattCommunicationStatus::Success {
+                return Err(format!(
+                    "BLE: write fff5 status {:?}",
+                    result.Status().map_err(|e| err(&e))
+                ));
             }
             Ok(())
         })
@@ -297,7 +301,7 @@ pub fn pair_and_get_wifi(
             u64::from_str_radix(&hex, 16).ok()
         } else {
             emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
-            let list = scan_neos()?;
+            let list = scan_neos().await?;
             if list.is_empty() {
                 return Err(
                     "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."

@@ -74,7 +74,7 @@ para bindgen. linked FFmpeg/ONNX runtime van **junto al exe** (avcodec-63.dll,
 … y onnxruntime.dll + DirectML.dll + `models/poc-m640-fp16.onnx`).
 
 ```powershell
-# junto al exe バイナリ portable, sin admin
+# portable junto al exe, sin admin
 cometa.exe --selftest      # debe decir rgb 1080p->… ms y WLAN ok
 cometa.exe                 # abre la app a pantalla completa
 cometa.exe --demo          # sin dron, HUD simulado

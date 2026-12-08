@@ -153,18 +153,28 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, TXT);
     }
     if let Some(secs) = info.rec_secs {
-        let label = format!("● REC {}", fmt_secs(secs));
+        let label = format!("REC {}", fmt_secs(secs));
         let font = mono_bold(10.0 * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), RED_HI);
+        let dot_r = 3.5 * k;
+        let gap = 5.0 * k;
+        let w = 16.0 * k + 2.0 * dot_r + gap + galley.size().x;
         let r = Rect::from_min_size(
-            Pos2::new(
-                rect.right() - m - 10.0 * k - galley.size().x - 16.0 * k,
-                rect.top() + m + 8.0 * k,
-            ),
+            Pos2::new(rect.right() - m - 10.0 * k - w, rect.top() + m + 8.0 * k),
             galley.size() + Vec2::new(16.0 * k, 12.0 * k),
         );
         boxed(painter, r, RED_BG, RED_LINE);
-        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, RED_HI);
+        let alpha = rec_dot_alpha(secs);
+        painter.circle_filled(
+            Pos2::new(r.min.x + 8.0 * k + dot_r, r.center().y),
+            dot_r,
+            Color32::from_rgba_unmultiplied(RED_HI.r(), RED_HI.g(), RED_HI.b(), alpha),
+        );
+        painter.galley(
+            r.min + Vec2::new(8.0 * k + 2.0 * dot_r + gap, 6.0 * k),
+            galley,
+            RED_HI,
+        );
     }
 
     let Some(snap) = info.snap else {
@@ -483,4 +493,32 @@ fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
 
 fn fmt_secs(seconds: f64) -> String {
     cometa_core::telemetry::fmt_clock(Some(seconds))
+}
+
+/// Alfa del punto REC: latido de ~0,8 Hz (400 ms encendido, 400 ms apagado).
+fn rec_dot_alpha(secs: f64) -> u8 {
+    if (secs * 2.5).floor() as i64 % 2 == 0 {
+        255
+    } else {
+        60
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rec_dot_blinks_on_and_off() {
+        assert_eq!(rec_dot_alpha(0.0), 255);
+        assert_eq!(rec_dot_alpha(0.2), 255); // primer ciclo encendido
+        assert_eq!(rec_dot_alpha(0.5), 60); // segundo ciclo apagado
+        assert_eq!(rec_dot_alpha(0.9), 255); // tercer ciclo encendido
+        assert_eq!(rec_dot_alpha(1.2), 60); // cuarto ciclo apagado
+                                            // Nunca desaparece del todo ni satura el fondo.
+        for t in 0..200 {
+            let a = rec_dot_alpha(t as f64 / 10.0);
+            assert!(a == 255 || a == 60, "alfa imprevisto {a} en t={t}");
+        }
+    }
 }

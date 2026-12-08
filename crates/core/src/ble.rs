@@ -72,6 +72,7 @@ impl FlowError {
 }
 
 impl FlowError {
+    #[cfg(windows)]
     pub(crate) fn msg(&self) -> &str {
         &self.msg
     }
@@ -1007,97 +1008,115 @@ pub fn pair_and_get_wifi(
     on_status: Option<StatusFn>,
     cancel: &AtomicBool,
 ) -> Result<WifiCredentials, String> {
-    if cancel.load(Ordering::SeqCst) {
-        return Err("Emparejamiento BLE cancelado".into());
+    // Windows: WinRT directo. btleplug hardcodea MTU 20 en Windows y trocea el
+    // frame de pairing de 54 B en 3 writes que el Neo 1 descarta en silencio
+    // (verificado 8-dic-2026 con bleak_probe.py: MTU 510 responde al instante).
+    #[cfg(windows)]
+    {
+        return crate::winrt_ble::pair_and_get_wifi(opts, on_status, cancel);
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
-    let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
-    let outcome = runtime.block_on(async {
-        let flow = async {
-            let adapter = first_adapter().await?;
-            if let Some(address) = &opts.address {
-                return connect_and_pair(&adapter, address, address, &ident, opts, &on_status)
-                    .await
-                    .map_err(|e| e.msg);
-            }
-            emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
-            let candidates = scan_neo_async(&adapter, opts.scan_timeout).await?;
-            if candidates.is_empty() {
-                return Err(
+    #[allow(unreachable_code)]
+    {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Emparejamiento BLE cancelado".into());
+        }
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
+        let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
+        let outcome = runtime.block_on(async {
+            let flow = async {
+                let adapter = first_adapter().await?;
+                if let Some(address) = &opts.address {
+                    return connect_and_pair(&adapter, address, address, &ident, opts, &on_status)
+                        .await
+                        .map_err(|e| e.msg);
+                }
+                emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
+                let candidates = scan_neo_async(&adapter, opts.scan_timeout).await?;
+                if candidates.is_empty() {
+                    return Err(
                     "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
                         .to_string(),
                 );
-            }
-            // Prueba hasta 3 candidatos: un altavoz/TV llamado "NEO" puede colarse en
-            // el escaneo y, sin esto, el primero de la lista bloquearía el emparejamiento.
-            let mut last_err: Option<String> = None;
-            for chosen in candidates.iter().take(3) {
-                let label = format!("{} ({}, {} dBm)", chosen.name, chosen.address, chosen.rssi);
-                match connect_and_pair(&adapter, &chosen.address, &label, &ident, opts, &on_status)
-                    .await
-                {
-                    Ok(creds) => return Ok(creds),
-                    Err(err) if err.not_neo => {
-                        emit(
-                            &on_status,
-                            "ble_retry",
-                            &format!(
-                                "BLE: {} no es el Neo ({}); probando otro...",
-                                chosen.address, err.msg
-                            ),
-                        );
-                        last_err = Some(err.msg);
-                    }
-                    Err(err) => return Err(err.msg),
                 }
-            }
-            Err(last_err
-                .unwrap_or_else(|| "No se pudo conectar a ningún dispositivo BLE DJI.".into()))
-        };
-        let mut flow = Box::pin(flow);
-        let mut cancelled = false;
-        let result = loop {
-            if cancel.load(Ordering::SeqCst) {
-                cancelled = true;
-                break Err("Emparejamiento BLE cancelado".to_string());
-            }
-            // Dejar correr el flujo hasta 50 ms: al soltar el future, los awaits
-            // pendientes se abortan y el disconnect del finally ya se ejecutó o se
-            // completa abajo con el periférico aún retenido por el adapter.
-            match tokio::time::timeout(Duration::from_millis(50), flow.as_mut()).await {
-                Ok(result) => break result,
-                Err(_) => continue,
-            }
-        };
-        if cancelled {
-            // El flujo abortado puede haber dejado una conexión GATT abierta: cerrarla
-            // siempre, o el Neo queda retenido hasta 35 s.
-            if let Ok(adapter) = first_adapter().await {
-                if let Ok(peripherals) = adapter.peripherals().await {
-                    for peripheral in peripherals {
-                        if matches!(peripheral.is_connected().await, Ok(true)) {
-                            disconnect_peripheral(&peripheral).await;
+                // Prueba hasta 3 candidatos: un altavoz/TV llamado "NEO" puede colarse en
+                // el escaneo y, sin esto, el primero de la lista bloquearía el emparejamiento.
+                let mut last_err: Option<String> = None;
+                for chosen in candidates.iter().take(3) {
+                    let label =
+                        format!("{} ({}, {} dBm)", chosen.name, chosen.address, chosen.rssi);
+                    match connect_and_pair(
+                        &adapter,
+                        &chosen.address,
+                        &label,
+                        &ident,
+                        opts,
+                        &on_status,
+                    )
+                    .await
+                    {
+                        Ok(creds) => return Ok(creds),
+                        Err(err) if err.not_neo => {
+                            emit(
+                                &on_status,
+                                "ble_retry",
+                                &format!(
+                                    "BLE: {} no es el Neo ({}); probando otro...",
+                                    chosen.address, err.msg
+                                ),
+                            );
+                            last_err = Some(err.msg);
+                        }
+                        Err(err) => return Err(err.msg),
+                    }
+                }
+                Err(last_err
+                    .unwrap_or_else(|| "No se pudo conectar a ningún dispositivo BLE DJI.".into()))
+            };
+            let mut flow = Box::pin(flow);
+            let mut cancelled = false;
+            let result = loop {
+                if cancel.load(Ordering::SeqCst) {
+                    cancelled = true;
+                    break Err("Emparejamiento BLE cancelado".to_string());
+                }
+                // Dejar correr el flujo hasta 50 ms: al soltar el future, los awaits
+                // pendientes se abortan y el disconnect del finally ya se ejecutó o se
+                // completa abajo con el periférico aún retenido por el adapter.
+                match tokio::time::timeout(Duration::from_millis(50), flow.as_mut()).await {
+                    Ok(result) => break result,
+                    Err(_) => continue,
+                }
+            };
+            if cancelled {
+                // El flujo abortado puede haber dejado una conexión GATT abierta: cerrarla
+                // siempre, o el Neo queda retenido hasta 35 s.
+                if let Ok(adapter) = first_adapter().await {
+                    if let Ok(peripherals) = adapter.peripherals().await {
+                        for peripheral in peripherals {
+                            if matches!(peripheral.is_connected().await, Ok(true)) {
+                                disconnect_peripheral(&peripheral).await;
+                            }
                         }
                     }
                 }
             }
+            result
+        });
+        match outcome {
+            Ok(creds) => {
+                let _ = cred::save_credentials(&creds, None);
+                emit(
+                    &on_status,
+                    "ble_done",
+                    &format!("BLE OK: SSID={} (guardado en caché).", creds.ssid),
+                );
+                Ok(creds)
+            }
+            Err(msg) => Err(msg),
         }
-        result
-    });
-    match outcome {
-        Ok(creds) => {
-            let _ = cred::save_credentials(&creds, None);
-            emit(
-                &on_status,
-                "ble_done",
-                &format!("BLE OK: SSID={} (guardado en caché).", creds.ssid),
-            );
-            Ok(creds)
-        }
-        Err(msg) => Err(msg),
     }
 }
 

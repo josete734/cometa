@@ -224,21 +224,51 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let body_x = (nav.right() + 12.0).min(area.right() - 1.0);
     let body = Rect::from_min_max(Pos2::new(body_x, area.top()), area.max);
 
-    // Columnas de la nav: las pestañas arriba (con scroll si no caben) y
-    // CERRAR anclado abajo, fuera del scroll. Antes las dos cosas competían por
-    // el mismo espacio y en la ventana mínima (600 px) se solapaban.
-    let close_gap = SPACE_3;
-    let tabs_rect = Rect::from_min_max(
-        nav.min,
-        Pos2::new(
-            nav.right(),
-            (nav.bottom() - CONTROL_H_LG - close_gap).max(nav.top()),
-        ),
-    );
+    // Tres franjas verticales, de arriba abajo y sin solaparse nunca:
+    //   1) pestañas (con scroll), 2) aviso de scroll si no caben, 3) CERRAR.
+    let close_gap = SPACE_2;
     let close_rect = Rect::from_min_max(
-        Pos2::new(nav.left(), tabs_rect.bottom() + close_gap),
+        Pos2::new(nav.left(), (nav.bottom() - CONTROL_H_LG).max(nav.top())),
         nav.max,
     );
+    let tabs_area = Rect::from_min_max(
+        nav.min,
+        Pos2::new(nav.right(), (close_rect.top() - close_gap).max(nav.top())),
+    );
+    let needed =
+        Tab::ALL.len() as f32 * TAB_ITEM_H + (Tab::ALL.len().saturating_sub(1)) as f32 * SPACE_2;
+    let clipped = needed > tabs_area.height();
+    let tabs_rect = if clipped {
+        Rect::from_min_max(
+            tabs_area.min,
+            Pos2::new(
+                tabs_area.right(),
+                (tabs_area.bottom() - CONTROL_H_SM).max(tabs_area.top()),
+            ),
+        )
+    } else {
+        tabs_area
+    };
+    if clipped {
+        // El corte de la lista no puede ser mudo: se dice que hay más abajo.
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_max(
+                    Pos2::new(nav.left(), tabs_rect.bottom()),
+                    Pos2::new(nav.right(), tabs_area.bottom()),
+                ))
+                .layout(egui::Layout::centered_and_justified(
+                    egui::Direction::LeftToRight,
+                )),
+            |ui| {
+                ui.label(
+                    egui::RichText::new("más pestañas: desplaza")
+                        .font(proportional(FONT_LABEL))
+                        .color(MUT),
+                );
+            },
+        );
+    }
     ui.scope_builder(
         egui::UiBuilder::new()
             .max_rect(tabs_rect)
@@ -2097,7 +2127,9 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     );
     ui.add_space(space(1));
     // Historial + parcial de streaming.
-    let body_h = (ui.available_height() - 120.0).max(140.0);
+    // El cuerpo del historial nunca baja de ~5 líneas: con la ventana mínima
+    // se quedaba en 170 px y el chat parecía roto.
+    let body_h = (ui.available_height() - 120.0).clamp(180.0, 1400.0);
     egui::Frame::new()
         .fill(G0)
         .stroke(Stroke::new(1.0, G2))
@@ -2201,6 +2233,12 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .font(proportional(FONT_SMALL))
                 .color(AMB),
         );
+    } else if !busy && app.chat.draft.trim().is_empty() {
+        ui.label(
+            egui::RichText::new("Escribe una pregunta para enviarla.")
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
+        );
     }
     ui.horizontal(|ui| {
         if widgets::touch(
@@ -2211,7 +2249,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             Kind::Ghost,
             11.0,
             0.0,
-            !app.chat.history.is_empty(),
+            !app.chat.history.is_empty() || app.chat.last_error.is_some(),
         )
         .clicked()
         {

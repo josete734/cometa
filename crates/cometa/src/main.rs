@@ -260,10 +260,19 @@ fn run_gui(
     let demo_close_s = std::env::var("COMETA_DEMO_CLOSE")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok());
+    // COMETA_SIZE=960x600 permite comprobar la UI en la ventana mínima sin
+    // tocar el ratón (mismo truco que COMETA_SCREENSHOT para verificar diseño).
+    let inner_size = std::env::var("COMETA_SIZE")
+        .ok()
+        .and_then(|v| {
+            let (w, h) = v.split_once('x')?;
+            Some([w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?])
+        })
+        .unwrap_or([1280.0, 800.0]);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Cometa")
         .with_app_id("cometa-rs")
-        .with_inner_size([1280.0, 800.0])
+        .with_inner_size(inner_size)
         .with_min_inner_size([960.0, 600.0])
         .with_icon(window_icon());
     if cfg!(windows) {

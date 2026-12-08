@@ -35,6 +35,9 @@ use crate::telemetry::{
 };
 use crate::video::{Decoder, VideoStream, VideoWorker};
 
+/// Informe de vuelo (markdown) por sesión, escrito al detener la sesión.
+mod flight_report;
+
 /// Banco de failsafes en seco (`--firefight`): hijos del módulo para inyectar
 /// estados en el Engine sin exponer nada nuevo a producción.
 #[cfg(any(test, feature = "firefight"))]
@@ -1056,6 +1059,17 @@ fn run_engine(sh: Arc<Shared>, stop: Arc<AtomicBool>, cfg: SessionConfig) {
     eng.sh.log.info(&eng.session_summary());
     if !eng.st.duml_seen.is_empty() {
         eng.sh.log.info(&eng.duml_census());
+    }
+    // Informe de vuelo por sesión (fallo = solo log, nunca tumba la sesión).
+    match flight_report::FlightReport::from_engine(&eng, None).write() {
+        Ok(p) => eng
+            .sh
+            .log
+            .info(&format!("informe de vuelo escrito: {}", p.display())),
+        Err(e) => eng
+            .sh
+            .log
+            .info(&format!("[warn] informe de vuelo no escrito: {e}")),
     }
     let mut snap = sh.snapshot.lock().unwrap();
     if snap.stage != Stage::Error {

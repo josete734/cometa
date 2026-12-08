@@ -166,7 +166,7 @@ live con el Neo.
 El software ha volado en banca (BLE → Wi-Fi → UDP → WLM → vídeo en vivo con el
 dron en el suelo, 35 sesiones registradas). **Aún no hay vuelo libre
 validado** — trata cada despegue con el checklist del
-[`CHECKLIST-PRIMER-VUELO`](https://github.com/josete734/cometa-rs) y campo
+[`CHECKLIST-PRIMER-VUELO`](https://github.com/josete734/cometa) y campo
 abierto. Es software de vuelo: úsalo bajo tu propio criterio.
 
 ## Licencia

@@ -236,13 +236,13 @@ impl BleWriter for WinRtWriter {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
         let shared = self.shared.clone();
         let data = data.to_vec();
+        // El guard del mutex NO cruza el await (WinRT objects no Send): se clona la
+        // característica dentro de un bloque síncrono y se suelta antes del await.
+        let writer = {
+            let l = shared.link.lock().map_err(|e| format!("BLE: lock: {e}"))?;
+            l.writer.clone()
+        };
         Box::pin(async move {
-            let writer = shared
-                .link
-                .lock()
-                .map_err(|e| format!("BLE: lock: {e}"))?
-                .writer
-                .clone();
             let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;
             dw.WriteBytes(&data)
                 .map_err(|e| format!("BLE: writer.write: {}", err(&e)))?;
@@ -326,9 +326,12 @@ pub fn pair_and_get_wifi(
         let shared = Arc::new(WinRtShared { link: link.clone() });
         let writer = WinRtWriter { shared };
         let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
-        let flow =
-            async { pair_and_read(&mut ex, &ident, PAIR_MODEL_PRIMARY, opts, &on_status).await };
-        let out = flow.await;
+        let out: Result<WifiCredentials, String> = {
+            let flow = async {
+                pair_and_read(&mut ex, &ident, PAIR_MODEL_PRIMARY, opts, &on_status).await
+            };
+            flow.await.map_err(|e| e.msg().to_string())
+        };
         if let Ok(l) = link.lock() {
             l.stop();
         }

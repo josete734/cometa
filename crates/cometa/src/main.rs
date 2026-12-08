@@ -221,7 +221,7 @@ fn selftest() -> i32 {
     println!(
         "[selftest] DIRS: config={} · vuelos={}",
         cred::config_dir().display(),
-        cred::user_dir().display()
+        cred::flights_dir().display()
     );
     if udp.is_ok() {
         println!("[selftest] OK");

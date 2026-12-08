@@ -895,15 +895,15 @@ async fn connect_and_pair(
             );
         };
 
+        // En Windows btleplug escribe el CCCD dentro de notifications() (subscribe interno
+        // con SubscribeAsync); llamar además a subscribe() repite la escritura del CCCD y
+        // el Neo 1 la rechaza con 0x80650080 (ATT write not permitted en CCCD duplicado).
+        // En macOS/BlueZ notifications() tampoco requiere el subscribe explícito para fff4.
         let mut stream = peripheral
             .notifications()
             .await
             .map_err(|e| NotNeoCandidate(format!("suscripción fff4 falló: {e}")))?;
-        peripheral
-            .subscribe(&notifier)
-            .await
-            .map_err(|e| NotNeoCandidate(format!("suscripción fff4 falló: {e}")))?;
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
 
         let (notif_tx, notif_rx) = mpsc::channel::<Vec<u8>>(256);
         let reader = tokio::spawn(async move {

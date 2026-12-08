@@ -60,8 +60,16 @@ pub fn space(n: u8) -> f32 {
 }
 /// Objetivo táctil mínimo (Apple HIG / Material): 44 px.
 pub const TOUCH_MIN: f32 = 44.0;
+/// Alturas de control: una sola escala (toda altura suelta es un bug).
+pub const CONTROL_H: f32 = 44.0; // botón/entrada estándar (target táctil)
+pub const CONTROL_H_LG: f32 = 48.0; // acción principal de una sección
+pub const CONTROL_H_SM: f32 = 36.0; // acción secundaria compacta
 /// Tipografía: cuerpo, etiqueta, título, cifra grande.
-pub const FONT_SMALL: f32 = 11.0;
+/// Escala cerrada: cualquier tamaño fuera de esta lista es un bug de diseño.
+pub const FONT_LABEL: f32 = 10.0; // etiquetas de sección/campo (mayúsculas)
+pub const FONT_SMALL: f32 = 11.0; // texto secundario y notas
+pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
+pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
 pub const FONT_BODY: f32 = 13.0;
 pub const FONT_TITLE: f32 = 16.0;
 pub const FONT_DISPLAY: f32 = 24.0;

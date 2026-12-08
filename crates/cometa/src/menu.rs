@@ -238,11 +238,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 }
             }
             let y = nav.bottom() - 46.0;
-            let close = Rect::from_min_size(Pos2::new(nav.left(), y), Vec2::new(nav.width(), 46.0));
+            let close = Rect::from_min_size(
+                Pos2::new(nav.left(), y),
+                Vec2::new(nav.width(), CONTROL_H_LG),
+            );
             ui.scope_builder(egui::UiBuilder::new().max_rect(close), |ui| {
                 if widgets::touch(
                     ui,
-                    Vec2::new(ui.available_width(), 46.0),
+                    Vec2::new(ui.available_width(), CONTROL_H_LG),
                     "CERRAR",
                     "Esc",
                     Kind::Normal,
@@ -301,10 +304,14 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         app.fps,
     );
     widgets::section(ui, "ESTADO", |ui| {
-        ui.label(egui::RichText::new(title).font(head(18.0)).color(tone.fg()));
+        ui.label(
+            egui::RichText::new(title)
+                .font(head(FONT_TITLE))
+                .color(tone.fg()),
+        );
         ui.label(
             egui::RichText::new(text)
-                .font(proportional(11.0))
+                .font(proportional(FONT_SMALL))
                 .color(MUT),
         );
         ui.add_space(space(1));
@@ -332,13 +339,15 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                             .font(mono_bold(11.0))
                             .color(state.color()),
                     );
-                    ui.label(egui::RichText::new(item).font(proportional(11.0)).color(
-                        if state == CheckState::Pending {
-                            MUT
-                        } else {
-                            TXT
-                        },
-                    ));
+                    ui.label(
+                        egui::RichText::new(item)
+                            .font(proportional(FONT_SMALL))
+                            .color(if state == CheckState::Pending {
+                                MUT
+                            } else {
+                                TXT
+                            }),
+                    );
                 });
             }
         });
@@ -363,7 +372,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             let w = (ui.available_width() - 6.0) / 2.0;
             if widgets::touch(
                 ui,
-                Vec2::new(w, 46.0),
+                Vec2::new(w, CONTROL_H_LG),
                 "DESCONECTAR",
                 "",
                 Kind::Ghost,
@@ -377,7 +386,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(w, 46.0),
+                Vec2::new(w, CONTROL_H_LG),
                 "REEMPAREJAR",
                 "pide el botón del Neo",
                 Kind::Ghost,
@@ -433,12 +442,12 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("SSID")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
             ui.add(
                 egui::TextEdit::singleline(&mut app.ssid)
-                    .font(mono(13.0))
+                    .font(mono(FONT_BODY))
                     .desired_width(f32::INFINITY)
                     .hint_text("DJI-NEO-XXXX"),
             );
@@ -446,12 +455,12 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("CLAVE")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
             ui.add(
                 egui::TextEdit::singleline(&mut app.psk)
-                    .font(mono(13.0))
+                    .font(mono(FONT_BODY))
                     .password(true)
                     .desired_width(f32::INFINITY),
             );
@@ -459,7 +468,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         if !cfg!(windows) {
             ui.label(
                 egui::RichText::new("Teclado en pantalla: solo Windows")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
         }
@@ -474,7 +483,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new("Buscar ajuste")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         ui.add(
@@ -485,7 +494,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         if !app.settings_query.is_empty()
             && widgets::touch(
                 ui,
-                Vec2::new(92.0, 38.0),
+                Vec2::new(92.0, CONTROL_H_SM),
                 "LIMPIAR",
                 "",
                 Kind::Normal,
@@ -551,7 +560,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     };
     ui.label(
         egui::RichText::new(note)
-            .font(proportional(10.0))
+            .font(proportional(FONT_LABEL))
             .color(MUT),
     );
 }
@@ -564,7 +573,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 "Un perfil rellena ganancia, expo, zona muerta, batería, geocerca y fauna. \
                  Lo demás queda como esté.",
             )
-            .font(mono(11.0))
+            .font(mono(FONT_SMALL))
             .color(MUT),
         );
         egui::ComboBox::from_id_salt("perfil_actual")
@@ -604,13 +613,13 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                         "no".into()
                     },
                 ))
-                .font(mono(11.0))
+                .font(mono(FONT_SMALL))
                 .color(MUT),
             );
             ui.add_space(space(1));
             if widgets::touch(
                 ui,
-                Vec2::new(230.0, 42.0),
+                Vec2::new(230.0, CONTROL_H),
                 "APLICAR PERFIL",
                 &p.name,
                 Kind::Primary,
@@ -632,7 +641,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
         ui.add_space(space(1));
         ui.label(
             egui::RichText::new("Guardar los ajustes actuales como perfil:")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         ui.horizontal(|ui| {
@@ -645,7 +654,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             let ok = !name.is_empty();
             if widgets::touch(
                 ui,
-                Vec2::new(180.0, 38.0),
+                Vec2::new(180.0, CONTROL_H_SM),
                 "GUARDAR COMO PERFIL",
                 "",
                 Kind::Normal,
@@ -718,7 +727,7 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
         }
         ui.label(
             egui::RichText::new("Modo de sticks")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         if let Some(v) = widgets::segmented(
@@ -737,13 +746,13 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
             } else {
                 "Izq.  throttle ↕ · yaw ↔\nDer.  pitch ↕ · roll ↔"
             })
-            .font(mono(11.0))
+            .font(mono(FONT_SMALL))
             .color(MUT),
         );
         ui.add_space(space(1));
         ui.label(
             egui::RichText::new("Invertir ejes")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         ui.horizontal_wrapped(|ui| {
@@ -754,8 +763,17 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                 ("ROLL", 3, s.invert_roll),
             ] {
                 let kind = if value { Kind::Selected } else { Kind::Normal };
-                if widgets::touch(ui, Vec2::new(120.0, 42.0), label, "", kind, 11.0, 0.0, true)
-                    .clicked()
+                if widgets::touch(
+                    ui,
+                    Vec2::new(120.0, CONTROL_H),
+                    label,
+                    "",
+                    kind,
+                    11.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
                 {
                     app.edit_settings(|st| match key {
                         0 => st.invert_throttle = !st.invert_throttle,
@@ -912,7 +930,7 @@ fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
                 ui,
-                Vec2::new(160.0, 46.0),
+                Vec2::new(160.0, CONTROL_H_LG),
                 "SALIR DE COMETA",
                 "",
                 Kind::Danger,
@@ -926,7 +944,7 @@ fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(160.0, 46.0),
+                Vec2::new(160.0, CONTROL_H_LG),
                 "CARPETA DE LOGS",
                 "ajustes y registro",
                 Kind::Normal,
@@ -947,7 +965,7 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
                 ui,
-                Vec2::new(150.0, 48.0),
+                Vec2::new(150.0, CONTROL_H_LG),
                 "FOTO",
                 "A · P",
                 Kind::Normal,
@@ -961,7 +979,7 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(170.0, 48.0),
+                Vec2::new(170.0, CONTROL_H_LG),
                 "RECUPERAR VÍDEO",
                 "pide un keyframe · K",
                 Kind::Normal,
@@ -975,7 +993,7 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(170.0, 48.0),
+                Vec2::new(170.0, CONTROL_H_LG),
                 "CARPETA DE VUELOS",
                 "fotos, CSV y diagnósticos",
                 Kind::Normal,
@@ -1000,12 +1018,12 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             egui::RichText::new(
                 "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
             )
-            .font(proportional(11.0))
+            .font(proportional(FONT_SMALL))
             .color(MUT),
         );
         ui.label(
             egui::RichText::new("Proveedor")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         ui.horizontal_wrapped(|ui| {
@@ -1014,7 +1032,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 let kind = if sel { Kind::Selected } else { Kind::Normal };
                 if widgets::touch(
                     ui,
-                    Vec2::new(150.0, 42.0),
+                    Vec2::new(150.0, CONTROL_H),
                     p.label(),
                     "",
                     kind,
@@ -1045,7 +1063,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     "Elige Ollama para uso local sin clave, o OpenAI/Anthropic con una \
                      API key en una variable de entorno.",
                 )
-                .font(proportional(11.0))
+                .font(proportional(FONT_SMALL))
                 .color(MUT),
             );
             return;
@@ -1064,13 +1082,13 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new("MODELO")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
             if models_loading {
                 ui.label(
                     egui::RichText::new("· listando modelos…")
-                        .font(mono(11.0))
+                        .font(mono(FONT_SMALL))
                         .color(MUT),
                 );
             } else if !models.is_empty() {
@@ -1099,7 +1117,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(120.0, 30.0),
+                Vec2::new(120.0, CONTROL_H_SM),
                 "RECARGAR",
                 "",
                 Kind::Ghost,
@@ -1115,7 +1133,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         if let Some(e) = &models_err {
             ui.label(
                 egui::RichText::new(format!("⚠ no pude listar: {e} — escribe el modelo a mano"))
-                    .font(mono(11.0))
+                    .font(mono(FONT_SMALL))
                     .color(AMB),
             );
         }
@@ -1124,7 +1142,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("MANUAL")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
             // Buffer en app state: un `settings.clone()` por frame reseteaba el
@@ -1144,7 +1162,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut app.llm_model_input)
                     .hint_text(hint)
-                    .font(mono(12.0))
+                    .font(mono(FONT_MONO_DATA))
                     .desired_width(260.0),
             );
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -1162,7 +1180,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("API KEY")
-                        .font(proportional(10.0))
+                        .font(proportional(FONT_LABEL))
                         .color(MUT),
                 );
                 // El buffer vive en el App state: escribir el TextEdit sobre una
@@ -1180,7 +1198,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                             }
                             _ => "pega tu API key",
                         })
-                        .font(mono(12.0))
+                        .font(mono(FONT_MONO_DATA))
                         .desired_width(300.0),
                 );
                 // NUNCA guardar en `changed()`: eso borraba el campo en cada
@@ -1192,7 +1210,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     && (resp.lost_focus() || (enter && resp.has_focus()));
                 let boton = widgets::touch(
                     ui,
-                    Vec2::new(110.0, 30.0),
+                    Vec2::new(110.0, CONTROL_H_SM),
                     "GUARDAR",
                     "",
                     Kind::Primary,
@@ -1229,7 +1247,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     (_, true) => "✓ clave lista (fichero local o variable de entorno)",
                     (_, false) => "pega tu API key y pulsa GUARDAR (o Enter)",
                 })
-                .font(mono(11.0))
+                .font(mono(FONT_SMALL))
                 .color(if ok || app.llm_key_saved_flash == Some(true) {
                     GRN
                 } else {
@@ -1239,7 +1257,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
             ui.label(
                 egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
-                    .font(proportional(10.0))
+                    .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
         }
@@ -1251,7 +1269,11 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
 
 fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Registro").font(head(20.0)).color(TXT));
+        ui.label(
+            egui::RichText::new("Registro")
+                .font(head(FONT_TITLE))
+                .color(TXT),
+        );
         let (warns, errs) = app.log_counts;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
@@ -1262,7 +1284,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                     errs,
                     if errs == 1 { "" } else { "es" }
                 ))
-                .font(proportional(12.0))
+                .font(proportional(FONT_CAPTION))
                 .color(if errs + warns > 0 { AMB } else { MUT }),
             );
         });
@@ -1281,7 +1303,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             };
             if widgets::touch(
                 ui,
-                Vec2::new(92.0, 40.0),
+                Vec2::new(92.0, CONTROL_H_SM),
                 filter.label(),
                 "",
                 kind,
@@ -1323,10 +1345,14 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                     };
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.label(egui::RichText::new(&line.stamp).font(mono(10.0)).color(MUT));
+                        ui.label(
+                            egui::RichText::new(&line.stamp)
+                                .font(mono(FONT_LABEL))
+                                .color(MUT),
+                        );
                         ui.label(
                             egui::RichText::new(&line.text)
-                                .font(mono(11.0))
+                                .font(mono(FONT_SMALL))
                                 .color(color),
                         );
                     });
@@ -1343,7 +1369,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
         ] {
             if widgets::touch(
                 ui,
-                Vec2::new(120.0, 46.0),
+                Vec2::new(120.0, CONTROL_H_LG),
                 label,
                 sub,
                 if label == "LIMPIAR" {
@@ -1376,7 +1402,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if widgets::touch(
             ui,
-            Vec2::new(170.0, 44.0),
+            Vec2::new(170.0, CONTROL_H),
             "ABRIR CSV…",
             "",
             Kind::Normal,
@@ -1389,7 +1415,11 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             app.pick_replay();
         }
         if let Some(view) = &app.replay {
-            ui.label(egui::RichText::new(&view.name).font(mono(11.0)).color(MUT));
+            ui.label(
+                egui::RichText::new(&view.name)
+                    .font(mono(FONT_SMALL))
+                    .color(MUT),
+            );
         }
     });
     ui.add_space(space(1));
@@ -1398,7 +1428,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             egui::RichText::new(
                 "Elige un CSV de telemetría (telemetria-*.csv) para ver altitud, batería y enlace.",
             )
-            .font(proportional(12.0))
+            .font(proportional(FONT_CAPTION))
             .color(MUT),
         );
         return;
@@ -1417,7 +1447,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
     ui.label(
         egui::RichText::new(format!("{duration:.1} s · {} muestras", xs.len()))
-            .font(mono(10.0))
+            .font(mono(FONT_LABEL))
             .color(MUT),
     );
 }
@@ -1444,7 +1474,7 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(format!("máx {hi:.1} · mín {lo:.1}"))
-                        .font(mono(10.0))
+                        .font(mono(FONT_LABEL))
                         .color(MUT),
                 );
             });
@@ -1488,7 +1518,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
     if !other_slots.is_empty() {
         ui.label(
             egui::RichText::new(format::pad_diagnostics(slot, &other_slots, &app.pad_hogs))
-                .font(mono(10.0))
+                .font(mono(FONT_LABEL))
                 .color(MUT),
         );
     }
@@ -1503,7 +1533,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                     "no"
                 }
             ))
-            .font(mono(10.0))
+            .font(mono(FONT_LABEL))
             .color(MUT),
         );
     }
@@ -1513,7 +1543,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 "paquete {} · LT {:.2} · RT {:.2} · botones {:#06x}",
                 p.packet, p.lt, p.rt, p.buttons
             ))
-            .font(mono(10.0))
+            .font(mono(FONT_LABEL))
             .color(MUT),
         );
     }
@@ -1532,7 +1562,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                     "NEUTRO CORRECTO"
                 }
             ))
-            .font(mono(10.0))
+            .font(mono(FONT_LABEL))
             .color(if snap.awaiting_neutral { AMB } else { MUT }),
         );
     }
@@ -1584,7 +1614,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 Pos2::new(cx, cy + r + 14.0),
                 Align2::CENTER_CENTER,
                 format!("{name}  x {sx:+.2}  y {sy:+.2}"),
-                mono(10.0),
+                mono(FONT_LABEL),
                 TXT,
             );
         }
@@ -1611,7 +1641,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 Pos2::new(x0 + 8.0 * k, bottom + 12.0 * k),
                 Align2::CENTER_CENTER,
                 name,
-                mono(10.0),
+                mono(FONT_LABEL),
                 TXT,
             );
         }
@@ -1639,7 +1669,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             if widgets::touch(
                 ui,
-                Vec2::new(170.0, 46.0),
+                Vec2::new(170.0, CONTROL_H_LG),
                 "PROBAR VIBRACIÓN",
                 "",
                 Kind::Ghost,
@@ -1657,7 +1687,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             rect.center(),
             Align2::CENTER_CENTER,
             "Sin lectura XInput.\n\n• Mandos acoplados o encendidos (Legion L/R 3 s)\n• Luz del mando en verde fijo\n• Modo X-input: mantén Legion L + RB 1 s\n• Interruptor FPS del mando derecho en OFF\n\nMientras tanto: teclado (W/S A/D, flechas).",
-            proportional(11.0),
+            proportional(FONT_SMALL),
             MUT,
         );
     }
@@ -1677,12 +1707,12 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                              Ciérralo para que XInput llegue a Cometa.",
                             hogs.join(", ")
                         ))
-                        .font(proportional(11.0))
+                        .font(proportional(FONT_SMALL))
                         .color(AMB),
                     );
                     if widgets::touch(
                         ui,
-                        Vec2::new(170.0, 48.0),
+                        Vec2::new(170.0, CONTROL_H_LG),
                         "CERRAR STEAM",
                         "devuelve el mando",
                         Kind::Warn,
@@ -1722,7 +1752,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                     );
                     ui.label(
                         egui::RichText::new(action)
-                            .font(proportional(10.0))
+                            .font(proportional(FONT_LABEL))
                             .color(MUT),
                     );
                 });
@@ -1734,7 +1764,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 "En SEGURO los sticks no se envían al dron. Y1–Y3, M2, M3 y la rueda no llegan \
                  por XInput: asígnalos a teclas en Legion Space.",
             )
-            .font(proportional(10.0))
+            .font(proportional(FONT_LABEL))
             .color(MUT),
         );
     });
@@ -1804,7 +1834,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         // (la exportación es manual, ver docs/MODELO-REGISTRO.md).
         ui.label(
             egui::RichText::new("Modelo de detección")
-                .font(medium(12.0))
+                .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
         ui.horizontal(|ui| {
@@ -1814,7 +1844,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 let kind = if sel { Kind::Selected } else { Kind::Normal };
                 let resp = widgets::touch(
                     ui,
-                    Vec2::new(150.0, 42.0),
+                    Vec2::new(150.0, CONTROL_H),
                     m.label(),
                     if have {
                         m.full_label()
@@ -1860,12 +1890,12 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     Tone::Quiet
                 },
                 24.0,
-                mono(11.0),
+                mono(FONT_SMALL),
             );
         }
         if widgets::touch(
             ui,
-            Vec2::new(260.0, 44.0),
+            Vec2::new(260.0, CONTROL_H),
             "MARCAR AVISTAMIENTO",
             "foto del frame actual",
             Kind::Normal,
@@ -1888,14 +1918,14 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         if items.is_empty() {
             ui.label(
                 egui::RichText::new("Ninguno todavía: se guardan foto, miniatura y JSON con GPS")
-                    .font(proportional(11.0))
+                    .font(proportional(FONT_SMALL))
                     .color(MUT),
             );
             return;
         }
         ui.label(
             egui::RichText::new(store.folder.display().to_string())
-                .font(mono(10.0))
+                .font(mono(FONT_LABEL))
                 .color(MUT),
         );
         egui::ScrollArea::vertical()
@@ -1911,7 +1941,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                             "#{:03} · {} · conf {:.2} · {gps} · {}",
                             s.id, s.ts, s.conf, s.source
                         ))
-                        .font(mono(11.0))
+                        .font(mono(FONT_SMALL))
                         .color(TXT),
                     );
                 }
@@ -1927,7 +1957,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         widgets::section(ui, "ASISTENTE (COPILOTO)", |ui| {
             ui.label(
                 egui::RichText::new("Sin configurar")
-                    .font(head(18.0))
+                    .font(head(FONT_TITLE))
                     .color(AMB),
             );
             ui.label(
@@ -1938,12 +1968,12 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                      3) elige el modelo de la lista.\n\n\
                      Con eso esta pestaña se activa sola.",
                 )
-                .font(proportional(12.0))
+                .font(proportional(FONT_CAPTION))
                 .color(MUT),
             );
             if widgets::touch(
                 ui,
-                Vec2::new(280.0, 46.0),
+                Vec2::new(280.0, CONTROL_H_LG),
                 "IR A AJUSTES → ASISTENTE",
                 "",
                 Kind::Primary,
@@ -1976,7 +2006,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         egui::RichText::new(
             "Solo informa y explica: la telemetría son datos, no órdenes. No toca el vuelo.",
         )
-        .font(proportional(10.0))
+        .font(proportional(FONT_LABEL))
         .color(MUT),
     );
     ui.add_space(space(1));
@@ -2000,7 +2030,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                                 "Pregunta por la telemetría, el último informe o los \
                                  avistamientos de la sesión.",
                             )
-                            .font(proportional(11.0))
+                            .font(proportional(FONT_SMALL))
                             .color(MUT),
                         );
                     }
@@ -2014,7 +2044,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                         } else {
                             ui.label(
                                 egui::RichText::new("● pensando…")
-                                    .font(mono(11.0))
+                                    .font(mono(FONT_SMALL))
                                     .color(MUT),
                             );
                         }
@@ -2022,7 +2052,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                     if let Some(err) = &app.chat.last_error {
                         ui.label(
                             egui::RichText::new(format!("⚠ {err}"))
-                                .font(mono(11.0))
+                                .font(mono(FONT_SMALL))
                                 .color(AMB),
                         );
                     }
@@ -2035,7 +2065,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             .add(
                 egui::TextEdit::singleline(&mut app.chat.draft)
                     .hint_text("Pregunta al copiloto… (Enter para enviar)")
-                    .font(proportional(12.0))
+                    .font(proportional(FONT_CAPTION))
                     .desired_width(ui.available_width() - 110.0),
             )
             .lost_focus()
@@ -2054,7 +2084,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if widgets::touch(
             ui,
-            Vec2::new(160.0, 40.0),
+            Vec2::new(160.0, CONTROL_H_SM),
             "LIMPIAR CHAT",
             "",
             Kind::Ghost,
@@ -2079,7 +2109,7 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
     ui.label(egui::RichText::new(label).font(mono_bold(9.0)).color(color));
     ui.label(
         egui::RichText::new(text)
-            .font(proportional(12.0))
+            .font(proportional(FONT_CAPTION))
             .color(TXT),
     );
     ui.add_space(space(1));

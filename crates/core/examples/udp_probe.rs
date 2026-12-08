@@ -14,7 +14,7 @@ fn main() {
         .unwrap_or(30);
     let local_ip = std::env::args()
         .nth(2)
-        .unwrap_or_else(|_| "192.168.2.128".into());
+        .unwrap_or_else(|| "192.168.2.128".into());
     let sock = UdpSocket::bind((local_ip.as_str(), 0)).expect("bind en la ip local");
     sock.set_read_timeout(Some(Duration::from_millis(200)))
         .unwrap();

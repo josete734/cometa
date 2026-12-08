@@ -36,7 +36,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Security",
     "Win32_UI_Shell",
 ] }
-cometa-core = { path = "crates/core" }
+cometa-core = { path = "crates/core", features = ["firefight"] }
 
 [profile.release]
 lto = "thin"

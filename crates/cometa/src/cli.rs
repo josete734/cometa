@@ -5,6 +5,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct Args {
     pub demo: bool,
+    /// Banco de failsafes en seco (--firefight): motor real sin dron.
+    pub firefight: bool,
     pub ble: bool,
     pub ble_address: Option<String>,
     pub wake_ap: bool,
@@ -26,6 +28,7 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             demo: false,
+            firefight: false,
             ble: false,
             ble_address: None,
             wake_ap: false,
@@ -61,6 +64,8 @@ USO: cometa [opciones]
   --ip <ip>             IP del dron (por defecto 192.168.2.1)
   --port <puerto>       puerto UDP (por defecto 9003)
   --demo                HUD con una sesión simulada (sin dron ni Wi-Fi)
+  --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
+                        (sin dron, sin Wi-Fi, sin ventana)
   --headless            sin ventana: sesión y registro por stdout (diagnóstico)
   --selftest            comprueba UDP/vídeo/WLAN y sale
   --usb                 lee credenciales Wi-Fi del dron por USB-C y sale
@@ -87,6 +92,7 @@ pub fn parse(args: Vec<String>) -> Result<Args, String> {
         };
         match name.as_str() {
             "--demo" => out.demo = true,
+            "--firefight" => out.firefight = true,
             "--ble" => out.ble = true,
             "--ble-address" => out.ble_address = Some(value(&mut it)?),
             "--wake-ap" => out.wake_ap = true,

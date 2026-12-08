@@ -35,6 +35,11 @@ use crate::telemetry::{
 };
 use crate::video::{Decoder, VideoStream, VideoWorker};
 
+/// Banco de failsafes en seco (`--firefight`): hijos del módulo para inyectar
+/// estados en el Engine sin exponer nada nuevo a producción.
+#[cfg(any(test, feature = "firefight"))]
+pub mod firefight;
+
 pub const BASE_GAIN: f64 = 0.60;
 pub const SPORT_GAIN: f64 = 1.0;
 pub const LAND_MAX_SECS: f64 = 15.0;

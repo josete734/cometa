@@ -9,6 +9,8 @@ repository.workspace = true
 [features]
 default = ["ffmpeg"]
 ffmpeg = ["dep:ffmpeg-next"]
+# Banco de failsafes en seco (--firefight): motor real sin dron ni Wi-Fi.
+firefight = []
 
 [dependencies]
 serde.workspace = true

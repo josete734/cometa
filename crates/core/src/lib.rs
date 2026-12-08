@@ -13,6 +13,8 @@ pub mod detect;
 pub mod duml;
 pub mod encounters;
 pub mod flight;
+#[cfg(any(test, feature = "firefight"))]
+pub use session::firefight;
 pub mod forest;
 pub mod gamepad;
 pub mod legion_hid;

@@ -93,6 +93,16 @@ fn run() -> i32 {
         return selftest();
     }
 
+    // Banco de failsafes en seco (F2.3): motor real sin dron, para la Legion.
+    // La feature `firefight` la activa siempre la dependencia del workspace.
+    if args.firefight {
+        let ok = cometa_core::session::firefight::print_report(
+            &mut std::io::stdout(),
+            &cometa_core::session::firefight::run_cases(),
+        );
+        return if ok { 0 } else { 1 };
+    }
+
     if args.usb {
         return match cometa_core::cred_usb::read_from_usb() {
             Ok(creds) => {

@@ -13,8 +13,8 @@ pub const G0: Color32 = Color32::from_rgb(0x0C, 0x12, 0x17); // fondo de la app
 pub const G1: Color32 = Color32::from_rgb(0x12, 0x1A, 0x20); // paneles y tarjetas
 pub const G2: Color32 = Color32::from_rgb(0x2E, 0x3C, 0x46); // bordes decorativos
 pub const G3: Color32 = Color32::from_rgb(0x20, 0x2B, 0x34); // botones en reposo
-pub const G4: Color32 = Color32::from_rgb(0x22, 0x30, 0x3A); // pulsado / seleccionado
-pub const LINE: Color32 = Color32::from_rgb(0x60, 0x72, 0x80); // borde de lo que se toca (3.5:1)
+pub const G4: Color32 = Color32::from_rgb(0x2E, 0x3D, 0x48); // pulsado / seleccionado
+pub const LINE: Color32 = Color32::from_rgb(0x66, 0x79, 0x8A); // borde de lo que se toca (≥3:1 sobre G3)
 pub const TXT: Color32 = Color32::from_rgb(0xF1, 0xF4, 0xF6); // texto principal
 pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xBC, 0xC2); // texto secundario
 pub const DIM: Color32 = Color32::from_rgb(0x8B, 0x97, 0x9E); // solo decorativo
@@ -300,4 +300,89 @@ pub fn elide(ui: &egui::Ui, text: &str, font: &FontId, max_w: f32) -> String {
         }
     }
     "…".into()
+}
+
+#[cfg(test)]
+mod contrast {
+    use super::*;
+
+    fn lum(c: Color32) -> f64 {
+        let f = |v: u8| {
+            let x = v as f64 / 255.0;
+            if x <= 0.03928 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+
+    fn ratio(a: Color32, b: Color32) -> f64 {
+        let (la, lb) = (lum(a), lum(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    /// WCAG AA (4.5:1) para cada PAR texto/fondo que la app pinta de verdad:
+    /// el texto de cada tono sobre su propio fondo, y el texto neutro sobre los
+    /// fondos neutros. No se prueba cualquier color sobre cualquier fondo: un
+    /// texto verde sobre fondo rojo nunca se usa, y un test que lo exija
+    /// inventaría un requisito que no existe.
+    #[test]
+    fn real_text_pairs_meet_aa() {
+        let mut pairs: Vec<(String, Color32, Color32)> = Vec::new();
+        for tone in [
+            Tone::Neutral,
+            Tone::Quiet,
+            Tone::Off,
+            Tone::Info,
+            Tone::Ok,
+            Tone::Warn,
+            Tone::Danger,
+            Tone::Time,
+            Tone::TimeIdle,
+        ] {
+            let (bg, _, fg) = tone.colors();
+            pairs.push((format!("{tone:?}"), fg, bg));
+        }
+        for (name, bg) in [("G0", G0), ("G1", G1), ("G2", G2), ("G3", G3), ("G4", G4)] {
+            pairs.push((format!("TXT/G0 on {name}"), TXT, bg));
+            pairs.push((format!("MUT on {name}"), MUT, bg));
+        }
+        let mut bad = Vec::new();
+        for (name, fg, bg) in pairs {
+            let r = ratio(fg, bg);
+            if r < 4.5 {
+                bad.push(format!("{name} = {r:.2}"));
+            }
+        }
+        assert!(bad.is_empty(), "contraste bajo AA: {bad:?}");
+    }
+
+    /// DIM es solo para lo deshabilitado/decorativo (WCAG exime los componentes
+    /// inactivos), pero aun así debe distinguirse del fondo: ≥3:1.
+    #[test]
+    fn dim_is_still_visible() {
+        for (name, bg) in [("G0", G0), ("G1", G1), ("G2", G2), ("G3", G3), ("G4", G4)] {
+            let r = ratio(DIM, bg);
+            assert!(r >= 3.0, "DIM sobre {name} = {r:.2}");
+        }
+    }
+
+    /// WCAG 1.4.11: el borde de un control se distingue del fondo (3:1).
+    #[test]
+    fn control_borders_meet_3_to_1() {
+        for (name, bg) in [("G0", G0), ("G1", G1), ("G3", G3)] {
+            let r = ratio(LINE, bg);
+            assert!(r >= 3.0, "borde LINE sobre {name} = {r:.2} (<3:1)");
+        }
+    }
+
+    /// La alarma es texto blanco sobre rojo profundo: antes era ilegible (3.5).
+    #[test]
+    fn alarm_is_legible() {
+        let r = ratio(TXT, RED_DEEP);
+        assert!(r >= 4.5, "TXT sobre RED_DEEP = {r:.2}");
+    }
 }

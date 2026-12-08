@@ -225,59 +225,71 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     // arrancaría a la izquierda del nav (rect invertido, pinta al revés).
     let body_x = (nav.right() + 12.0).min(area.right() - 1.0);
     let body = Rect::from_min_max(Pos2::new(body_x, area.top()), area.max);
-    // Columna de pestañas.
+    // Columnas de la nav: las pestañas arriba (con scroll si no caben) y
+    // CERRAR anclado abajo, fuera del scroll. Antes las dos cosas competían por
+    // el mismo espacio y en la ventana mínima (600 px) se solapaban.
+    let close_gap = SPACE_3;
+    let tabs_rect = Rect::from_min_max(
+        nav.min,
+        Pos2::new(
+            nav.right(),
+            (nav.bottom() - CONTROL_H_LG - close_gap).max(nav.top()),
+        ),
+    );
+    let close_rect = Rect::from_min_max(
+        Pos2::new(nav.left(), tabs_rect.bottom() + close_gap),
+        nav.max,
+    );
     ui.scope_builder(
         egui::UiBuilder::new()
-            .max_rect(nav)
+            .max_rect(tabs_rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_2;
-            for tab in Tab::ALL {
-                let kind = if app.menu_tab == tab {
-                    Kind::Selected
-                } else {
-                    Kind::Ghost
-                };
-                if widgets::touch(
-                    ui,
-                    Vec2::new(ui.available_width(), TAB_ITEM_H),
-                    tab.label(),
-                    &tab.hint_fkey(),
-                    kind,
-                    FONT_BODY,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.menu_tab = tab;
-                }
-            }
-            // CERRAR medía CONTROL_H_LG (48): con -46 se salía 2 px por abajo
-            // y, en la ventana mínima, se solapaba con la última pestaña.
-            let y = (nav.bottom() - CONTROL_H_LG).max(nav.top());
-            let close = Rect::from_min_size(
-                Pos2::new(nav.left(), y),
-                Vec2::new(nav.width(), CONTROL_H_LG),
-            );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(close), |ui| {
-                if widgets::touch(
-                    ui,
-                    Vec2::new(ui.available_width(), CONTROL_H_LG),
-                    "CERRAR",
-                    "Esc",
-                    Kind::Normal,
-                    13.0,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.menu_open = false;
-                }
-            });
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    for tab in Tab::ALL {
+                        let kind = if app.menu_tab == tab {
+                            Kind::Selected
+                        } else {
+                            Kind::Ghost
+                        };
+                        if widgets::touch(
+                            ui,
+                            Vec2::new(w, TAB_ITEM_H),
+                            tab.label(),
+                            &tab.hint_fkey(),
+                            kind,
+                            FONT_BODY,
+                            0.0,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            app.menu_tab = tab;
+                        }
+                    }
+                });
         },
     );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H_LG),
+            "CERRAR",
+            "Esc",
+            Kind::Normal,
+            FONT_BODY,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.menu_open = false;
+        }
+    });
     // Contenido.
     ui.scope_builder(
         egui::UiBuilder::new()

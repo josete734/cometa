@@ -6,12 +6,79 @@ use cometa_core::replay::load_csv;
 use cometa_core::sticks::BUTTON_NAMES;
 use cometa_core::video::RgbFrame;
 use egui::{Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2};
+use std::sync::{Arc, Mutex};
 
 use crate::app::CometaApp;
 use crate::controller::ConnectKind;
 use crate::format::{self, CheckState};
 use crate::theme::{space, *};
 use crate::widgets::{self, Kind};
+
+/// ASISTENTE (AJUSTES): estado del listado remoto de modelos. El fetch corre
+/// en un hilo con runtime tokio propio (mismo patrón que el chat): la UI solo
+/// lee el Mutex y si falla cae al input manual — nunca un bloqueo duro.
+#[derive(Default)]
+pub struct LlmModelsState {
+    /// Modelos ordenados del proveedor actual; vacío si no cargó o falló.
+    pub models: Arc<Mutex<Vec<String>>>,
+    /// Una petición en curso (evita lanzar hilos por frame).
+    pub loading: Arc<std::sync::atomic::AtomicBool>,
+    /// Proveedor del último intento (recargar solo al cambiar de proveedor).
+    pub fetched_for: Arc<Mutex<Option<cometa_core::settings::LlmProvider>>>,
+    /// Último error del listado ("no pude listar: comprueba la key").
+    pub error: Arc<Mutex<Option<String>>>,
+}
+
+impl LlmModelsState {
+    /// Lanza el listado si toca (proveedor nuevo o aún sin intento) y no hay
+    /// otro en curso. El resultado llega al Mutex; la UI se entera por frame.
+    pub fn ensure_fetched(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
+        if *self.fetched_for.lock().unwrap() == Some(provider)
+            || self.loading.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        if self
+            .loading
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let models = self.models.clone();
+        let error = self.error.clone();
+        let fetched_for = self.fetched_for.clone();
+        let loading = self.loading.clone();
+        let key_env = key_env.to_string();
+        std::thread::Builder::new()
+            .name("cometa-llm-models".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime tokio del listado de modelos");
+                let res = rt.block_on(cometa_core::llm::list_models(provider, &key_env));
+                match res {
+                    Ok(list) => {
+                        *models.lock().unwrap() = list;
+                        *error.lock().unwrap() = None;
+                    }
+                    Err(e) => {
+                        models.lock().unwrap().clear();
+                        *error.lock().unwrap() = Some(e);
+                    }
+                }
+                *fetched_for.lock().unwrap() = Some(provider);
+                loading.store(false, std::sync::atomic::Ordering::Relaxed);
+            })
+            .ok();
+    }
+
+    /// Fuerza otra pasada (botón "recargar lista").
+    pub fn refetch(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
+        *self.fetched_for.lock().unwrap() = None;
+        self.ensure_fetched(provider, key_env);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -965,10 +1032,80 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             );
             return;
         }
-        // Modelo.
-        ui.horizontal(|ui| {
+        // Modelo: dropdown con el listado remoto (GET /models) + fallback
+        // manual. Si el listado falla, el input libre sigue funcionando.
+        let models = app.llm_models.models.lock().unwrap().clone();
+        let models_err = app.llm_models.error.lock().unwrap().clone();
+        let models_loading = app
+            .llm_models
+            .loading
+            .load(std::sync::atomic::Ordering::Relaxed);
+        // Al entrar a la pestaña o cambiar de proveedor: listar en un hilo.
+        app.llm_models
+            .ensure_fetched(s.llm_provider, &s.llm_api_key_env);
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new("MODELO")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+            if models_loading {
+                ui.label(
+                    egui::RichText::new("· listando modelos…")
+                        .font(mono(11.0))
+                        .color(MUT),
+                );
+            } else if !models.is_empty() {
+                let current = s.llm_model.clone();
+                let mut sel = models.iter().position(|m| *m == current);
+                egui::ComboBox::from_id_salt("llm_model_remote")
+                    .selected_text(if current.is_empty() {
+                        "elige un modelo…"
+                    } else {
+                        &current
+                    })
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for m in &models {
+                            ui.selectable_value(&mut sel, models.iter().position(|x| x == m), m);
+                        }
+                    });
+                if let Some(i) = sel {
+                    if let Some(m) = models.get(i) {
+                        if *m != s.llm_model {
+                            let m = m.clone();
+                            app.edit_settings(|st| st.llm_model = m);
+                        }
+                    }
+                }
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, 30.0),
+                "RECARGAR",
+                "",
+                Kind::Ghost,
+                10.0,
+                0.0,
+                !models_loading,
+            )
+            .clicked()
+            {
+                app.llm_models.refetch(s.llm_provider, &s.llm_api_key_env);
+            }
+        });
+        if let Some(e) = &models_err {
+            ui.label(
+                egui::RichText::new(format!("⚠ no pude listar: {e} — escribe el modelo a mano"))
+                    .font(mono(11.0))
+                    .color(AMB),
+            );
+        }
+        // Fallback manual: sigue operativo siempre (p. ej. modelo nuevo aún
+        // no listado, o listado caído).
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("MANUAL")
                     .font(proportional(10.0))
                     .color(MUT),
             );

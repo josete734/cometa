@@ -40,7 +40,7 @@ async fn listen_count(
     if let Some(w) = write {
         let pkt = cometa_core::ble::build_pair_pin_request(
             seq,
-            "P00000000000000000000000000000A",
+            "P000000000000000000000000000000A",
             cometa_core::ble::PAIR_MODEL_PRIMARY,
         )
         .unwrap();

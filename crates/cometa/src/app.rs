@@ -2054,7 +2054,7 @@ impl CometaApp {
         paint_chip_icon(ui, rect, &text, tone, Some("globe"));
     }
 
-    fn draw_mode_chip(&self, ui: &Ui, rect: Rect) {
+    fn draw_mode_chip(&mut self, ui: &Ui, rect: Rect) {
         let text = format::mode_chip(Some(&self.snapshot));
         let tone = if self.snapshot.sport_mode {
             Tone::Warn
@@ -2062,6 +2062,22 @@ impl CometaApp {
             Tone::Quiet
         };
         paint_chip_icon(ui, rect, &text, tone, None);
+        // SPORT solo se podía cambiar con Tab o con el menú del mando: el chip
+        // que lo muestra era un callejón sin salida. Ahora se toca.
+        let resp = ui
+            .interact(rect, ui.scope_id().with("mode_chip"), Sense::click())
+            .on_hover_text("Cambiar SPORT / NORMAL (Tab)");
+        if resp.clicked() {
+            self.toggle_sport();
+        }
+        if resp.hovered() {
+            ui.painter_at(rect).rect_stroke(
+                rect,
+                CornerRadius::same(5),
+                Stroke::new(1.0, TXT),
+                StrokeKind::Inside,
+            );
+        }
     }
 
     fn draw_safe_chip(&self, ui: &Ui, rect: Rect) {
@@ -2205,8 +2221,8 @@ impl CometaApp {
         if let Some(why) = &block {
             ui.add_space(2.0);
             ui.label(
-                egui::RichText::new(format!("BLOQUEADO · {why}"))
-                    .size(10.0)
+                egui::RichText::new(format!("Bloqueado: {why}"))
+                    .font(proportional(FONT_LABEL))
                     .color(crate::theme::MUT),
             );
         }
@@ -2632,37 +2648,58 @@ impl CometaApp {
             paint_video(&ui.painter_at(rect), tex, rect, self.settings.video_fill);
             self.paint_detections(ui, rect);
         }
-        {
-            let info = HudInfo {
-                snap: Some(&self.snapshot),
-                video_live: self.video_live,
-                fps: self.fps,
-                video_res: self.video_src.unwrap_or((0, 0)),
-                batt_land_soc: self.settings.batt_land_soc,
-                rec_secs: self.rec_since.map(|t| t.elapsed().as_secs_f64()),
-                fauna_model: self
-                    .settings
-                    .detect
-                    .then(|| self.settings.fauna_model.label()),
-                hud_on: self.settings.hud,
-                sticks: format::sticks_view(
-                    Some(&self.snapshot),
-                    self.pad_reading.as_ref(),
-                    self.key_axes,
-                    self.pad_mute,
-                )
-                .0,
-                toast: None,
-                takeoff_refusal: &self.snapshot.takeoff_refusal,
-                dry: self.dry,
-            };
-            hud::draw(&ui.painter_at(rect), rect, &info);
-        }
-        if !self.video_live && !self.menu_open {
+        let hud_info = HudInfo {
+            snap: Some(&self.snapshot),
+            video_live: self.video_live,
+            fps: self.fps,
+            video_res: self.video_src.unwrap_or((0, 0)),
+            batt_land_soc: self.settings.batt_land_soc,
+            rec_secs: self.rec_since.map(|t| t.elapsed().as_secs_f64()),
+            fauna_model: self
+                .settings
+                .detect
+                .then(|| self.settings.fauna_model.label()),
+            hud_on: self.settings.hud,
+            sticks: format::sticks_view(
+                Some(&self.snapshot),
+                self.pad_reading.as_ref(),
+                self.key_axes,
+                self.pad_mute,
+            )
+            .0,
+            toast: None,
+            takeoff_refusal: &self.snapshot.takeoff_refusal,
+            dry: self.dry,
+        };
+        hud::draw(&ui.painter_at(rect), rect, &hud_info);
+        // Lo que el HUD necesita para repintar los avisos tras el menú (el
+        // HudInfo presta campos del snapshot; hay que soltarlo antes de mutar).
+        let alerts = (self.snapshot.clone(), self.dry, self.settings.batt_land_soc);
+        let (video_live, menu_open) = (self.video_live, self.menu_open);
+        if !video_live && !menu_open {
             self.draw_connection_card(ui, rect);
         }
-        if self.menu_open {
+        if menu_open {
             menu::show(self, ui, rect);
+        }
+        // El menú tapa el HUD: los avisos de vuelo se repintan por encima para
+        // que abrir AJUSTES en vuelo no esconda una batería crítica.
+        if menu_open {
+            let alert_info = HudInfo {
+                snap: Some(&alerts.0),
+                video_live: false,
+                fps: 0.0,
+                video_res: (0, 0),
+                batt_land_soc: alerts.2,
+                rec_secs: None,
+                fauna_model: None,
+                hud_on: false,
+                sticks: [0.0; 4],
+                toast: None,
+                takeoff_refusal: &alerts.0.takeoff_refusal,
+                dry: alerts.1,
+            };
+            hud::draw_flight_alerts(&ui.painter_at(rect), rect, &alert_info);
         }
         // ASISTENTE: consolida el streaming del chat (no-op si no corre).
         self.chat.tick();

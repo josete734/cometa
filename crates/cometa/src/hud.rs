@@ -211,7 +211,18 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         }
         draw_sticks(painter, rect, info.sticks, k);
     }
-    // Avisos: siempre visibles (aunque el HUD esté apagado) porque son de vuelo.
+    draw_flight_alerts(painter, rect, info);
+    draw_toast(painter, rect, info.toast, k);
+}
+
+/// Avisos de vuelo (batería, enlace, neutro requerido, rechazo de despegue).
+/// Se pintan también con el menú abierto: si el piloto abre AJUSTES en vuelo,
+/// la alerta crítica no puede desaparecer.
+pub fn draw_flight_alerts(painter: &Painter, rect: Rect, info: &HudInfo) {
+    let k = hud_k(rect);
+    let Some(snap) = info.snap else {
+        return;
+    };
     let (msg, tone, lost) = crate::format::warning_message(Some(snap), info.batt_land_soc);
     if !msg.is_empty() {
         draw_warning(painter, rect, &msg, tone, lost, k);
@@ -219,7 +230,6 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         draw_warning(painter, rect, info.takeoff_refusal, Tone::Warn, false, k);
     }
     if snap.awaiting_neutral && !info.dry {
-        // El HUD del original lo pinta dentro del aviso; aquí se refuerza como banda propia.
         let culprit = if snap.neutral_culprit.is_empty() {
             "CENTRA STICKS Y SUELTA BOTONES".to_string()
         } else {
@@ -234,7 +244,6 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             rect.top() + 148.0 * k,
         );
     }
-    draw_toast(painter, rect, info.toast, k);
 }
 
 fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool, k: f32) {

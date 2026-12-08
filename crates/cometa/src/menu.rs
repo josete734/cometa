@@ -205,13 +205,10 @@ type SettingsGroup = (&'static str, fn(&mut CometaApp, &mut Ui));
 /// Dibuja el menú completo dentro de `rect` (el área central, sobre el vídeo).
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
-    // Semitransparente: abrir el menú en vuelo no debe ocultar el vídeo ni los
-    // avisos del HUD (batería, enlace, VÍDEO VIEJO). 0.96 opaco tapaba todo.
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(RADIUS_PANEL),
-        egui::Color32::from_rgba_unmultiplied(0x0C, 0x12, 0x17, 235),
-    );
+    // Opaco: con transparencia el degradado del vídeo se colaba entre las
+    // columnas y ensuciaba el texto sin dejar ver nada útil. Los avisos de
+    // vuelo siguen visibles porque `draw_flight_alerts` se pinta por encima.
+    painter.rect_filled(rect, CornerRadius::same(RADIUS_PANEL), G0);
     painter.rect_stroke(
         rect,
         CornerRadius::same(RADIUS_PANEL),
@@ -221,10 +218,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let area = rect.shrink(12.0);
     let nav_w = 150.0f32.min(area.width() * 0.28);
     let nav = Rect::from_min_size(area.min, Vec2::new(nav_w, area.height()));
+
     // En ventanas muy estrechas nav.right()+12 puede pasar del área: el body
     // arrancaría a la izquierda del nav (rect invertido, pinta al revés).
     let body_x = (nav.right() + 12.0).min(area.right() - 1.0);
     let body = Rect::from_min_max(Pos2::new(body_x, area.top()), area.max);
+
     // Columnas de la nav: las pestañas arriba (con scroll si no caben) y
     // CERRAR anclado abajo, fuera del scroll. Antes las dos cosas competían por
     // el mismo espacio y en la ventana mínima (600 px) se solapaban.
@@ -519,6 +518,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         ui.add(
             egui::TextEdit::singleline(&mut app.settings_query)
                 .hint_text("ganancia, batería, geocerca, vídeo, mando…")
+                .font(proportional(FONT_BODY))
                 .desired_width(280.0),
         );
         if !app.settings_query.is_empty()
@@ -678,6 +678,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             ui.add(
                 egui::TextEdit::singleline(&mut app.profile_name)
                     .hint_text("nombre del perfil")
+                    .font(proportional(FONT_BODY))
                     .desired_width(150.0),
             );
             let name = app.profile_name.trim().to_string();
@@ -1441,11 +1442,29 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+/// Cabecera estándar de una pestaña: título y una línea de qué hace.
+fn tab_title(ui: &mut Ui, title: &str, subtitle: &str) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).font(head(FONT_TITLE)).color(TXT));
+        ui.add_space(space(2));
+        ui.label(
+            egui::RichText::new(subtitle)
+                .font(proportional(FONT_CAPTION))
+                .color(MUT),
+        );
+    });
+}
+
 // ---------------------------------------------------------------------------
 // REPLAY
 // ---------------------------------------------------------------------------
 
 fn replay(app: &mut CometaApp, ui: &mut Ui) {
+    tab_title(
+        ui,
+        "REPLAY",
+        "Altitud, batería y enlace de un vuelo grabado",
+    );
     ui.horizontal(|ui| {
         if widgets::touch(
             ui,
@@ -1552,6 +1571,7 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
 // ---------------------------------------------------------------------------
 
 fn pad(app: &mut CometaApp, ui: &mut Ui) {
+    tab_title(ui, "MANDO", "Qué hace cada botón y cómo conectar el mando");
     let reading = app.pad_reading;
     let slot = reading.and_then(|p| p.slot);
     let other_slots: Vec<u8> = app

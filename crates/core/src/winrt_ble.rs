@@ -13,17 +13,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use windows::Devices::Bluetooth::{
-    BluetoothConnectionStatus, BluetoothLEDevice,
-};
+use windows::core::Guid;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
-    GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue, GattCommunicationStatus,
-    GattSession, GattValueChangedEventArgs,
+    GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
+    GattCommunicationStatus, GattSession, GattValueChangedEventArgs,
 };
+use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter};
-use windows::core::Guid;
 
 const UUID_FFF4: Guid = Guid::from_u128(0x0000fff4_0000_1000_8000_00805f9b34fb);
 const UUID_FFF5: Guid = Guid::from_u128(0x0000fff5_0000_1000_8000_00805f9b34fb);
@@ -81,15 +79,18 @@ impl WinRtLink {
             .map_err(|e| format!("BLE: apertura: {}", err(&e)))?
             .get()
             .map_err(|e| format!("BLE: apertura.get: {}", err(&e)))?;
-        let session = GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId().map_err(|e| err(&e))?)
-            .map_err(|e| format!("BLE: sesión: {}", err(&e)))?
-            .get()
-            .map_err(|e| format!("BLE: sesión.get: {}", err(&e)))?;
+        let session =
+            GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId().map_err(|e| err(&e))?)
+                .map_err(|e| format!("BLE: sesión: {}", err(&e)))?
+                .get()
+                .map_err(|e| format!("BLE: sesión.get: {}", err(&e)))?;
         let _ = session.MaintainConnection(true);
         // Espera a connnected (máx 12 s)
         let t0 = tokio::time::Instant::now();
         loop {
-            if device.ConnectionStatus().map_err(|e| err(&e))? == BluetoothConnectionStatus::Connected {
+            if device.ConnectionStatus().map_err(|e| err(&e))?
+                == BluetoothConnectionStatus::Connected
+            {
                 break;
             }
             if t0.elapsed() > Duration::from_secs(12) {
@@ -128,7 +129,9 @@ impl WinRtLink {
         }
         let writer = writer.ok_or_else(|| "BLE: el dron no expone fff5".to_string())?;
         let notifier = notifier.ok_or_else(|| "BLE: el dron no expone fff4".to_string())?;
-        let mtu = session.MaxPduSize().map_err(|e| format!("BLE: MTU: {}", err(&e)))? as usize;
+        let mtu = session
+            .MaxPduSize()
+            .map_err(|e| format!("BLE: MTU: {}", err(&e)))? as usize;
         Ok(Self {
             device,
             session,
@@ -151,11 +154,16 @@ impl WinRtLink {
                 GattValueChangedEventArgs,
             >::new(move |_c, args| {
                 let Some(args) = args else { return Ok(()) };
-                let v = args.CharacteristicValue().map_err(|e| windows::core::Error::from(e))?;
+                let v = args
+                    .CharacteristicValue()
+                    .map_err(|e| windows::core::Error::from(e))?;
                 let len = v.Length().map_err(|e| windows::core::Error::from(e))? as usize;
-                let reader = DataReader::FromBuffer(&v).map_err(|e| windows::core::Error::from(e))?;
+                let reader =
+                    DataReader::FromBuffer(&v).map_err(|e| windows::core::Error::from(e))?;
                 let mut out = vec![0u8; len];
-                reader.ReadBytes(&mut out).map_err(|e| windows::core::Error::from(e))?;
+                reader
+                    .ReadBytes(&mut out)
+                    .map_err(|e| windows::core::Error::from(e))?;
                 let _ = tx2.send(out);
                 Ok(())
             }))
@@ -204,15 +212,19 @@ impl BleWriter for WinRtWriter {
     fn write_without_response<'a>(
         &'a mut self,
         data: &'a [u8],
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), FlowError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), FlowError>> + Send + 'a>>
+    {
         let link = self.link.clone();
         let data = data.to_vec();
         Box::pin(async move {
             let writer = {
-                let l = link.lock().map_err(|e| FlowError::from(format!("lock: {e}")))?;
+                let l = link
+                    .lock()
+                    .map_err(|e| FlowError::from(format!("lock: {e}")))?;
                 l.writer.clone()
             };
-            let dw = DataWriter::new().map_err(|e| FlowError::from(format!("BLE: writer: {}", err(&e))))?;
+            let dw = DataWriter::new()
+                .map_err(|e| FlowError::from(format!("BLE: writer: {}", err(&e))))?;
             dw.WriteBytes(&data)
                 .map_err(|e| FlowError::from(format!("BLE: writer.write: {}", err(&e))))?;
             let buf = dw
@@ -224,7 +236,9 @@ impl BleWriter for WinRtWriter {
                 .get()
                 .map_err(|e| FlowError::from(format!("BLE: write fff5.get: {}", err(&e))))?;
             if status != GattCommunicationStatus::Success {
-                return Err(FlowError::from(format!("BLE: write fff5 status {status:?}")));
+                return Err(FlowError::from(format!(
+                    "BLE: write fff5 status {status:?}"
+                )));
             }
             Ok(())
         })
@@ -267,7 +281,11 @@ pub fn pair_and_get_wifi(
         };
 
         let label = format!("{addr:012x}");
-        emit(&on_status, "ble_connect", &format!("BLE: conectando a DJI ({label})..."));
+        emit(
+            &on_status,
+            "ble_connect",
+            &format!("BLE: conectando a DJI ({label})..."),
+        );
         let mut link = WinRtLink::connect(addr).await?;
         let rx = link.subscribe()?;
         let link_arc = Arc::new(Mutex::new(link));
@@ -288,14 +306,20 @@ pub fn pair_and_get_wifi(
                 .request(&crate::ble::build_get_ssid_request(ex.next_seq()), None)
                 .await
                 .map_err(|e| e.msg)?;
-            let ssid = parse_counted_string_reply(&ssid_rep.payload, "SSID").map_err(|e| FlowError::from(e))?;
+            let ssid = parse_counted_string_reply(&ssid_rep.payload, "SSID")
+                .map_err(|e| FlowError::from(e))?;
             let psk_rep = ex
                 .request(&crate::ble::build_get_psk_request(ex.next_seq()), None)
                 .await
                 .map_err(|e| e.msg)?;
-            let psk = parse_counted_string_reply(&psk_rep.payload, "PSK").map_err(|e| FlowError::from(e))?;
+            let psk = parse_counted_string_reply(&psk_rep.payload, "PSK")
+                .map_err(|e| FlowError::from(e))?;
             emit(&on_status, "ble_ok", &format!("BLE OK: SSID={ssid}"));
-            Ok(WifiCredentials { ssid, passphrase: psk, mac })
+            Ok(WifiCredentials {
+                ssid,
+                passphrase: psk,
+                mac,
+            })
         };
         let out = flow.await;
         // desconectar: soltar GattSession
@@ -312,5 +336,3 @@ fn emit(on_status: &Option<StatusFn>, stage: &str, msg: &str) {
         f(stage, msg);
     }
 }
-RSEOF
-cargo check -p cometa-core 2>&1 | grep -E "^error" -A6 | head -40; echo CHECK

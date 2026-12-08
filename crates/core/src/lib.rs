@@ -5,8 +5,6 @@
 //! (QuickConnect), `wifi` (AP oculto), `session` (motor de sesión), `gamepad` (gilrs).
 
 pub mod ble;
-#[cfg(windows)]
-pub mod winrt_ble;
 pub mod cred;
 pub mod cred_usb;
 pub mod decode;
@@ -31,6 +29,8 @@ pub mod swudp;
 pub mod telemetry;
 pub mod video;
 pub mod wifi;
+#[cfg(windows)]
+pub mod winrt_ble;
 
 pub use session::{Session, SessionConfig, Snapshot, Stage};
 pub use settings::Settings;

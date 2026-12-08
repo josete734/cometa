@@ -57,7 +57,13 @@ async fn listen_count(
         match tokio::time::timeout(Duration::from_millis(150), next).await {
             Ok(Some(n)) => {
                 count += 1;
-                println!("[{}][{:>5} ms] {} : {:02x?}", label, t0.elapsed().as_millis(), n.uuid, n.value);
+                println!(
+                    "[{}][{:>5} ms] {} : {:02x?}",
+                    label,
+                    t0.elapsed().as_millis(),
+                    n.uuid,
+                    n.value
+                );
                 if count > 40 {
                     break;
                 }
@@ -82,11 +88,20 @@ async fn main() {
         )
         .unwrap();
         let raw = pkt.encode().unwrap();
-        println!("{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        println!(
+            "{}",
+            raw.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
         return;
     }
     let manager = Manager::new().await.unwrap();
-    let adapter = manager.adapters().await.unwrap().into_iter().next().unwrap();
+    let adapter = manager
+        .adapters()
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
     let Some(periph) = find_neo(&adapter).await else {
         eprintln!("no se encontró ningún DJI Neo cerca");
         return;
@@ -97,8 +112,14 @@ async fn main() {
     periph.discover_services().await.unwrap();
 
     let chars = periph.characteristics();
-    let writer = chars.iter().find(|c| c.uuid == uuid_from_u16(0xFFF5)).cloned();
-    let notifier = chars.iter().find(|c| c.uuid == uuid_from_u16(0xFFF4)).cloned();
+    let writer = chars
+        .iter()
+        .find(|c| c.uuid == uuid_from_u16(0xFFF5))
+        .cloned();
+    let notifier = chars
+        .iter()
+        .find(|c| c.uuid == uuid_from_u16(0xFFF4))
+        .cloned();
     println!(
         "fff5 presente: {} · fff4 presente: {} · props fff4: {:?}",
         writer.is_some(),
@@ -107,10 +128,28 @@ async fn main() {
     );
 
     // C1: CCCD notify + write sin respuesta (lo que la app hace hoy)
-    listen_count(&periph, notifier.as_ref(), writer.as_ref(), WriteType::WithoutResponse, 0x0111, 8, "C1_nr").await;
+    listen_count(
+        &periph,
+        notifier.as_ref(),
+        writer.as_ref(),
+        WriteType::WithoutResponse,
+        0x0111,
+        8,
+        "C1_nr",
+    )
+    .await;
 
     // C2: write CON respuesta (B)
-    listen_count(&periph, notifier.as_ref(), writer.as_ref(), WriteType::WithResponse, 0x0112, 8, "C2_wr").await;
+    listen_count(
+        &periph,
+        notifier.as_ref(),
+        writer.as_ref(),
+        WriteType::WithResponse,
+        0x0112,
+        8,
+        "C2_wr",
+    )
+    .await;
 
     let _ = periph.disconnect().await;
     println!("fin");

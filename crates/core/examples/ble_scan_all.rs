@@ -11,7 +11,12 @@ async fn main() {
         tokio::time::sleep(Duration::from_secs(5)).await;
         for p in adapter.peripherals().await.unwrap() {
             if let Ok(Some(props)) = p.properties().await {
-                println!("  {} rssi={:?} name={:?}", p.address(), props.rssi, props.local_name);
+                println!(
+                    "  {} rssi={:?} name={:?}",
+                    p.address(),
+                    props.rssi,
+                    props.local_name
+                );
             }
         }
     }

@@ -111,7 +111,7 @@ pub fn touch(
         );
         painter.rect_filled(p_rect, CornerRadius::same(2), bar);
     }
-    // Título (admite «\n») y subtítulo, centrados.
+    // Título (admite «\n») y subtítulo, centrados y elipsados al ancho del botón.
     let title_font = head(font_size);
     let lines: Vec<&str> = text.split('\n').collect();
     let line_h = ui
@@ -128,23 +128,26 @@ pub fn touch(
             .size()
             .y
     };
+    let text_w = rect.width() - 12.0;
     let total = line_h * lines.len() as f32 + sub_h;
     let mut y = rect.center().y - total / 2.0 + line_h / 2.0;
     for line in &lines {
+        let shown = elide(ui, line, &title_font, text_w);
         painter.text(
             Pos2::new(rect.center().x, y),
             Align2::CENTER_CENTER,
-            line,
+            &shown,
             title_font.clone(),
             fg,
         );
         y += line_h;
     }
     if !sub.is_empty() {
+        let shown = elide(ui, sub, &sub_font, text_w);
         painter.text(
             Pos2::new(rect.center().x, y),
             Align2::CENTER_CENTER,
-            sub,
+            &shown,
             sub_font,
             subfg,
         );
@@ -260,6 +263,9 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
             Vec2::new(width, 46.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
+                // El texto debe ocupar el ancho reservado: si avanza por su
+                // min_rect (ancho real), el SÍ/NO de al lado cambia de columna.
+                ui.set_min_width(width);
                 ui.label(egui::RichText::new(label).font(medium(12.0)).color(TXT));
                 if !hint.is_empty() {
                     ui.label(

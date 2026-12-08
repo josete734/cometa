@@ -1476,7 +1476,17 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     "activa · esperando vídeo".into()
                 }
             };
-            ui.label(egui::RichText::new(status).font(mono(11.0)).color(MUT));
+            widgets::chip(
+                ui,
+                &status,
+                if app.settings.detect && reason.is_empty() {
+                    Tone::Ok
+                } else {
+                    Tone::Quiet
+                },
+                24.0,
+                mono(11.0),
+            );
         }
         if widgets::touch(
             ui,

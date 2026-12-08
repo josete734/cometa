@@ -1985,6 +1985,7 @@ impl CometaApp {
 
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.add_space(2.0);
+        ui.add_space(2.0); // margen lateral del título, igual que el padding del raíl
         ui.label(RichText::new("VUELO").font(head(10.0)).color(MUT));
         ui.add_space(2.0);
         let w = ui.available_width();
@@ -2108,6 +2109,7 @@ impl CometaApp {
 
     fn draw_right_rail(&mut self, ui: &mut Ui) {
         ui.add_space(2.0);
+        ui.add_space(2.0); // margen lateral del título, igual que el padding del raíl
         ui.label(RichText::new("CÁMARA").font(head(10.0)).color(MUT));
         ui.add_space(2.0);
         let w = ui.available_width();

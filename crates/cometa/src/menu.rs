@@ -325,6 +325,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             .max_rect(body)
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
+            // Ancho fijo al hueco: sin esto el ScrollArea hereda un ancho
+            // infinito y aparecía una barra horizontal que cortaba el contenido.
+            ui.set_width(body.width());
+            ui.set_height(body.height());
             egui::Frame::new()
                 .fill(G1)
                 .stroke(Stroke::new(1.0, G2))
@@ -333,7 +337,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 .show(ui, |ui| {
                     ScrollArea::vertical()
                         .auto_shrink([false, false])
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = SPACE_3;
                             match app.menu_tab {
                                 Tab::Connection => connection(app, ui),

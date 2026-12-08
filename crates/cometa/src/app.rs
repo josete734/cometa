@@ -2348,9 +2348,11 @@ impl CometaApp {
                 .color(MUT),
         );
         ui.add_space(2.0);
-        let avail = ui.available_height() - 92.0;
+        // El gimbal se queda con el hueco que sobra y nunca empuja los botones
+        // fuera del raíl (en 600 px de alto se salían sobre la telemetría).
+        let avail = (ui.available_height() - 92.0).max(0.0);
         let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(w, avail.max(100.0)), Sense::click_and_drag());
+            ui.allocate_exact_size(Vec2::new(w, avail.max(80.0)), Sense::click_and_drag());
         self.draw_gimbal(ui, rect, &resp);
         ui.add_space(space(1));
         ui.horizontal(|ui| {
@@ -3219,7 +3221,13 @@ impl eframe::App for CometaApp {
                     .fill(G0)
                     .inner_margin(egui::Margin::symmetric(8, 4)),
             )
-            .show(ui, |ui| self.draw_left_rail(ui));
+            .show(ui, |ui| {
+                // En la ventana mínima el contenido no cabe: scroll en vez de
+                // recortar el último botón sin avisar.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.draw_left_rail(ui));
+            });
         egui::Panel::right("camera_rail")
             .exact_size(crate::app::RAIL_R)
             .resizable(false)
@@ -3228,7 +3236,11 @@ impl eframe::App for CometaApp {
                     .fill(G0)
                     .inner_margin(egui::Margin::symmetric(8, 4)),
             )
-            .show(ui, |ui| self.draw_right_rail(ui));
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.draw_right_rail(ui));
+            });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(G0))
             .show(ui, |ui| {

@@ -240,28 +240,30 @@ impl BleWriter for WinRtWriter {
         // característica síncronamente y se suelta antes del await.
         let writer = match shared.link.lock() {
             Ok(l) => l.writer.clone(),
-            Err(e) => return Box::pin(async move { Err(format!("BLE: lock: {e}")) }),
+            Err(_) => return Box::pin(std::future::ready(Err("BLE: lock envenenado".into()))),
         };
         Box::pin(async move {
-            let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;
-            dw.WriteBytes(&data)
-                .map_err(|e| format!("BLE: writer.write: {}", err(&e)))?;
-            let buf = dw
-                .DetachBuffer()
-                .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
-            let result = writer
-                .WriteValueWithResultAsync(&buf)
-                .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
-                .await
-                .map_err(|e| format!("BLE: write fff5.await: {}", err(&e)))?;
-            // GattWriteResult: ProtocolError 0 = OK
-            if result.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
-                return Err(format!(
-                    "BLE: write fff5 status {:?}",
-                    result.Status().map_err(|e| err(&e))
-                ));
-            }
-            Ok(())
+            // join() es síncrono: el write dura < 20 ms, tolerable, y evita cruzar
+            // un await con IBuffer/MutexGuard que no son Send.
+            std::thread::spawn(move || {
+                let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;
+                dw.WriteBytes(&data)
+                    .map_err(|e| format!("BLE: writer.write: {}", err(&e)))?;
+                let buf = dw
+                    .DetachBuffer()
+                    .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
+                let result = writer
+                    .WriteValueWithResultAsync(&buf)
+                    .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
+                    .join()
+                    .map_err(|e| format!("BLE: write fff5.join: {}", err(&e)))?;
+                if result.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
+                    return Err(format!("BLE: write fff5 status {:?}", result.Status()));
+                }
+                Ok(())
+            })
+            .join()
+            .unwrap_or_else(|_| Err("BLE: hilo de escritura murió".into()))
         })
     }
 }

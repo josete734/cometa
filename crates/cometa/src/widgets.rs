@@ -22,13 +22,13 @@ pub enum Kind {
 fn look(kind: Kind, enabled: bool) -> (Color32, Color32, Color32, Color32) {
     // (relleno, borde, texto, subtexto)
     if !enabled {
-        return (G1, G2, MUT, MUT);
+        return (G0, G2, DIM, DIM);
     }
     match kind {
         Kind::Primary => (TXT, TXT, INK, Color32::from_rgb(0x4D, 0x4D, 0x4D)),
         Kind::Danger => (RED_BG, RED, RED_HI, RED_HI),
         Kind::Warn => (AMB_BG, AMB, AMB, AMB),
-        Kind::Alarm => (RED, RED, TXT, TXT),
+        Kind::Alarm => (RED_DEEP, RED_DEEP, TXT, TXT),
         Kind::Ghost => (G0, LINE, TXT, MUT),
         Kind::Selected => (BLU_BG, BLU, BLU, BLU),
         Kind::Normal => (G3, LINE, TXT, MUT),
@@ -57,12 +57,24 @@ pub fn touch(
     let painter = ui.painter_at(rect);
     let pressed = enabled && resp.is_pointer_button_down_on();
     let (mut fill, line, fg, subfg) = look(kind, enabled);
+    // Hover: sin él el puntero no tiene ninguna respuesta en escritorio.
+    if !pressed && enabled && resp.hovered() {
+        fill = match fill {
+            TXT => Color32::from_rgb(0xE3, 0xE7, 0xEA),
+            BLU_BG => BLU_BG.gamma_multiply(1.35),
+            RED_BG => RED_BG.gamma_multiply(1.35),
+            RED_DEEP => RED_DEEP.gamma_multiply(1.18),
+            AMB_BG => AMB_BG.gamma_multiply(1.35),
+            G3 => G4,
+            other => other,
+        };
+    }
     if pressed {
         fill = match fill {
             TXT => Color32::from_rgb(0xC9, 0xC9, 0xC9),
             BLU_BG => Color32::from_rgb(0x0F, 0x2A, 0x4D),
             RED_BG => Color32::from_rgb(0x3A, 0x1A, 0x1D),
-            RED => Color32::from_rgb(0xC9, 0x28, 0x36),
+            RED | RED_DEEP => Color32::from_rgb(0x8E, 0x18, 0x1D),
             AMB_BG => Color32::from_rgb(0x3B, 0x2A, 0x08),
             other => {
                 if other == G3 {
@@ -119,7 +131,7 @@ pub fn touch(
         .layout_no_wrap("Ag".into(), title_font.clone(), fg)
         .size()
         .y;
-    let sub_font = mono((font_size - 3.0).max(10.0));
+    let sub_font = mono(FONT_LABEL);
     let sub_h = if sub.is_empty() {
         0.0
     } else {

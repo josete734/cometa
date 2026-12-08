@@ -11,10 +11,10 @@ use egui::{Color32, FontFamily, FontId};
 // ---- Neutros ----
 pub const G0: Color32 = Color32::from_rgb(0x0C, 0x12, 0x17); // fondo de la app
 pub const G1: Color32 = Color32::from_rgb(0x12, 0x1A, 0x20); // paneles y tarjetas
-pub const G2: Color32 = Color32::from_rgb(0x25, 0x31, 0x3A); // bordes decorativos
-pub const G3: Color32 = Color32::from_rgb(0x1A, 0x24, 0x2C); // botones en reposo
+pub const G2: Color32 = Color32::from_rgb(0x2E, 0x3C, 0x46); // bordes decorativos
+pub const G3: Color32 = Color32::from_rgb(0x20, 0x2B, 0x34); // botones en reposo
 pub const G4: Color32 = Color32::from_rgb(0x22, 0x30, 0x3A); // pulsado / seleccionado
-pub const LINE: Color32 = Color32::from_rgb(0x3D, 0x4B, 0x55); // borde de lo que se toca
+pub const LINE: Color32 = Color32::from_rgb(0x60, 0x72, 0x80); // borde de lo que se toca (3.5:1)
 pub const TXT: Color32 = Color32::from_rgb(0xF1, 0xF4, 0xF6); // texto principal
 pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xBC, 0xC2); // texto secundario
 pub const DIM: Color32 = Color32::from_rgb(0x8B, 0x97, 0x9E); // solo decorativo
@@ -34,6 +34,7 @@ pub const RED: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
 pub const RED_HI: Color32 = Color32::from_rgb(0xFF, 0x61, 0x66);
 pub const RED_BG: Color32 = Color32::from_rgb(0x31, 0x15, 0x1A);
 pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
+pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24); // relleno de alarma (TXT 6.6:1)
 
 pub const RADIUS: u8 = 8;
 pub const RADIUS_PANEL: u8 = 12;
@@ -63,7 +64,7 @@ pub const TOUCH_MIN: f32 = 44.0;
 /// Alturas de control: una sola escala (toda altura suelta es un bug).
 pub const CONTROL_H: f32 = 44.0; // botón/entrada estándar (target táctil)
 pub const CONTROL_H_LG: f32 = 48.0; // acción principal de una sección
-pub const CONTROL_H_SM: f32 = 36.0; // acción secundaria compacta
+pub const CONTROL_H_SM: f32 = 44.0; // acción secundaria (nunca < TOUCH_MIN)
 /// Tipografía: cuerpo, etiqueta, título, cifra grande.
 /// Escala cerrada: cualquier tamaño fuera de esta lista es un bug de diseño.
 pub const FONT_LABEL: f32 = 10.0; // etiquetas de sección/campo (mayúsculas)
@@ -221,7 +222,7 @@ pub fn install(ctx: &egui::Context) {
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(12.0));
-    style.spacing.item_spacing = egui::vec2(SPACE_2, 6.0);
+    style.spacing.item_spacing = egui::vec2(SPACE_2, SPACE_2);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
     // Legion Go: nada táctil por debajo de 38 px de alto.
     style.spacing.interact_size.y = TOUCH_MIN;

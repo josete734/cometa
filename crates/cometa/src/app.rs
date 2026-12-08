@@ -788,8 +788,12 @@ impl CometaApp {
                 progress = progress.max((now - t0).as_secs_f64());
             }
         }
+        // La tecla F debe pasar por la misma compuerta que el botón: en tierra
+        // (o sin dron) mantener F un segundo no puede armar ATERRIZAR YA.
         if let Some(t0) = self.f_hold {
-            progress = progress.max((now - t0).as_secs_f64());
+            if can_land {
+                progress = progress.max((now - t0).as_secs_f64());
+            }
         }
         progress = progress.max(self.snapshot.back_hold.clamp(0.0, 1.0));
         if progress >= 1.0 && !self.f_fired {
@@ -2575,7 +2579,7 @@ impl CometaApp {
             );
             p.rect(
                 r,
-                CornerRadius::same(6),
+                CornerRadius::same(RADIUS_PANEL),
                 G1,
                 Stroke::new(1.0, G2),
                 StrokeKind::Inside,
@@ -2668,6 +2672,7 @@ impl CometaApp {
             RecoverVideo,
             Disconnect,
             Repair,
+            UdpOnly,
         }
         let lost =
             self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
@@ -2910,7 +2915,7 @@ impl CometaApp {
                                     }
                                     if widgets::touch(
                                         ui,
-                                        Vec2::new(w, 52.0),
+                                        Vec2::new(inner_w, 52.0),
                                         "DESCONECTAR",
                                         "",
                                         Kind::Normal,
@@ -2941,9 +2946,27 @@ impl CometaApp {
                                     {
                                         action = Some(CardAction::Repair);
                                     }
+                                    // La receta de recuperación («Pulsa SOLO UDP»)
+                                    // mandaba a un botón que no existía.
                                     if widgets::touch(
                                         ui,
                                         Vec2::new(w, 52.0),
+                                        "SOLO UDP",
+                                        "sin repetir Bluetooth",
+                                        Kind::Warn,
+                                        12.0,
+                                        0.0,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        action = Some(CardAction::UdpOnly);
+                                    }
+                                });
+                                ui.horizontal(|ui| {
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(inner_w, 52.0),
                                         "DESCONECTAR",
                                         "",
                                         Kind::Normal,
@@ -2974,6 +2997,7 @@ impl CometaApp {
             Some(CardAction::RecoverVideo) => self.request_keyframe(),
             Some(CardAction::Disconnect) => self.disconnect(),
             Some(CardAction::Repair) => self.repair_ble(),
+            Some(CardAction::UdpOnly) => self.connect(ConnectKind::Udp),
             None => {}
         }
     }
@@ -3001,7 +3025,7 @@ impl CometaApp {
                 egui::Frame::new()
                     .fill(G1)
                     .stroke(Stroke::new(1.0, if c.danger { RED } else { G2 }))
-                    .corner_radius(CornerRadius::same(6))
+                    .corner_radius(CornerRadius::same(RADIUS_PANEL))
                     .inner_margin(egui::Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_min_size(card.size() - Vec2::splat(44.0));

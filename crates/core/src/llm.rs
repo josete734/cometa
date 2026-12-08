@@ -214,7 +214,11 @@ pub async fn list_models(provider: LlmProvider, key_env: &str) -> Result<Vec<Str
     if url.is_empty() {
         return Err("asistente no configurado".into());
     }
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("cliente HTTP: {e}"))?;
     let mut req = client.get(url);
     if needs_key {
         let key = read_api_key(provider, key_env)

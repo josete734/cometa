@@ -88,6 +88,8 @@ impl ChatState {
         let model = model.to_string();
         let key_env = key_env.to_string();
         let partial_t = partial.clone();
+        let partial_err = partial.clone();
+        let running_err = running.clone();
         std::thread::Builder::new()
             .name("cometa-chat".into())
             .spawn(move || {
@@ -103,7 +105,21 @@ impl ChatState {
                     *partial_t.lock().unwrap() = format!("⚠ {e}");
                 }
             })
+            .map_err(|e| {
+                // Si el hilo no arranca, `running` quedaba true: ENVIAR
+                // deshabilitado y "Pensando…" eterno.
+                running_err.store(false, std::sync::atomic::Ordering::Relaxed);
+                *partial_err.lock().unwrap() = format!("⚠ no pude arrancar el chat: {e}");
+            })
             .ok();
+    }
+
+    /// Corta el stream en curso (botón PARAR). El hilo terminará solo; lo que
+    /// lleve escrito se conserva porque ya está en `partial`.
+    pub fn stop(&mut self) {
+        self.stream
+            .running
+            .store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Borra historial y error.
@@ -170,10 +186,18 @@ async fn run_stream(
     use futures::StreamExt;
     let mut full = String::new();
     loop {
-        let ev = events
-            .next()
-            .await
-            .ok_or_else(|| "stream terminado sin respuesta".to_string())?;
+        // Guardia de silencio: un proveedor colgado no puede dejar el chat en
+        // "Pensando…" para siempre. 60 s sin un delta = error recuperable.
+        let ev = match tokio::time::timeout(std::time::Duration::from_secs(60), events.next()).await
+        {
+            Ok(Some(ev)) => ev,
+            Ok(None) => return Err("stream terminado sin respuesta".to_string()),
+            Err(_) => {
+                return Err(
+                    "el proveedor no respondió en 60 s (comprueba la red o la API key)".to_string(),
+                )
+            }
+        };
         match ev.map_err(|e| e.to_string())? {
             ai::AssistantMessageEvent::TextDelta { delta, .. } => {
                 full.push_str(&delta);

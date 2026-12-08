@@ -49,6 +49,10 @@ impl LlmModelsState {
         let fetched_for = self.fetched_for.clone();
         let loading = self.loading.clone();
         let key_env = key_env.to_string();
+        // Copias para el camino de error del spawn (las originales se mueven
+        // al hilo). Sin esto `loading` se quedaba true para siempre.
+        let loading_err = self.loading.clone();
+        let error_err = self.error.clone();
         std::thread::Builder::new()
             .name("cometa-llm-models".into())
             .spawn(move || {
@@ -69,6 +73,12 @@ impl LlmModelsState {
                 }
                 *fetched_for.lock().unwrap() = Some(provider);
                 loading.store(false, std::sync::atomic::Ordering::Relaxed);
+            })
+            .map_err(|e| {
+                // Sin esto, `loading` se quedaba true y RECARGAR deshabilitado
+                // para siempre ("listando modelos…" eterno).
+                loading_err.store(false, std::sync::atomic::Ordering::Relaxed);
+                *error_err.lock().unwrap() = Some(format!("No pude arrancar el listado: {e}"));
             })
             .ok();
     }
@@ -1060,6 +1070,9 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     app.llm_key_input.clear();
                     app.llm_key_saved_flash = None;
                     *app.llm_models.error.lock().unwrap() = None;
+                    // La lista del proveedor anterior no puede seguir ofreciéndose.
+                    app.llm_models.models.lock().unwrap().clear();
+                    *app.llm_models.fetched_for.lock().unwrap() = None;
                 }
             }
         });
@@ -1341,6 +1354,18 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             .max_height(body_h)
             .show(ui, |ui| {
                 let min = app.log_filter.min_level();
+                let shown = app.log_lines.iter().filter(|l| l.level >= min).count();
+                if shown == 0 {
+                    ui.label(
+                        egui::RichText::new(if app.log_lines.is_empty() {
+                            "Aún no hay líneas. La actividad de la app aparecerá aquí."
+                        } else {
+                            "Ninguna línea coincide con el filtro."
+                        })
+                        .font(proportional(FONT_SMALL))
+                        .color(MUT),
+                    );
+                }
                 for line in &app.log_lines {
                     if line.level < min {
                         continue;
@@ -1866,7 +1891,8 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     kind,
                     11.0,
                     0.0,
-                    true,
+                    // Un modelo que no puede cargar no debe poder elegirse.
+                    have,
                 );
                 if resp.clicked() && !sel {
                     app.set_fauna_model(m);
@@ -2072,18 +2098,30 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         });
     // Entrada.
     ui.add_space(space(1));
+    let busy = app.chat.streaming();
+    let no_model = app.settings.llm_model.trim().is_empty();
+    let can_send = !busy && !no_model && !app.chat.draft.trim().is_empty();
     ui.horizontal(|ui| {
-        let send = ui
-            .add(
-                egui::TextEdit::singleline(&mut app.chat.draft)
-                    .hint_text("Pregunta al copiloto… (Enter para enviar)")
-                    .font(proportional(FONT_CAPTION))
-                    .desired_width((ui.available_width() - 110.0).max(120.0)),
-            )
-            .lost_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let busy = app.chat.streaming();
-        if (send || ui.button("ENVIAR").clicked()) && !busy {
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut app.chat.draft)
+                .hint_text("Pregunta al asistente… (Enter para enviar)")
+                .font(proportional(FONT_CAPTION))
+                .desired_width((ui.available_width() - 200.0).max(120.0)),
+        );
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if widgets::touch(
+            ui,
+            Vec2::new(96.0, CONTROL_H),
+            "ENVIAR",
+            "",
+            Kind::Primary,
+            FONT_CAPTION,
+            0.0,
+            can_send,
+        )
+        .clicked()
+            || (enter && resp.has_focus() && can_send)
+        {
             let prompt = app.build_assistant_system_prompt();
             app.chat.send(
                 prompt,
@@ -2092,7 +2130,30 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                 &app.settings.llm_api_key_env,
             );
         }
+        // PARAR: sin él, un proveedor colgado no tenía salida.
+        if busy
+            && widgets::touch(
+                ui,
+                Vec2::new(96.0, CONTROL_H),
+                "PARAR",
+                "",
+                Kind::Danger,
+                FONT_CAPTION,
+                0.0,
+                true,
+            )
+            .clicked()
+        {
+            app.chat.stop();
+        }
     });
+    if no_model && !busy {
+        ui.label(
+            egui::RichText::new("Elige un modelo en AJUSTES → ASISTENTE para poder enviar.")
+                .font(proportional(FONT_SMALL))
+                .color(AMB),
+        );
+    }
     ui.horizontal(|ui| {
         if widgets::touch(
             ui,

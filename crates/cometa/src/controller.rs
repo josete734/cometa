@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cometa_core::ble::{self, BleOptions};
-use cometa_core::cred::{self, WifiCredentials};
+use cometa_core::cred::{self, flights_dir, WifiCredentials};
 use cometa_core::decode;
 use cometa_core::gamepad::GilrsSticks;
 use cometa_core::session::{LinkProbe, LogSink, Session, SessionConfig, Shared, Snapshot, Stage};
@@ -541,7 +541,7 @@ impl Controller {
             return "Conecta primero para volcar telemetría".into();
         };
         if on {
-            let path = cred::user_dir().join(format!(
+            let path = flights_dir().join(format!(
                 "telemetria-{}.csv",
                 chrono::Local::now().format("%Y%m%d-%H%M%S")
             ));
@@ -559,7 +559,7 @@ impl Controller {
             return "Conecta primero: la grabación va con la sesión".into();
         };
         if on {
-            let path = cred::user_dir().join(format!(
+            let path = flights_dir().join(format!(
                 "vuelo-{}.hevc",
                 chrono::Local::now().format("%Y%m%d-%H%M%S")
             ));
@@ -649,7 +649,7 @@ impl Controller {
             "foto-{}.png",
             chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
         );
-        let target = cred::user_dir().join(&name);
+        let target = flights_dir().join(&name);
         let tx = self.notify_tx.clone();
         std::thread::Builder::new()
             .name("cometa-photo".into())
@@ -706,7 +706,7 @@ pub fn make_gamepad() -> Arc<dyn GamepadProvider> {
 }
 
 pub fn capture_path() -> PathBuf {
-    cred::user_dir().join(format!(
+    flights_dir().join(format!(
         "captura-{}.pcap",
         chrono::Local::now().format("%Y%m%d-%H%M%S")
     ))

@@ -1084,7 +1084,7 @@ impl CometaApp {
 
     pub fn save_diagnostics(&mut self) {
         let text = self.diagnostics_text();
-        let target = cred::user_dir().join(format!(
+        let target = cometa_core::cred::flights_dir().join(format!(
             "diagnostico-{}.txt",
             chrono::Local::now().format("%Y%m%d-%H%M%S")
         ));
@@ -1455,7 +1455,12 @@ impl CometaApp {
         }));
         svc.preload();
         svc.apply(self.settings.detect, self.settings.detect_conf);
-        self.sightings = cometa_core::sightings::SightingStore::new(None, None).ok();
+        // Fotos FAUNA con la misma carpeta de vuelo (unidad extraíble si la hay).
+        self.sightings = cometa_core::sightings::SightingStore::new(
+            Some(&cometa_core::cred::flights_dir()),
+            None,
+        )
+        .ok();
         self.detection = Some(svc);
     }
 

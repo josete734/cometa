@@ -74,6 +74,147 @@ pub fn user_dir() -> PathBuf {
     base
 }
 
+// ---------------------------------------------------------------------------
+// Carpeta de datos de vuelo: unidad extraíble si la hay, fallback local si no.
+// ---------------------------------------------------------------------------
+
+/// Carpeta de datos de vuelo (REC, CSV, fotos, pcap, avistamientos, informes).
+/// Si hay una unidad extraíble conectada (la primera detectada), `<unidad>\cometa\`
+/// en Windows o `/Volumes/<u>/cometa` en Unix; si no, la carpeta de siempre
+/// (Documentos\cometa-rs / ~/.cometa-rs). Gana el override manual
+/// (settings.flights_dir_override → set_flights_dir_override). Se elige UNA vez
+/// por proceso: una tarjeta que se desconecta a mitad de vuelo es problema del
+/// usuario y el error de disco llega por los avisos de REC igual que siempre.
+pub fn flights_dir() -> PathBuf {
+    let mut cached = FLIGHTS.lock().unwrap();
+    if let Some(dir) = &*cached {
+        return dir.clone();
+    }
+    let chosen = match FLIGHTS_OVERRIDE.lock().unwrap().clone() {
+        Some(dir) => dir,
+        None => pick_flights_root(&removable_candidates(), &fallback_flights_dir()),
+    };
+    let _ = std::fs::create_dir_all(&chosen);
+    *cached = Some(chosen.clone());
+    chosen
+}
+
+static FLIGHTS: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+static FLIGHTS_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Para el log de arranque: true si la carpeta elegida vive en una unidad extraíble.
+pub fn flights_dir_on_removable() -> bool {
+    let dir = FLIGHTS.lock().unwrap().clone();
+    let Some(dir) = dir else { return false };
+    // En Unix los components no separan la raíz del volumen: comparar por ancestros.
+    removable_candidates()
+        .iter()
+        .any(|(root_c, rem)| *rem && dir.starts_with(root_c))
+}
+
+/// Override manual de la carpeta de vuelo (settings.flights_dir_override).
+/// Revoca la cache: la siguiente `flights_dir()` vuelve a elegir.
+pub fn set_flights_dir_override(dir: Option<PathBuf>) {
+    *FLIGHTS_OVERRIDE.lock().unwrap() = dir;
+    *FLIGHTS.lock().unwrap() = None;
+}
+
+/// Fallback exactamente como hoy: Documentos\cometa-rs / ~/.cometa-rs.
+fn fallback_flights_dir() -> PathBuf {
+    user_dir()
+}
+
+/// Elección pura (testeable): la primera unidad extraíble de la lista, saltando
+/// nombres de volumen del sistema/Time Machine; fallback si no hay ninguna.
+/// `candidates`: (raíz de la unidad, es extraíble).
+fn pick_flights_root(candidates: &[(PathBuf, bool)], fallback: &Path) -> PathBuf {
+    candidates
+        .iter()
+        .filter(|(_, removable)| *removable)
+        .map(|(root, _)| root)
+        .find(|root| !is_system_volume(root))
+        .map(|root| root.join("cometa"))
+        .unwrap_or_else(|| fallback.to_path_buf())
+}
+
+/// Un volumen llamado así es sistema o backup, nunca destino de datos de vuelo.
+fn is_system_volume(root: &Path) -> bool {
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if name.is_empty() {
+        return true; // raíz sin nombre (":\" de Windows sin letra legible)
+    }
+    [
+        "timemachine",
+        "time machine",
+        "macintosh",
+        "preboot",
+        "recovery",
+    ]
+    .iter()
+    .any(|bad| name.contains(bad))
+}
+
+/// Candidatas por plataforma: (raíz, es extraíble).
+#[cfg(windows)]
+fn removable_candidates() -> Vec<(PathBuf, bool)> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetDriveTypeW, GetLogicalDrives, DRIVE_REMOVABLE,
+    };
+    let mask = unsafe { GetLogicalDrives() };
+    let mut out = Vec::new();
+    for i in 0..26u32 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let letter = (b'A' + i as u8) as char;
+        let root = PathBuf::from(format!("{letter}:\\"));
+        let query: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
+        let removable = unsafe { GetDriveTypeW(query.as_ptr()) } == DRIVE_REMOVABLE;
+        out.push((root, removable));
+    }
+    out
+}
+
+/// Unix: /Volumes/<volumen> (macOS) o /run/media y /media (Linux). Extraíble = punto
+/// de montaje en un dispositivo distinto del raíz (st_dev).
+#[cfg(unix)]
+fn removable_candidates() -> Vec<(PathBuf, bool)> {
+    use std::os::unix::fs::MetadataExt;
+    let bases: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        vec![PathBuf::from("/Volumes")]
+    } else {
+        let user = std::env::var("USER").unwrap_or_default();
+        vec![
+            PathBuf::from(format!("/run/media/{user}")),
+            PathBuf::from(format!("/media/{user}")),
+            PathBuf::from("/media"),
+        ]
+    };
+    let system_dev = std::fs::metadata("/").map(|m| m.dev()).unwrap_or(0);
+    let mut out = Vec::new();
+    for base in bases {
+        let Ok(entries) = std::fs::read_dir(&base) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(md) = std::fs::metadata(&path) else {
+                continue;
+            };
+            out.push((path, md.dev() != system_dev));
+        }
+    }
+    out
+}
+
+#[cfg(not(any(windows, unix)))]
+fn removable_candidates() -> Vec<(PathBuf, bool)> {
+    Vec::new()
+}
+
 fn home() -> PathBuf {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -212,6 +353,64 @@ mod tests {
         let d = std::env::temp_dir().join(format!("cometa-cred-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn pick_flights_root_prefers_first_removable() {
+        let fallback = PathBuf::from("/fallback");
+        let cands = vec![
+            (PathBuf::from("/Volumes/DiscSistema"), false),
+            (PathBuf::from("/Volumes/TARJETA"), true),
+            (PathBuf::from("/Volumes/OTRA"), true),
+        ];
+        assert_eq!(
+            pick_flights_root(&cands, &fallback),
+            PathBuf::from("/Volumes/TARJETA/cometa")
+        );
+    }
+
+    #[test]
+    fn pick_flights_root_skips_system_names_and_falls_back() {
+        let fallback = PathBuf::from("/fallback");
+        // Una extraíble pero con nombre de sistema/backup no vale.
+        let cands = vec![
+            (PathBuf::from("/Volumes/TimeMachine"), true),
+            (PathBuf::from("/Macintosh HD"), true),
+        ];
+        assert_eq!(pick_flights_root(&cands, &fallback), fallback);
+        // Sin ninguna extraíble: fallback.
+        let none = vec![(PathBuf::from("/Volumes/X"), false)];
+        assert_eq!(pick_flights_root(&none, &fallback), fallback);
+        // Lista vacía: fallback.
+        assert_eq!(pick_flights_root(&[], &fallback), fallback);
+    }
+
+    #[test]
+    fn flights_dir_falls_back_or_uses_removable_and_caches() {
+        // (José tiene /Volumes/HDD conectado aquí) Detecta la unidad real, sin
+        // asumir hardware: lo determinista es pick_flights_root (ver tests de arriba).
+        let dir = flights_dir();
+        assert_eq!(flights_dir(), dir, "cacheada una vez por proceso");
+        let on_removable = flights_dir_on_removable();
+        let fallback = fallback_flights_dir();
+        if on_removable {
+            assert!(dir.starts_with("/Volumes/"), "en macOS extraíble: {dir:?}");
+            assert_ne!(dir, fallback);
+        } else {
+            assert_eq!(dir, fallback);
+        }
+    }
+
+    #[test]
+    fn flights_dir_override_wins_and_revives_cache() {
+        let fake = tmp_dir("override").join("cometa");
+        set_flights_dir_override(Some(fake.clone()));
+        assert_eq!(flights_dir(), fake);
+        assert!(fake.exists(), "el override se crea si no existe");
+        // Quitarlo revoca la cache y vuelve a elegir.
+        set_flights_dir_override(None);
+        let dir = flights_dir();
+        assert!(dir == fallback_flights_dir() || flights_dir_on_removable());
     }
 
     #[test]

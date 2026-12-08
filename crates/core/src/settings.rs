@@ -49,6 +49,9 @@ pub struct Settings {
     pub detect_conf: f64,
     pub detect_sound: bool,
     pub detect_vibration: bool,
+    /// Carpeta de datos de vuelo manual (REC, CSV, fotos, pcap); si se vacía vuelve
+    /// a la detección automática (unidad extraíble → fallback local).
+    pub flights_dir_override: Option<String>,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -76,6 +79,7 @@ impl Default for Settings {
             detect_conf: 0.25,
             detect_sound: true,
             detect_vibration: true,
+            flights_dir_override: None,
             settings_v: 2,
         }
     }
@@ -196,6 +200,11 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.flights_dir_override = obj
+            .get("flights_dir_override")
+            .and_then(|x| x.as_str())
+            .map(str::to_string)
+            .filter(|s| !s.trim().is_empty());
         data.settings_v = 2;
         data
     }

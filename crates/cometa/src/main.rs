@@ -127,6 +127,26 @@ fn run() -> i32 {
 
     let settings_path = config.join("settings.json");
     let settings = Settings::load(&settings_path);
+    cometa_core::cred::set_flights_dir_override(
+        settings
+            .flights_dir_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from),
+    );
+    let flights = cometa_core::cred::flights_dir();
+    log.info(&format!(
+        "[datos] datos de vuelo → {} ({})",
+        flights.display(),
+        if settings.flights_dir_override.is_some() {
+            "override manual"
+        } else if cfg!(any(windows, unix)) && cometa_core::cred::flights_dir_on_removable() {
+            "unidad extraíble"
+        } else {
+            "fallback local"
+        }
+    ));
     log.info(&format!("[ajustes] {}", settings.summary()));
     let mut controller = Controller::new(log.clone());
     controller.ble_address = args.ble_address.clone();

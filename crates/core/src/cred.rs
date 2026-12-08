@@ -389,6 +389,7 @@ mod tests {
         for (root, rem) in removable_candidates() {
             println!("cand {} removable={}", root.display(), rem);
         }
+        println!("flights_dir elegido: {}", flights_dir().display());
         assert!(true);
     }
 

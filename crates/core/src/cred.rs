@@ -141,7 +141,7 @@ fn pick_flights_root(candidates: &[(PathBuf, bool)], fallback: &Path) -> PathBuf
 fn is_system_volume(root: &Path) -> bool {
     // En Windows la raíz de unidad ("D:\\") no tiene file_name: NO es sistema.
     #[cfg(windows)]
-    if root.file_name().is_none() && root.components().count() == 1 {
+    if root.file_name().is_none() && root.components().count() <= 2 {
         return false; // raíz de letra (D:\): destino válido
     }
     let name = root
@@ -370,6 +370,20 @@ mod tests {
         assert_eq!(
             pick_flights_root(&cands, &fallback),
             PathBuf::from("/Volumes/TARJETA/cometa")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pick_flights_root_windows_drive_root_is_valid() {
+        let fallback = PathBuf::from("C:\\OneDrive\\cometa-rs");
+        let cands = vec![
+            (PathBuf::from("C:\\"), false),
+            (PathBuf::from("D:\\"), true),
+        ];
+        assert_eq!(
+            pick_flights_root(&cands, &fallback),
+            PathBuf::from("D:\\cometa")
         );
     }
 

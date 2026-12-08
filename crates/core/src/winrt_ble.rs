@@ -15,7 +15,7 @@
 
 use crate::ble::{
     pair_and_read, parse_bssid_reply, parse_counted_string_reply, BleExchange, BleOptions,
-    BleWriter, StatusFn, PAIR_MODEL_PRIMARY,
+    BleWriter, FlowError, StatusFn, PAIR_MODEL_PRIMARY,
 };
 use crate::cred::{self, WifiCredentials};
 use std::collections::BTreeMap;
@@ -24,12 +24,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::core::GUID;
+use windows::Devices::Bluetooth::Advertisement::BluetoothLEAdvertisementWatcher;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
-    GattCommunicationStatus, GattSession, GattValueChangedEventArgs,
+    GattCommunicationStatus, GattSession, GattValueChangedEventArgs, GattWriteOption,
 };
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothLEDevice};
-use windows::Devices::Enumeration::DeviceInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter};
 

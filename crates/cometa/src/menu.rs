@@ -1131,56 +1131,62 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 });
             }
         });
-        // Nombre de la env var de la key (jamás la key). Todos los proveedores
-        // con clave (OpenAI/Anthropic/QDiv0/NaN) — B1 de la auditoría: el flujo
-        // era imposible de completar desde la UI para QDiv0/NaN.
+        // API KEY del proveedor: campo password → fichero 0600 en la carpeta
+        // local (pegas una vez; la app la usa desde ahí). La env var queda como
+        // override para scripting. Nada de la clave va a settings.json ni al repo.
         if cometa_core::llm::provider_needs_key(s.llm_provider) {
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("VARIABLE DE ENTORNO DE LA CLAVE")
+                    egui::RichText::new("API KEY")
                         .font(proportional(10.0))
                         .color(MUT),
                 );
-                let mut env = s.llm_api_key_env.clone();
-                let hint = match s.llm_provider {
-                    cometa_core::settings::LlmProvider::Openai => "OPENAI_API_KEY",
-                    cometa_core::settings::LlmProvider::Anthropic => "ANTHROPIC_API_KEY",
-                    cometa_core::settings::LlmProvider::Qdiv0 => "QDIV0_API_KEY",
-                    cometa_core::settings::LlmProvider::Nan => "NAN_API_KEY",
-                    _ => "",
-                };
-                let changed = ui
-                    .add(
-                        egui::TextEdit::singleline(&mut env)
-                            .hint_text(format!("{hint} o el nombre de tu variable").as_str())
-                            .font(mono(12.0))
-                            .desired_width(260.0),
-                    )
-                    .lost_focus()
-                    && env != s.llm_api_key_env;
-                if changed {
-                    app.edit_settings(|st| {
-                        st.llm_api_key_env = env.trim().to_string();
-                    });
+                let mut keybuf = app.llm_key_input.clone();
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut keybuf)
+                        .password(true)
+                        .hint_text(match s.llm_provider {
+                            cometa_core::settings::LlmProvider::Qdiv0 => {
+                                "pega tu API key de QDivZero"
+                            }
+                            cometa_core::settings::LlmProvider::Nan => {
+                                "pega tu API key de NaN builders"
+                            }
+                            _ => "pega tu API key",
+                        })
+                        .font(mono(12.0))
+                        .desired_width(300.0),
+                );
+                app.llm_key_input = keybuf;
+                if resp.changed() && !app.llm_key_input.trim().is_empty() {
+                    let provider = s.llm_provider;
+                    let k = app.llm_key_input.trim().to_string();
+                    match cometa_core::llm::save_key_file(provider, &k) {
+                        Ok(()) => {
+                            app.llm_key_input.clear();
+                            app.llm_key_saved_flash = Some(true);
+                            app.llm_models.refetch(provider, &s.llm_api_key_env);
+                        }
+                        Err(e) => {
+                            app.llm_key_saved_flash = Some(false);
+                            app.toast(
+                                format!("no se pudo guardar la clave: {e}"),
+                                crate::theme::Tone::Danger,
+                            );
+                        }
+                    }
                 }
             });
-            let ok = cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
+            let ok = cometa_core::llm::has_key_file(s.llm_provider)
+                || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
             ui.label(
                 egui::RichText::new(if ok {
-                    "✓ clave encontrada en el entorno"
+                    "✓ clave guardada (o variable de entorno preparada)"
                 } else {
-                    "✗ clave no encontrada: exporta la variable y reinicia Cometa"
+                    "pega tu API key arriba: se guarda en tu equipo, nunca en el repo"
                 })
                 .font(mono(11.0))
                 .color(if ok { GRN } else { AMB }),
-            );
-            ui.label(
-                egui::RichText::new(
-                    "Cometa nunca guarda la clave en settings.json ni en el repo: \
-                     lee la variable al usar el asistente.",
-                )
-                .font(proportional(10.0))
-                .color(MUT),
             );
         } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
             ui.label(
@@ -1191,7 +1197,6 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
 }
-
 // ---------------------------------------------------------------------------
 // REGISTRO
 // ---------------------------------------------------------------------------

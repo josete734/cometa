@@ -388,23 +388,29 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
     session.set_telemetry_csv(Some(csv_path.clone()));
     assert!(session.set_record_path(Some(rec_path.clone())));
 
-    // 1. Esperar a control_ready y apertura de la puerta de neutral (250 ms).
+    // 1. Esperar a control_ready, neutral abierta y racha GPS estable del gate F1.9
+    // (el dron fake emite OSD a ~12,5 Hz con 14 sats: 11 s dan la racha de 10 s).
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(6) {
         let s = session.snapshot();
-        if s.control_ready() && !s.awaiting_neutral {
+        if s.control_ready() && !s.awaiting_neutral && s.gps_streak_s >= 10 {
             break;
         }
         std::thread::sleep(Duration::from_millis(30));
     }
     let snap = session.snapshot();
-    if !snap.control_ready() {
+    if !snap.control_ready() || snap.gps_streak_s < 10 {
         for line in session.shared().log.buffer.recent(40) {
             eprintln!("LOG {} {}", line.stamp, line.text);
         }
     }
     assert!(snap.control_ready(), "no llegó a control_ready: {snap:?}");
     assert!(!snap.awaiting_neutral, "la puerta de neutral no abrió");
+    assert!(
+        snap.gps_streak_s >= 10,
+        "el gate F1.9 nunca vio 10 s de racha estable (14 sats): streak={}",
+        snap.gps_streak_s
+    );
 
     // 2. Con FFmpeg + libx265 disponibles: verificar decode en vivo + foto nativa + REC + MP4.
     #[cfg(feature = "ffmpeg")]

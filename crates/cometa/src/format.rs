@@ -597,6 +597,7 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
         return Some("Falta enlace Wi-Fi del dron o telemetría reciente".into());
     }
     let osd = snap.osd.as_ref()?;
+    let need = 12; // checklist F1.9: el exacto de settings lo aplica la sesión
     if let Some(b) = &snap.batt {
         if b.soc <= 20 {
             return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
@@ -613,6 +614,18 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
         return Some(format!(
             "GPS débil ({} satélites): el RTH puede fallar",
             osd.sats
+        ));
+    }
+    if osd.sats < need {
+        return Some(format!(
+            "GPS débil: {} sats (necesarios {need} estables 10 s)",
+            osd.sats
+        ));
+    }
+    if snap.gps_streak_s < 10 {
+        return Some(format!(
+            "GPS inestable: {} s racha (necesarios 10 s estables)",
+            snap.gps_streak_s
         ));
     }
     if let Some(h) = &snap.link_health {
@@ -863,7 +876,22 @@ mod tests {
         s.home = demo_snapshot().home;
         s.osd.as_mut().unwrap().sats = 3;
         assert!(preflight_block(&s).unwrap().contains("GPS"));
+        s.osd.as_mut().unwrap().sats = 8;
+        assert!(
+            preflight_block(&s)
+                .unwrap()
+                .contains("necesarios 12 estables 10 s"),
+            "F1.9: 6-11 sats avisa en el prevuelo pero la racha la aplica la sesión"
+        );
         s.osd.as_mut().unwrap().sats = 14;
+        s.gps_streak_s = 4;
+        assert!(
+            preflight_block(&s)
+                .unwrap()
+                .contains("GPS inestable: 4 s racha"),
+            "F1.9: 14 sats con racha corta también avisan en el prevuelo"
+        );
+        s.gps_streak_s = 12;
         s.batt.as_mut().unwrap().soc = 15;
         assert!(preflight_block(&s).unwrap().contains("Batería"));
         s.batt.as_mut().unwrap().soc = 62;

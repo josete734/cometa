@@ -21,6 +21,9 @@ pub struct FlightFields {
     pub geofence_alt_m: f64,
     pub geofence_dist_m: f64,
     pub geofence_land: bool,
+    /// Gate GPS de despegue (F1.9): sats mínimos y ventana de estabilidad.
+    pub gps_takeoff_min: u8,
+    pub gps_stable_s: f64,
     pub detect: bool,
     pub detect_conf: f64,
 }
@@ -39,8 +42,9 @@ pub struct Settings {
     pub geofence_alt_m: f64,
     pub geofence_dist_m: f64,
     pub geofence_land: bool,
-    /// Sats estables (gps_stable_s) para permitir despegue; 6-11 avisa, <6 bloquea.
+    /// GPS mínimo para despegar (checklist F1.9: 12 sat estables).
     pub gps_takeoff_min: u8,
+    /// Ventana de estabilidad GPS en segundos antes del despegue.
     pub gps_stable_s: f64,
     pub fast_render: bool,
     pub deadzone: f64,
@@ -103,6 +107,8 @@ impl Settings {
                 geofence_alt_m: self.geofence_alt_m,
                 geofence_dist_m: self.geofence_dist_m,
                 geofence_land: self.geofence_land,
+                gps_takeoff_min: self.gps_takeoff_min,
+                gps_stable_s: self.gps_stable_s,
                 detect: self.detect,
                 detect_conf: self.detect_conf,
             },
@@ -119,6 +125,8 @@ impl Settings {
         self.geofence_alt_m = f.geofence_alt_m;
         self.geofence_dist_m = f.geofence_dist_m;
         self.geofence_land = f.geofence_land;
+        self.gps_takeoff_min = f.gps_takeoff_min;
+        self.gps_stable_s = f.gps_stable_s;
         self.detect = f.detect;
         self.detect_conf = f.detect_conf;
     }
@@ -193,6 +201,8 @@ impl Settings {
         data.invert_pitch = getb("invert_pitch", false);
         data.invert_roll = getb("invert_roll", false);
         data.geofence_land = getb("geofence_land", false);
+        data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 32.0) as u8;
+        data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 60.0);
         data.fast_render = getb("fast_render", false);
         data.video_fill = getb("video_fill", false);
         data.hud = getb("hud", true);
@@ -240,6 +250,8 @@ pub fn builtin_profiles() -> Vec<FlightProfile> {
                 geofence_alt_m: 30.0,
                 geofence_dist_m: 30.0,
                 geofence_land: true,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 detect: false,
                 detect_conf: 0.25,
             },
@@ -254,6 +266,8 @@ pub fn builtin_profiles() -> Vec<FlightProfile> {
                 geofence_alt_m: 60.0,
                 geofence_dist_m: 60.0,
                 geofence_land: true,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 detect: true,
                 detect_conf: 0.25,
             },
@@ -268,6 +282,8 @@ pub fn builtin_profiles() -> Vec<FlightProfile> {
                 geofence_alt_m: 100.0,
                 geofence_dist_m: 100.0,
                 geofence_land: false,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 detect: false,
                 detect_conf: 0.25,
             },

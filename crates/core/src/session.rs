@@ -248,6 +248,8 @@ pub struct Controls {
     pub geofence_alt_m: f64,
     pub geofence_dist_m: f64,
     pub geofence_land: bool,
+    pub gps_takeoff_min: u8,
+    pub gps_stable_s: f64,
     pub pending: Vec<Action>,
     pub csv_request: Option<Option<PathBuf>>,
     pub capture_request: Option<Option<PathBuf>>,
@@ -370,6 +372,8 @@ impl Session {
             geofence_alt_m: s.geofence_alt_m,
             geofence_dist_m: s.geofence_dist_m,
             geofence_land: s.geofence_land,
+            gps_takeoff_min: s.gps_takeoff_min,
+            gps_stable_s: s.gps_stable_s,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,
@@ -912,6 +916,9 @@ struct State {
     session_t0: Instant,
     soc_step: Option<i32>,
     gps_ok: Option<bool>,
+    /// Instante en que los sats alcanzaron el umbral gps_takeoff_min y lo mantienen.
+    gps_good_since: Option<Instant>,
+    warned_6_11: bool,
     osd_prev: Option<(String, u8, u8, bool, u8)>,
 
     logged: HashSet<String>,
@@ -1001,6 +1008,8 @@ impl State {
             session_t0: now,
             soc_step: None,
             gps_ok: None,
+            gps_good_since: None,
+            warned_6_11: false,
             osd_prev: None,
             logged: HashSet::new(),
             last_decoded: 0,
@@ -1608,6 +1617,26 @@ impl Engine {
                 ));
             }
             self.st.gps_ok = Some(ok);
+        }
+        // Timbre de estabilidad del gate de despegue (F1.9).
+        let mint = self.sh.controls.lock().unwrap().gps_takeoff_min;
+        if osd.sats >= mint.max(6) {
+            if self.st.gps_good_since.is_none() {
+                self.st.gps_good_since = Some(Instant::now());
+            }
+            self.st.warned_6_11 = false;
+        } else {
+            self.st.gps_good_since = None;
+            if (6..12).contains(&osd.sats)
+                && !self.st.warned_6_11
+                && self.st.osd.as_ref().map(|o| o.motors_running()) != Some(true)
+            {
+                self.log(&format!(
+                    "[gps] {} sats: GPS débil para el umbral de despegue ({})",
+                    osd.sats, mint
+                ));
+                self.st.warned_6_11 = true;
+            }
         }
     }
 
@@ -2461,9 +2490,7 @@ impl Engine {
     /// Versión interna de request_takeoff (mismo hilo que el lazo): valida y arma la ventana.
     fn request_takeoff_internal(&mut self) {
         let snap = self.snapshot_now();
-        let c = self.sh.controls.lock().unwrap();
-        let (dry, batt_land_soc) = (c.dry, c.batt_land_soc);
-        drop(c);
+        let dry = self.sh.controls.lock().unwrap().dry;
         if dry {
             self.st.status_text = "SEGURO activo: quítalo para despegar".into();
             self.st.takeoff_refusal = self.st.status_text.clone();
@@ -2485,6 +2512,7 @@ impl Engine {
             return;
         }
         if let Some(b) = &self.st.batt {
+            let batt_land_soc = self.sh.controls.lock().unwrap().batt_land_soc;
             if b.soc <= batt_land_soc {
                 self.st.status_text = format!(
                     "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
@@ -2496,6 +2524,42 @@ impl Engine {
                     self.st.status_text
                 ));
                 return;
+            }
+        }
+        // Gate GPS (F1.9): <6 sats bloquea duro; 6-11 avisa sin bloquear; ≥min estables pasa.
+        let (gps_min, gps_stab) = {
+            let c = self.sh.controls.lock().unwrap();
+            (c.gps_takeoff_min, c.gps_stable_s)
+        };
+        let Some(osd) = &self.st.osd else {
+            self.st.status_text =
+                format!("GPS débil: sin datos (necesarios {gps_min} estables {gps_stab}s)");
+            self.st.takeoff_refusal = self.st.status_text.clone();
+            self.log("[vuelo] despegue bloqueado: sin OSD de satélites");
+            return;
+        };
+        if osd.sats < 6 {
+            self.st.status_text = format!(
+                "GPS débil: {} sats (necesarios {gps_min} estables {gps_stab}s)",
+                osd.sats
+            );
+            self.st.takeoff_refusal = self.st.status_text.clone();
+            self.log(&format!(
+                "[vuelo] despegue bloqueado: {}",
+                self.st.status_text
+            ));
+            return;
+        }
+        let stable_for = |t0: Instant| Instant::now().duration_since(t0).as_secs_f64();
+        match self.st.gps_good_since {
+            Some(t0) if stable_for(t0) >= gps_stab => {}
+            _ => {
+                if osd.sats < gps_min {
+                    self.log(&format!(
+                        "[gps] sats {} < {gps_min}: aviso, GPS aún no estable {gps_stab}s (no bloquea)",
+                        osd.sats
+                    ));
+                }
             }
         }
         self.st.takeoff_refusal.clear();
@@ -2669,6 +2733,8 @@ impl Engine {
             "aterrizaje en curso"
         } else if !snap.control_ready() {
             "sin enlace Wi-Fi del dron u OSD reciente"
+        } else if snap.osd.as_ref().map(|o| o.sats).unwrap_or(0) < 6 {
+            "GPS débil (<6 sats)"
         } else {
             ""
         };
@@ -3541,6 +3607,8 @@ mod tests {
                 geofence_alt_m: 60.0,
                 geofence_dist_m: 60.0,
                 geofence_land: false,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3614,6 +3682,8 @@ mod tests {
                 geofence_alt_m: 60.0,
                 geofence_dist_m: 60.0,
                 geofence_land: false,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3709,6 +3779,8 @@ mod safety_tests {
                 geofence_alt_m: 60.0,
                 geofence_dist_m: 60.0,
                 geofence_land: false,
+                gps_takeoff_min: 12,
+                gps_stable_s: 10.0,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3843,6 +3915,49 @@ mod safety_tests {
         eng.request_takeoff_internal();
         assert!(eng.st.takeoff_deadline.is_none());
         assert!(eng.st.takeoff_refusal.contains("enlace"));
+    }
+
+    #[test]
+    fn takeoff_blocked_below_six_sats() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.osd = Some(osd_with(false, 0, 5));
+        eng.request_takeoff_internal();
+        assert!(eng.st.takeoff_deadline.is_none());
+        assert!(eng.st.takeoff_refusal.contains("GPS débil"));
+        assert!(eng
+            .st
+            .takeoff_refusal
+            .contains("necesarios 12 estables 10s"));
+    }
+
+    #[test]
+    fn takeoff_allowed_with_six_to_eleven_sats() {
+        // 6-11 sats: aviso (log) pero sin bloqueo.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.osd = Some(osd_with(false, 0, 8));
+        eng.request_takeoff_internal();
+        assert!(eng.st.takeoff_deadline.is_some());
+        assert!(eng.st.takeoff_refusal.is_empty());
+    }
+
+    #[test]
+    fn gps_stability_timer_tracks_sats() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.track_gps(&osd_with(false, 0, 12));
+        assert!(eng.st.gps_good_since.is_some());
+        eng.st.gps_good_since = Some(
+            Instant::now() - Duration::from_secs_f64(eng.sh.controls.lock().unwrap().gps_stable_s),
+        );
+        eng.track_gps(&osd_with(false, 0, 5)); // caída por debajo de 6: resetea el timbre
+        assert!(eng.st.gps_good_since.is_none());
+        // 8 sats: aviso de GPS débil una sola vez mientras no hay estabilidad.
+        eng.track_gps(&osd_with(false, 0, 8));
+        assert!(eng.st.warned_6_11);
+        eng.track_gps(&osd_with(false, 0, 9)); // sigue 6-11: no repite el aviso
+        assert!(eng.st.warned_6_11);
+        eng.track_gps(&osd_with(false, 0, 14)); // vuelve al nivel bueno: aviso limpiado
+        assert!(!eng.st.warned_6_11);
+        assert!(eng.st.gps_good_since.is_some());
     }
 
     #[test]

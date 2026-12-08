@@ -722,6 +722,30 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.geofence_dist_m = v);
         }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Despegue GPS · satélites",
+            "Sats estables exigidos: <6 bloquea, 6-11 avisa",
+            s.gps_takeoff_min as f64,
+            0.0,
+            20.0,
+            1.0,
+            &|v| format!("{v:.0}"),
+        ) {
+            app.edit_settings(|s| s.gps_takeoff_min = v.round() as u8);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Despegue GPS · estabilidad",
+            "Segundos con los sats exigidos antes de permitir el despegue",
+            s.gps_stable_s,
+            0.0,
+            120.0,
+            1.0,
+            &|v| format!("{v:.0} s"),
+        ) {
+            app.edit_settings(|s| s.gps_stable_s = v);
+        }
         if let Some(v) = widgets::switch(
             ui,
             "Descender fuera de la geocerca",

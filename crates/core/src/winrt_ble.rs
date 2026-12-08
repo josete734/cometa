@@ -23,7 +23,7 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Storage::Streams::{DataReader, DataWriter};
-use windows::core::{FreeThreadedMarshalingInterfaceAgileReferenceInterface, Guid};
+use windows::core::Guid;
 
 const UUID_FFF4: Guid = Guid::from_u128(0x0000fff4_0000_1000_8000_00805f9b34fb);
 const UUID_FFF5: Guid = Guid::from_u128(0x0000fff5_0000_1000_8000_00805f9b34fb);

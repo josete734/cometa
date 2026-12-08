@@ -1,6 +1,7 @@
 //! Menú táctil en capa sobre el vídeo. Pestañas del port: CONEXIÓN · AJUSTES ·
 //! REGISTRO · REPLAY · MANDO. Los raíles siguen accesibles para poder aterrizar.
 
+use cometa_core::llm::ChatRole;
 use cometa_core::replay::load_csv;
 use cometa_core::sticks::BUTTON_NAMES;
 use cometa_core::video::RgbFrame;
@@ -21,16 +22,18 @@ pub enum Tab {
     Replay,
     Pad,
     Fauna,
+    Assistant,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 6] = [
+    pub(crate) const ALL: [Tab; 7] = [
         Tab::Connection,
         Tab::Settings,
         Tab::Log,
         Tab::Replay,
         Tab::Pad,
         Tab::Fauna,
+        Tab::Assistant,
     ];
 
     fn label(self) -> &'static str {
@@ -41,6 +44,7 @@ impl Tab {
             Tab::Replay => "REPLAY",
             Tab::Pad => "MANDO",
             Tab::Fauna => "FAUNA",
+            Tab::Assistant => "ASISTENTE",
         }
     }
 
@@ -54,16 +58,16 @@ impl Tab {
         Self::ALL[(i + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    /// Tecla de función que abre esta pestaña (1..6); None = pestaña sin F-key.
+    /// Tecla de función que abre esta pestaña (1..7); None = pestaña sin F-key.
     pub fn fkey(self) -> Option<u8> {
         let i = Self::ALL.iter().position(|&t| t == self)?;
         Some((i + 1) as u8)
     }
 
-    /// Pestaña que abre la tecla Fn (1..6). El orden es el del enum.
+    /// Pestaña que abre la tecla Fn (1..7). El orden es el del enum.
     pub fn from_fkey(n: u8) -> Self {
         Self::ALL
-            .get((n.clamp(1, 6) - 1) as usize)
+            .get((n.clamp(1, 7) - 1) as usize)
             .copied()
             .unwrap_or_default()
     }
@@ -206,6 +210,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                                 Tab::Replay => replay(app, ui),
                                 Tab::Pad => pad(app, ui),
                                 Tab::Fauna => fauna(app, ui),
+                                Tab::Assistant => assistant(app, ui),
                             }
                         });
                 });
@@ -430,7 +435,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 6] = [
+    let groups: [SettingsGroup; 7] = [
         (
             "perfil presets primeros vuelos fauna bosque guardar perfil",
             settings_profiles,
@@ -451,6 +456,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "acciones foto recuperar keyframe vuelos cámara",
             settings_actions,
+        ),
+        (
+            "asistente llm proveedor openai anthropic ollama api key modelo copiloto",
+            settings_assistant,
         ),
     ];
     let mut shown = 0usize;
@@ -904,6 +913,140 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
                 app.open_user_dir();
             }
         });
+    });
+}
+
+/// ASISTENTE: proveedor LLM, modelo y NOMBRE de la env var de la API key.
+/// La clave nunca se escribe aquí: vive en el entorno o keychain del SO.
+fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
+    let s = app.settings.clone();
+    widgets::section(ui, "ASISTENTE (COPILOTO LLM)", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
+            )
+            .font(proportional(11.0))
+            .color(MUT),
+        );
+        ui.label(
+            egui::RichText::new("Proveedor")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for p in cometa_core::settings::LlmProvider::ALL {
+                let sel = s.llm_provider == p;
+                let kind = if sel { Kind::Selected } else { Kind::Normal };
+                if widgets::touch(
+                    ui,
+                    Vec2::new(150.0, 42.0),
+                    p.label(),
+                    "",
+                    kind,
+                    11.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    let provider = p;
+                    app.edit_settings(|st| st.llm_provider = provider);
+                }
+            }
+        });
+        if let cometa_core::settings::LlmProvider::None = s.llm_provider {
+            ui.label(
+                egui::RichText::new(
+                    "Elige Ollama para uso local sin clave, o OpenAI/Anthropic con una \
+                     API key en una variable de entorno.",
+                )
+                .font(proportional(11.0))
+                .color(MUT),
+            );
+            return;
+        }
+        // Modelo.
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("MODELO")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+            let mut model = s.llm_model.clone();
+            let hint = match s.llm_provider {
+                cometa_core::settings::LlmProvider::Openai => "gpt-5.5",
+                cometa_core::settings::LlmProvider::Anthropic => "claude-sonnet-4-5",
+                cometa_core::settings::LlmProvider::Ollama => "llama4",
+                _ => "",
+            };
+            let changed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut model)
+                        .hint_text(hint)
+                        .font(mono(12.0))
+                        .desired_width(260.0),
+                )
+                .lost_focus()
+                && model != s.llm_model;
+            if changed {
+                app.edit_settings(|st| {
+                    st.llm_model = model.trim().to_string();
+                });
+            }
+        });
+        // Nombre de la env var de la key (jamás la key).
+        if matches!(
+            s.llm_provider,
+            cometa_core::settings::LlmProvider::Openai
+                | cometa_core::settings::LlmProvider::Anthropic
+        ) {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("VARIABLE DE ENTORNO DE LA CLAVE")
+                        .font(proportional(10.0))
+                        .color(MUT),
+                );
+                let mut env = s.llm_api_key_env.clone();
+                let changed = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut env)
+                            .hint_text("OPENAI_API_KEY o ANTHROPIC_API_KEY")
+                            .font(mono(12.0))
+                            .desired_width(260.0),
+                    )
+                    .lost_focus()
+                    && env != s.llm_api_key_env;
+                if changed {
+                    app.edit_settings(|st| {
+                        st.llm_api_key_env = env.trim().to_string();
+                    });
+                }
+            });
+            let ok = cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
+            ui.label(
+                egui::RichText::new(if ok {
+                    "✓ clave encontrada en el entorno"
+                } else {
+                    "✗ clave no encontrada: exporta la variable y reinicia Cometa"
+                })
+                .font(mono(11.0))
+                .color(if ok { GRN } else { AMB }),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Cometa nunca guarda la clave en settings.json ni en el repo: \
+                     lee la variable al usar el asistente.",
+                )
+                .font(proportional(10.0))
+                .color(MUT),
+            );
+        } else {
+            ui.label(
+                egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
+                    .font(proportional(10.0))
+                    .color(MUT),
+            );
+        }
     });
 }
 
@@ -1462,6 +1605,43 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.detect_vibration = v);
         }
+        // Multi-modelo: varias variantes solo existen si su ONNX está en models/
+        // (la exportación es manual, ver docs/MODELO-REGISTRO.md).
+        ui.label(
+            egui::RichText::new("Modelo de detección")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        ui.horizontal(|ui| {
+            for m in cometa_core::detect::FaunaModel::ALL {
+                let have = cometa_core::detect::model_path_for(m).is_file();
+                let sel = app.settings.fauna_model == m;
+                let kind = if sel { Kind::Selected } else { Kind::Normal };
+                let resp = widgets::touch(
+                    ui,
+                    Vec2::new(150.0, 42.0),
+                    m.label(),
+                    if have {
+                        m.full_label()
+                    } else {
+                        "onnx no descargado"
+                    },
+                    kind,
+                    11.0,
+                    0.0,
+                    true,
+                );
+                if resp.clicked() && !sel {
+                    app.set_fauna_model(m);
+                }
+                if !have {
+                    resp.on_hover_text(format!(
+                        "{} falta en models/: descárgalo o expórtalo (docs/MODELO-REGISTRO.md)",
+                        m.file_name()
+                    ));
+                }
+            }
+        });
         if let Some(det) = &app.detection {
             let reason = det.unavailable_reason();
             let status = if !app.settings.detect {
@@ -1544,6 +1724,176 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+/// ASISTENTE: copiloto LLM (contexto de sesión + chat con streaming).
+/// Restrictivo: solo informa y explica; nunca toca el vuelo.
+fn assistant(app: &mut CometaApp, ui: &mut Ui) {
+    let env = app.settings.llm_api_key_env.clone();
+    if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
+        widgets::section(ui, "ASISTENTE (COPILOTO)", |ui| {
+            ui.label(
+                egui::RichText::new("Sin configurar")
+                    .font(head(18.0))
+                    .color(AMB),
+            );
+            ui.label(
+                egui::RichText::new(format!(
+                    "El asistente necesita un proveedor LLM. Ve a AJUSTES → ASISTENTE y \
+                     elige OpenAI, Anthropic u Ollama (local, sin clave).\n\n\
+                     OpenAI y Anthropic leen la API key de la variable de entorno \
+                     indicada (ahora: {}). La clave nunca se guarda en este equipo \
+                     por Cometa.",
+                    if env.is_empty() {
+                        "sin nombre configurado"
+                    } else {
+                        &env
+                    }
+                ))
+                .font(proportional(12.0))
+                .color(MUT),
+            );
+            if widgets::touch(
+                ui,
+                Vec2::new(280.0, 46.0),
+                "IR A AJUSTES → ASISTENTE",
+                "",
+                Kind::Primary,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.settings_query = "asistente llm proveedor".into();
+                app.menu_tab = Tab::Settings;
+            }
+        });
+        return;
+    }
+    ui.label(
+        egui::RichText::new(format!(
+            "COPILOTO · {} · {}",
+            app.settings.llm_provider.label(),
+            if app.settings.llm_model.is_empty() {
+                "modelo sin configurar"
+            } else {
+                &app.settings.llm_model
+            }
+        ))
+        .font(head(13.0))
+        .color(TXT),
+    );
+    ui.label(
+        egui::RichText::new(
+            "Solo informa y explica: la telemetría son datos, no órdenes. No toca el vuelo.",
+        )
+        .font(proportional(10.0))
+        .color(MUT),
+    );
+    ui.add_space(space(1));
+    // Historial + parcial de streaming.
+    let body_h = (ui.available_height() - 120.0).max(140.0);
+    egui::Frame::new()
+        .fill(G0)
+        .stroke(Stroke::new(1.0, G2))
+        .corner_radius(CornerRadius::same(RADIUS))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_min_height(body_h);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .max_height(body_h)
+                .show(ui, |ui| {
+                    if app.chat.history.is_empty() && !app.chat.streaming() {
+                        ui.label(
+                            egui::RichText::new(
+                                "Pregunta por la telemetría, el último informe o los \
+                                 avistamientos de la sesión.",
+                            )
+                            .font(proportional(11.0))
+                            .color(MUT),
+                        );
+                    }
+                    for line in &app.chat.history {
+                        chat_bubble(ui, line.role, &line.text);
+                    }
+                    if app.chat.streaming() {
+                        let p = app.chat.partial();
+                        if !p.is_empty() {
+                            chat_bubble(ui, ChatRole::Assistant, &p);
+                        } else {
+                            ui.label(
+                                egui::RichText::new("● pensando…")
+                                    .font(mono(11.0))
+                                    .color(MUT),
+                            );
+                        }
+                    }
+                    if let Some(err) = &app.chat.last_error {
+                        ui.label(
+                            egui::RichText::new(format!("⚠ {err}"))
+                                .font(mono(11.0))
+                                .color(AMB),
+                        );
+                    }
+                });
+        });
+    // Entrada.
+    ui.add_space(space(1));
+    ui.horizontal(|ui| {
+        let send = ui
+            .add(
+                egui::TextEdit::singleline(&mut app.chat.draft)
+                    .hint_text("Pregunta al copiloto… (Enter para enviar)")
+                    .font(proportional(12.0))
+                    .desired_width(ui.available_width() - 110.0),
+            )
+            .lost_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let busy = app.chat.streaming();
+        if (send || ui.button("ENVIAR").clicked()) && !busy {
+            let prompt = app.build_assistant_system_prompt();
+            app.chat.send(
+                prompt,
+                app.settings.llm_provider,
+                &app.settings.llm_model,
+                &app.settings.llm_api_key_env,
+            );
+        }
+    });
+    ui.horizontal(|ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(160.0, 40.0),
+            "LIMPIAR CHAT",
+            "",
+            Kind::Ghost,
+            11.0,
+            0.0,
+            !app.chat.history.is_empty(),
+        )
+        .clicked()
+        {
+            app.chat.clear();
+        }
+    });
+}
+
+/// Burbuja del chat: usuario a la derecha (azul), copiloto a la izquierda (panel).
+fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
+    ui.add_space(space(1));
+    let (label, color) = match role {
+        ChatRole::User => ("TÚ", BLU),
+        ChatRole::Assistant => ("COPILOTO", GRN),
+    };
+    ui.label(egui::RichText::new(label).font(mono_bold(9.0)).color(color));
+    ui.label(
+        egui::RichText::new(text)
+            .font(proportional(12.0))
+            .color(TXT),
+    );
+    ui.add_space(space(1));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1555,7 +1905,7 @@ mod tests {
             assert_eq!(tab.fkey(), Some((n + 1) as u8));
         }
         assert_eq!(Tab::from_fkey(0), Tab::Connection);
-        assert_eq!(Tab::from_fkey(42), Tab::Fauna);
+        assert_eq!(Tab::from_fkey(42), Tab::Assistant);
     }
 
     #[test]
@@ -1564,5 +1914,6 @@ mod tests {
         assert_eq!(Tab::Pad.hint_fkey(), "F5");
         assert_eq!(Tab::Connection.hint(), "F1-CONEXIÓN");
         assert_eq!(Tab::Fauna.hint(), "F6-FAUNA");
+        assert_eq!(Tab::Assistant.hint(), "F7-ASISTENTE");
     }
 }

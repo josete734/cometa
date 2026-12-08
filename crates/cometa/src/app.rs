@@ -126,6 +126,8 @@ pub struct CometaApp {
     pub sightings: Option<Arc<cometa_core::sightings::SightingStore>>,
     encounter_saved: std::collections::HashMap<u64, u64>,
     detect_frame: Arc<Mutex<Option<Arc<RgbFrame>>>>,
+    /// ASISTENTE: chat LLM (historial, borrador, streaming en curso).
+    pub chat: crate::chat::ChatState,
     /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
     /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
     hold_state: Mutex<Option<HoldState>>,
@@ -279,6 +281,7 @@ impl CometaApp {
             sightings: None,
             encounter_saved: std::collections::HashMap::new(),
             detect_frame: Arc::new(Mutex::new(None)),
+            chat: crate::chat::ChatState::default(),
             hold_state: Mutex::new(None),
             detect_position: Arc::new(Mutex::new(None)),
             video_src: if opts.args.demo {
@@ -1142,7 +1145,7 @@ impl CometaApp {
                 chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
             ),
             format!(
-                "OS: {} {} · cometa-rs (Rust)",
+                "OS: {} {} · Cometa (Rust)",
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ),
@@ -1465,7 +1468,16 @@ impl CometaApp {
             Arc::new(cometa_core::detect::FakeDetector::default())
                 as Arc<dyn cometa_core::detect::Detector>
         });
-        let svc = Arc::new(cometa_core::detect::DetectionService::new(frames, fake));
+        let svc = if self.demo.is_some() {
+            Arc::new(cometa_core::detect::DetectionService::new(frames, fake))
+        } else {
+            Arc::new(cometa_core::detect::DetectionService::new(
+                frames,
+                Some(Arc::new(cometa_core::detect::load_detector(
+                    self.settings.fauna_model,
+                ))),
+            ))
+        };
         let pos = self.detect_position.clone();
         *svc.position_provider.lock().unwrap() = Some(Arc::new(move || {
             let p = pos.lock().ok()?;
@@ -1480,6 +1492,119 @@ impl CometaApp {
         )
         .ok();
         self.detection = Some(svc);
+    }
+
+    /// FAUNA multi-modelo: cambia el detector en vivo. Recarga perezosa del ONNX
+    /// (`load_detector` crea otro OnnxDetector; `preload` carga en su hilo). El
+    /// tracker de avistamientos y el post-proceso se conservan.
+    pub fn set_fauna_model(&mut self, model: cometa_core::detect::FaunaModel) {
+        self.edit_settings(|s| s.fauna_model = model);
+        let Some(det) = &self.detection else { return };
+        let was_on = self.settings.detect;
+        if was_on {
+            det.apply(false, 0.0); // para el hilo antes de cambiar el detector
+        }
+        det.set_detector(Arc::new(cometa_core::detect::load_detector(model)));
+        if was_on {
+            det.apply(true, self.settings.detect_conf);
+        }
+        det.preload();
+        self.toast(
+            format!("FAUNA: modelo {} (recarga en segundo plano)", model.label()),
+            Tone::Info,
+        );
+    }
+
+    /// System prompt del ASISTENTE: prompt restrictivo + snapshot de sesión,
+    /// último informe de vuelo y últimos avistamientos (valores, no órdenes).
+    pub fn build_assistant_system_prompt(&self) -> String {
+        let s = &self.snapshot;
+        let mut tele = String::new();
+        if s.dry {
+            tele.push_str("modo SEGURO (sin control de vuelo)\n");
+        }
+        tele.push_str(&format!("etapa: {:?}\n", s.stage));
+        if let Some(osd) = &s.osd {
+            tele.push_str(&format!(
+                "altitud {:.1} m · sats {} · vel H {:.1} m/s · V {:.1} m/s\n",
+                osd.height_m,
+                osd.sats,
+                cometa_core::telemetry::horizontal_speed_ms(Some(osd)).unwrap_or(0.0),
+                cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0),
+            ));
+            if osd.lat.abs() > 1e-6 {
+                tele.push_str(&format!(
+                    "GPS {:.5}, {:.5} · en tierra: {} · motores: {}\n",
+                    osd.lat,
+                    osd.lon,
+                    if osd.on_ground { "sí" } else { "no" },
+                    if osd.motor_on {
+                        "encendidos"
+                    } else {
+                        "apagados"
+                    },
+                ));
+            }
+        }
+        if let Some(b) = &s.batt {
+            tele.push_str(&format!("batería {} %\n", b.soc));
+        }
+        if let Some(health) = &s.link_health {
+            tele.push_str(&format!(
+                "enlace: {:.1} s de edad · colas perdidas {}\n",
+                health.age_s.unwrap_or(0.0),
+                health.queue_drops,
+            ));
+        }
+        let flight_report = Self::flight_report_latest_summary();
+        let sightings = self
+            .sightings
+            .as_ref()
+            .map(|store| {
+                store
+                    .list()
+                    .iter()
+                    .rev()
+                    .take(10)
+                    .map(|s| {
+                        format!(
+                            "#{:03} · conf {:.2} · {}{}",
+                            s.id,
+                            s.conf,
+                            s.ts,
+                            s.lat
+                                .zip(s.lon)
+                                .map(|(a, b)| format!(" · GPS {a:.5},{b:.5}"))
+                                .unwrap_or_default()
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        cometa_core::llm::build_system_prompt(&cometa_core::llm::SessionContext {
+            telemetry: tele,
+            flight_report,
+            sightings,
+        })
+    }
+
+    /// Último informe de vuelo escrito por la sesión (informe-*.md); None si no hay.
+    fn flight_report_latest_summary() -> Option<String> {
+        let dir = cometa_core::cred::flights_dir();
+        let mut reports: Vec<_> = std::fs::read_dir(&dir)
+            .ok()?
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.starts_with("informe-") && n.ends_with(".md")
+            })
+            .map(|e| e.path())
+            .collect();
+        reports.sort();
+        let latest = reports.pop()?;
+        std::fs::read_to_string(latest)
+            .ok()
+            .map(|t| t.lines().take(40).collect::<Vec<_>>().join("\n"))
     }
 
     /// Drena eventos del tracker: nuevos → avistamiento con SU frame; merge → mejor foto.
@@ -1499,7 +1624,7 @@ impl CometaApp {
         for event in det.drain_events() {
             if event.kind == "new" {
                 if let Some(store) = &self.sightings {
-                    let sid = store.save(
+                    let sid = store.save_with_model(
                         (*event.rgb).clone(),
                         event.w,
                         event.h,
@@ -1509,6 +1634,7 @@ impl CometaApp {
                         event.pos,
                         height,
                         "auto",
+                        self.settings.fauna_model.full_label(),
                     );
                     self.encounter_saved.insert(event.encounter_id, sid);
                     new_count += 1;
@@ -2469,6 +2595,10 @@ impl CometaApp {
                 video_res: self.video_src.unwrap_or((0, 0)),
                 batt_land_soc: self.settings.batt_land_soc,
                 rec_secs: self.rec_since.map(|t| t.elapsed().as_secs_f64()),
+                fauna_model: self
+                    .settings
+                    .detect
+                    .then(|| self.settings.fauna_model.label()),
                 hud_on: self.settings.hud,
                 sticks: format::sticks_view(
                     Some(&self.snapshot),
@@ -2489,6 +2619,8 @@ impl CometaApp {
         if self.menu_open {
             menu::show(self, ui, rect);
         }
+        // ASISTENTE: consolida el streaming del chat (no-op si no corre).
+        self.chat.tick();
         self.draw_confirm(ui, rect);
         self.trim_toasts();
         if let Some((text, tone)) = self.current_toast() {
@@ -3096,7 +3228,9 @@ mod tests {
 
         assert_eq!(Tab::Connection.next(), Tab::Settings);
         assert_eq!(Tab::Pad.next(), Tab::Fauna);
-        assert_eq!(Tab::Fauna.next(), Tab::Connection);
-        assert_eq!(Tab::Connection.prev(), Tab::Fauna);
+        assert_eq!(Tab::Fauna.next(), Tab::Assistant);
+        assert_eq!(Tab::Assistant.next(), Tab::Connection);
+        assert_eq!(Tab::Connection.prev(), Tab::Assistant);
+        assert_eq!(Tab::Fauna.prev(), Tab::Pad);
     }
 }

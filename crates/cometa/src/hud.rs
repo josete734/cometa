@@ -16,6 +16,8 @@ pub struct HudInfo<'a> {
     pub batt_land_soc: u8,
     /// Segundos desde que empezó la grabación (None = no grabando).
     pub rec_secs: Option<f64>,
+    /// FAUNA: etiqueta del modelo activo (None = detección apagada).
+    pub fauna_model: Option<&'a str>,
     pub hud_on: bool,
     pub sticks: [f64; 4],
     pub toast: Option<(&'a str, Tone)>,
@@ -179,6 +181,22 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             galley,
             RED_HI,
         );
+    }
+
+    // Badge FAUNA: modelo activo bajo el REC (solo con la detección encendida).
+    if let Some(model) = info.fauna_model {
+        let label = format!("FAUNA · {model}");
+        let font = mono(10.0 * k);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
+        let r = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - m - 10.0 * k - galley.size().x - 16.0 * k,
+                rect.top() + m + 30.0 * k,
+            ),
+            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
+        );
+        boxed(painter, r, G0, G2);
+        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, AMB);
     }
 
     let Some(snap) = info.snap else {

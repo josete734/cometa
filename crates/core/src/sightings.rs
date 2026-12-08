@@ -26,6 +26,8 @@ pub struct Sighting {
     pub conf: f64,
     pub threshold: f64,
     pub source: String,
+    /// Modelo FAUNA que produjo el avistamiento (encabezado "model=..." del JSON).
+    pub model: String,
     #[serde(skip)]
     pub png: PathBuf,
     #[serde(skip)]
@@ -133,6 +135,26 @@ impl SightingStore {
         height_m: Option<f64>,
         source: &str,
     ) -> u64 {
+        self.save_with_model(
+            rgb, w, h, boxes, conf, threshold, pos, height_m, source, "YOLO",
+        )
+    }
+
+    /// Igual que `save`, con el nombre completo del modelo para el JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_with_model(
+        &self,
+        rgb: Vec<u8>,
+        w: u32,
+        h: u32,
+        boxes: Vec<Box>,
+        conf: f64,
+        threshold: f64,
+        pos: Option<(f64, f64)>,
+        height_m: Option<f64>,
+        source: &str,
+        model: &str,
+    ) -> u64 {
         let sid = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (lat, lon) = clean_pos(pos);
         let round4 = |v: f64| (v * 1e4).round() / 1e4;
@@ -146,6 +168,7 @@ impl SightingStore {
             conf: round4(conf),
             threshold: round4(threshold),
             source: source.into(),
+            model: model.into(),
             png: self.folder.join(format!("{sid:03}.png")),
             mini: self.folder.join(format!("{sid:03}-mini.png")),
             json: self.folder.join(format!("{sid:03}.json")),
@@ -211,6 +234,8 @@ impl SightingStore {
                 conf: f64,
                 threshold: f64,
                 source: String,
+                #[serde(default)]
+                model: String,
             }
             let Ok(d) = serde_json::from_str::<Disk>(&text) else {
                 continue;
@@ -226,6 +251,7 @@ impl SightingStore {
                 conf: d.conf,
                 threshold: d.threshold,
                 source: d.source,
+                model: d.model,
                 png: self.folder.join(format!("{sid:03}.png")),
                 mini: self.folder.join(format!("{sid:03}-mini.png")),
                 json: path,
@@ -375,6 +401,7 @@ fn write_sighting(
         "conf": sighting.conf,
         "threshold": sighting.threshold,
         "source": sighting.source,
+        "model": sighting.model,
         // Cajas en píxeles del frame original: sirven para reentrenar sin releer el PNG pintado.
         "frame": [w, h],
         "boxes": boxes.iter().map(|b| b.iter().map(|v| (v * 1e4).round() / 1e4).collect::<Vec<_>>()).collect::<Vec<_>>(),

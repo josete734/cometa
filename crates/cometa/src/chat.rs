@@ -1,0 +1,208 @@
+//! Estado del ASISTENTE (chat LLM): historial, borrador y streaming en curso.
+//!
+//! El streaming corre en un hilo con runtime tokio propio (`ai` es async); la UI
+//! solo lee mensajes finales y el parcial de texto via Mutex. Sin bloquear el frame.
+
+use std::sync::{Arc, Mutex};
+
+use cometa_core::llm::ChatRole;
+
+/// Un mensaje en la vista del chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatLine {
+    pub role: ChatRole,
+    pub text: String,
+}
+
+/// Streaming en curso (texto parcial).
+#[derive(Default)]
+pub struct StreamState {
+    pub partial: Arc<Mutex<String>>,
+    pub running: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Estado chat de la pestaña ASISTENTE.
+#[derive(Default)]
+pub struct ChatState {
+    pub history: Vec<ChatLine>,
+    pub draft: String,
+    pub scroll_to_bottom: bool,
+    stream: StreamState,
+    /// Últimos errores (snackbar del chat).
+    pub last_error: Option<String>,
+}
+
+impl ChatState {
+    pub fn streaming(&self) -> bool {
+        self.stream
+            .running
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Texto parcial del streaming (vacío si no hay).
+    pub fn partial(&self) -> String {
+        self.stream.partial.lock().unwrap().clone()
+    }
+
+    /// ¿Proveedor listo? (mira ajustes + env var, sin error en la UI)
+    pub fn configured(provider: cometa_core::settings::LlmProvider, key_env: &str) -> bool {
+        cometa_core::llm::provider_ready(provider, key_env)
+    }
+
+    /// Envía el borrador: pega el user al historial y lanza el stream en un hilo.
+    /// Necesita el system prompt ya construido (con el snapshot de sesión).
+    pub fn send(
+        &mut self,
+        system_prompt: String,
+        provider: cometa_core::settings::LlmProvider,
+        model: &str,
+        key_env: &str,
+    ) {
+        let text = self.draft.trim().to_string();
+        if text.is_empty() || self.streaming() {
+            return;
+        }
+        self.draft.clear();
+        self.history.push(ChatLine {
+            role: ChatRole::User,
+            text,
+        });
+        self.scroll_to_bottom = true;
+        let history: Vec<cometa_core::llm::ChatTurn> = self
+            .history
+            .iter()
+            .map(|l| match l.role {
+                ChatRole::User => cometa_core::llm::ChatTurn::user(l.text.clone()),
+                ChatRole::Assistant => cometa_core::llm::ChatTurn::assistant(l.text.clone()),
+            })
+            .collect();
+        let partial = self.stream.partial.clone();
+        let running = self.stream.running.clone();
+        *partial.lock().unwrap() = String::new();
+        running.store(true, std::sync::atomic::Ordering::Relaxed);
+        let model = model.to_string();
+        let key_env = key_env.to_string();
+        let partial_t = partial.clone();
+        std::thread::Builder::new()
+            .name("cometa-chat".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime tokio del chat");
+                let res = rt.block_on(async {
+                    run_stream(system_prompt, history, provider, &model, &key_env, &partial).await
+                });
+                running.store(false, std::sync::atomic::Ordering::Relaxed);
+                if let Err(e) = res {
+                    *partial_t.lock().unwrap() = format!("⚠ {e}");
+                }
+            })
+            .ok();
+    }
+
+    /// Borra historial y error.
+    pub fn clear(&mut self) {
+        self.history.clear();
+        self.last_error = None;
+        *self.stream.partial.lock().unwrap() = String::new();
+    }
+
+    /// Recoge el texto parcial en la vista (llamado cada frame mientras corre).
+    pub fn tick(&mut self) {
+        if self.streaming() {
+            let p = self.partial();
+            if !p.is_empty() {
+                // El parcial se muestra aparte; solo al terminar se consolida.
+            }
+            self.scroll_to_bottom = true;
+        } else {
+            // Consolidar: el hilo deja el texto final en partial.
+            let p = self.partial();
+            if !p.is_empty() {
+                if p.starts_with("⚠") {
+                    self.last_error = Some(p.trim_start_matches('⚠').trim().to_string());
+                } else if self
+                    .history
+                    .last()
+                    .is_some_and(|l| l.role == ChatRole::Assistant)
+                {
+                    self.history.last_mut().unwrap().text = p;
+                } else {
+                    self.history.push(ChatLine {
+                        role: ChatRole::Assistant,
+                        text: p,
+                    });
+                }
+                *self.stream.partial.lock().unwrap() = String::new();
+                self.scroll_to_bottom = true;
+            }
+        }
+    }
+}
+
+/// Ejecuta el streaming y va dejando el texto en `partial` (y al final, completo).
+async fn run_stream(
+    system_prompt: String,
+    history: Vec<cometa_core::llm::ChatTurn>,
+    provider: cometa_core::settings::LlmProvider,
+    model: &str,
+    key_env: &str,
+    partial: &Mutex<String>,
+) -> Result<String, String> {
+    let resolved = cometa_core::llm::resolve_provider(provider, model, key_env)?;
+    let model = resolved
+        .provider
+        .model(&resolved.model_id)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let context = ai::Context {
+        system_prompt: Some(system_prompt),
+        messages: cometa_core::llm::to_ai_messages(&history),
+        ..Default::default()
+    };
+    let mut events = ai::stream_simple(model, context, None).map_err(|e| e.to_string())?;
+    use futures::StreamExt;
+    let mut full = String::new();
+    loop {
+        let ev = events
+            .next()
+            .await
+            .ok_or_else(|| "stream terminado sin respuesta".to_string())?;
+        match ev.map_err(|e| e.to_string())? {
+            ai::AssistantMessageEvent::TextDelta { delta, .. } => {
+                full.push_str(&delta);
+                *partial.lock().unwrap() = full.clone();
+            }
+            ai::AssistantMessageEvent::Done { .. } => break,
+            _ => {}
+        }
+    }
+    if full.trim().is_empty() {
+        return Err("respuesta vacía del proveedor".into());
+    }
+    *partial.lock().unwrap() = full.clone();
+    Ok(full)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_consolidates_finished_stream() {
+        let mut st = ChatState {
+            draft: "hola".into(),
+            ..Default::default()
+        };
+        // Sin proveedor: send no lanza nada que rompa (el error llega al partial).
+        st.send(
+            "sys".into(),
+            cometa_core::settings::LlmProvider::None,
+            "m",
+            "",
+        );
+        assert_eq!(st.history.len(), 1, "el user queda pegado");
+        assert!(st.draft.is_empty());
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "cometa"
-description = "Cometa RS — control de vuelo para el DJI Neo (UI egui/eframe)"
+description = "Cometa — cockpit universal de drones (driver DJI Neo 1, UI egui/eframe)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,6 +19,10 @@ rfd.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # PNG de fotos y capturas de pantalla (ya en el workspace para el núcleo).
 image.workspace = true
+# ASISTENTE: runtime tokio propio del hilo de chat + streams del crate ai.
+tokio.workspace = true
+futures = "0.3"
+ai = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

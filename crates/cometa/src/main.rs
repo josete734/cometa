@@ -1,4 +1,4 @@
-//! Cometa RS: controlador y visor del DJI Neo 1 con UI egui. Port de ally-neo 1.7.2.
+//! Cometa: controlador y visor del DJI Neo 1 con UI egui. Port de ally-neo 1.7.2.
 //!
 //! Arranque: CLI → (selftest/demo) → instancia única → recuperación de perfiles Wi-Fi →
 //! ajustes → ventana (o modo headless). Nunca se vuelca argv al registro: lleva la PSK.
@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod chat;
 mod cli;
 mod controller;
 mod forest_cli;
@@ -60,7 +61,10 @@ fn run() -> i32 {
         return 0;
     }
     if raw.iter().any(|a| a == "--version" || a == "-V") {
-        println!("Cometa {} (cometa-rs)", cometa_core::VERSION);
+        println!(
+            "Cometa {} (Cometa, paquete cometa-rs)",
+            cometa_core::VERSION
+        );
         return 0;
     }
     let args = match cli::parse(raw) {
@@ -249,6 +253,7 @@ fn run_gui(
             "replay" => Some(menu::Tab::Replay),
             "mando" => Some(menu::Tab::Pad),
             "fauna" => Some(menu::Tab::Fauna),
+            "asistente" => Some(menu::Tab::Assistant),
             _ => None,
         });
     let start_replay = std::env::var_os("COMETA_REPLAY").map(PathBuf::from);

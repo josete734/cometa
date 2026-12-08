@@ -22,6 +22,7 @@ pub mod forest;
 pub mod gamepad;
 pub mod legion_hid;
 pub mod link_health;
+pub mod llm;
 pub mod logbuf;
 pub mod media;
 pub mod replay;

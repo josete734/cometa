@@ -32,17 +32,83 @@ pub struct DetectionResult {
     pub h: u32,
 }
 
-/// Ruta del modelo: COMETA_MODEL (o ALLY_NEO_MODEL, por compatibilidad) o `models/` junto al exe.
-pub fn model_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("COMETA_MODEL").or_else(|| std::env::var_os("ALLY_NEO_MODEL"))
-    {
+/// Modelo FAUNA activo. `Own` = YOLO26m afinado (poc-m640-fp16.onnx).
+/// Los alternativos (MegaDetector V6 MIT, RF-DETR Medium de DroneMegaDetector)
+/// comparten post-proceso y clases (animal/person/vehicle), solo cambia el ONNX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum FaunaModel {
+    #[default]
+    Own,
+    MegaDetectorMit,
+    DroneMegaDetector,
+}
+
+impl FaunaModel {
+    /// Nombre del archivo ONNX en `models/` junto al exe (o COMETA_MODEL_<variante>).
+    /// La exportación ONNX es manual: ver docs/MODELO-REGISTRO.md.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            FaunaModel::Own => MODEL_NAME,
+            FaunaModel::MegaDetectorMit => "megadetector-mit.onnx",
+            FaunaModel::DroneMegaDetector => "rfdetr-medium.onnx",
+        }
+    }
+
+    /// Etiqueta corta para el badge del HUD y el encabezado de avistamientos.
+    pub fn label(self) -> &'static str {
+        match self {
+            FaunaModel::Own => "YOLO",
+            FaunaModel::MegaDetectorMit => "MDV6-mit",
+            FaunaModel::DroneMegaDetector => "RF-DETR",
+        }
+    }
+
+    /// Et completa del modelo para el JSON de avistamiento (`model=`).
+    pub fn full_label(self) -> &'static str {
+        match self {
+            FaunaModel::Own => "yolo26m-bambi",
+            FaunaModel::MegaDetectorMit => "MDV6-mit-yolov9-c",
+            FaunaModel::DroneMegaDetector => "rfdetr-medium",
+        }
+    }
+
+    pub const ALL: [FaunaModel; 3] = [
+        FaunaModel::Own,
+        FaunaModel::MegaDetectorMit,
+        FaunaModel::DroneMegaDetector,
+    ];
+}
+
+/// Fábrica: crea el detector ONNX del modelo pedido. La carga real es perezosa
+/// (OnnxDetector::load); aquí solo se elige la ruta.
+pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
+    OnnxDetector::new(Some(model_path_for(kind)))
+}
+
+/// Ruta del modelo: `models/` junto al exe (o COMETA_MODEL_<variante> por compatibilidad).
+pub fn model_path_for(kind: FaunaModel) -> PathBuf {
+    if kind == FaunaModel::Own {
+        if let Some(p) =
+            std::env::var_os("COMETA_MODEL").or_else(|| std::env::var_os("ALLY_NEO_MODEL"))
+        {
+            return PathBuf::from(p);
+        }
+    } else if let Some(p) = std::env::var_os(format!(
+        "COMETA_MODEL_{}",
+        kind.full_label().replace('-', "_").to_uppercase()
+    )) {
         return PathBuf::from(p);
     }
     let base = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("models").join(MODEL_NAME)
+    base.join("models").join(kind.file_name())
+}
+
+/// Ruta del modelo: COMETA_MODEL (o ALLY_NEO_MODEL, por compatibilidad) o `models/` junto al exe.
+pub fn model_path() -> PathBuf {
+    model_path_for(FaunaModel::Own)
 }
 
 /// Frame RGB uint8 HxWx3 → tensor [1,3,size,size] float32 con letterbox 114.
@@ -519,7 +585,7 @@ impl DetectionWorker {
 /// Une el ajuste «detect» con el hilo: crea/para el DetectionWorker y lo lee la UI.
 pub struct DetectionService {
     provider: FrameProvider,
-    detector: Arc<dyn Detector>,
+    detector: Mutex<Arc<dyn Detector>>,
     hz: f64,
     worker: Mutex<Option<Arc<DetectionWorker>>>,
     stop_flag: Arc<AtomicBool>,
@@ -535,7 +601,9 @@ impl DetectionService {
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         Self {
             provider,
-            detector: detector.unwrap_or_else(|| Arc::new(OnnxDetector::new(None))),
+            detector: Mutex::new(
+                detector.unwrap_or_else(|| Arc::new(load_detector(FaunaModel::default()))),
+            ),
             hz: RATE_HZ,
             worker: Mutex::new(None),
             stop_flag: Arc::new(AtomicBool::new(false)),
@@ -547,9 +615,20 @@ impl DetectionService {
         }
     }
 
+    /// FAUNA multi-modelo: sustituye el detector. Se llama con el worker parado
+    /// (apply(false) antes); la carga real del modelo nuevo es perezosa.
+    pub fn set_detector(&self, detector: Arc<dyn Detector>) {
+        *self.detector.lock().unwrap() = detector;
+    }
+
+    /// Modelo activo, para el badge del HUD y el selector.
+    pub fn detector_provider(&self) -> String {
+        self.detector.lock().unwrap().provider()
+    }
+
     /// Carga el modelo en segundo plano al abrir la app (como el original).
     pub fn preload(self: &Arc<Self>) {
-        let det = self.detector.clone();
+        let det = self.detector.lock().unwrap().clone();
         let _ = std::thread::Builder::new()
             .name("cometa-detect-preload".into())
             .spawn(move || {
@@ -564,7 +643,7 @@ impl DetectionService {
                 self.stop_flag.store(false, Ordering::Relaxed);
                 let position = self.position_provider.lock().unwrap().clone();
                 let w = DetectionWorker::new(
-                    self.detector.clone(),
+                    self.detector.lock().unwrap().clone(),
                     self.provider.clone(),
                     self.hz,
                     conf,

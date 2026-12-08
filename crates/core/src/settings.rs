@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::detect::FaunaModel;
+
 /// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightProfile {
@@ -51,16 +53,63 @@ pub struct Settings {
     pub video_fill: bool,
     pub hud: bool,
     pub capture_link: bool,
-    /// FAUNA: detección YOLO en vivo (experimental), apagada por defecto.
+    /// FAUNA: detección en vivo (experimental), apagada por defecto.
     pub detect: bool,
     pub detect_conf: f64,
     pub detect_sound: bool,
     pub detect_vibration: bool,
+    /// FAUNA: modelo de detección activo (YOLO propio, MegaDetector V6 MIT, RF-DETR).
+    pub fauna_model: FaunaModel,
+    /// ASISTENTE LLM: proveedor (none por defecto).
+    pub llm_provider: LlmProvider,
+    /// ASISTENTE LLM: identificador del modelo ("gpt-5.5", "claude-sonnet-4-5", "llama4"…).
+    pub llm_model: String,
+    /// ASISTENTE LLM: NOMBRE de la env var con la API key (jamás la key en el disco).
+    pub llm_api_key_env: String,
     /// Carpeta de datos de vuelo manual (REC, CSV, fotos, pcap); si se vacía vuelve
     /// a la detección automática (unidad extraíble → fallback local).
     pub flights_dir_override: Option<String>,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LlmProvider {
+    #[default]
+    None,
+    Openai,
+    Anthropic,
+    Ollama,
+}
+
+impl LlmProvider {
+    pub fn label(self) -> &'static str {
+        match self {
+            LlmProvider::None => "sin configurar",
+            LlmProvider::Openai => "OpenAI",
+            LlmProvider::Anthropic => "Anthropic",
+            LlmProvider::Ollama => "Ollama (local)",
+        }
+    }
+
+    pub const ALL: [LlmProvider; 4] = [
+        LlmProvider::None,
+        LlmProvider::Openai,
+        LlmProvider::Anthropic,
+        LlmProvider::Ollama,
+    ];
+
+    /// ¿Tiene lo necesario para arrancar? Ollama no pide key.
+    pub fn configured(self, key_env: &str) -> bool {
+        match self {
+            LlmProvider::None => false,
+            LlmProvider::Ollama => true,
+            LlmProvider::Openai | LlmProvider::Anthropic => {
+                !key_env.trim().is_empty()
+                    && std::env::var(key_env.trim()).is_ok_and(|k| !k.trim().is_empty())
+            }
+        }
+    }
 }
 
 impl Default for Settings {
@@ -88,6 +137,10 @@ impl Default for Settings {
             detect_conf: 0.25,
             detect_sound: true,
             detect_vibration: true,
+            fauna_model: FaunaModel::default(),
+            llm_provider: LlmProvider::default(),
+            llm_model: String::new(),
+            llm_api_key_env: String::new(),
             flights_dir_override: None,
             settings_v: 2,
         }
@@ -145,13 +198,27 @@ impl Settings {
                 inverted.push(name);
             }
         }
+        let llm = match self.llm_provider {
+            LlmProvider::None => "no".to_string(),
+            p => format!(
+                "{}/{}",
+                p.label(),
+                if self.llm_model.is_empty() {
+                    "¿modelo?"
+                } else {
+                    &self.llm_model
+                }
+            ),
+        };
         format!(
-            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}) · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
+            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}, {}) · asistente={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
             yn(self.fast_render),
             yn(self.video_fill),
             yn(self.hud),
             yn(self.detect),
             self.detect_conf,
+            self.fauna_model.label(),
+            llm,
             (self.gain * 100.0).round() as i64,
             (self.expo * 100.0).round() as i64,
             (self.deadzone * 100.0).round() as i64,
@@ -166,6 +233,25 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
         return lo;
     }
     v.clamp(lo, hi)
+}
+
+/// Parse tolerante del modelo FAUNA (acepta el label corto y el id completo).
+fn parse_fauna_model(s: &str) -> Option<FaunaModel> {
+    let s = s.trim().to_lowercase();
+    FaunaModel::ALL
+        .into_iter()
+        .find(|m| format!("{m:?}").to_lowercase() == s || m.full_label() == s || m.file_name() == s)
+}
+
+/// Parse tolerante del proveedor LLM (acepta "openai" y "Openai").
+fn parse_llm_provider(s: &str) -> Option<LlmProvider> {
+    let s = s.trim().to_lowercase();
+    LlmProvider::ALL.into_iter().find(|p| match p {
+        LlmProvider::None => s == "none" || s == "no",
+        LlmProvider::Openai => s == "openai",
+        LlmProvider::Anthropic => s == "anthropic",
+        LlmProvider::Ollama => s == "ollama",
+    })
 }
 
 impl Settings {
@@ -217,6 +303,28 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.fauna_model = obj
+            .get("fauna_model")
+            .and_then(|x| x.as_str())
+            .and_then(parse_fauna_model)
+            .unwrap_or_default();
+        data.llm_provider = obj
+            .get("llm_provider")
+            .and_then(|x| x.as_str())
+            .and_then(parse_llm_provider)
+            .unwrap_or_default();
+        data.llm_model = obj
+            .get("llm_model")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        data.llm_api_key_env = obj
+            .get("llm_api_key_env")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         data.flights_dir_override = obj
             .get("flights_dir_override")
             .and_then(|x| x.as_str())

@@ -139,12 +139,17 @@ fn pick_flights_root(candidates: &[(PathBuf, bool)], fallback: &Path) -> PathBuf
 
 /// Un volumen llamado así es sistema o backup, nunca destino de datos de vuelo.
 fn is_system_volume(root: &Path) -> bool {
+    // En Windows la raíz de unidad ("D:\\") no tiene file_name: NO es sistema.
+    #[cfg(windows)]
+    if root.file_name().is_none() && root.components().count() == 1 {
+        return false; // raíz de letra (D:\): destino válido
+    }
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     if name.is_empty() {
-        return true; // raíz sin nombre (":\" de Windows sin letra legible)
+        return true; // raíz sin nombre restante
     }
     [
         "timemachine",

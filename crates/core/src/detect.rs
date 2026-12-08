@@ -834,7 +834,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn postprocess_stretch_maps_back_to_frame_coordinates() {
         // Frame 1280x640 → tensor 640x640: sx=sy=0.5. La caja [100,50,200,100]
         // en el tensor vuelve a [200,100,400,200] en el frame.

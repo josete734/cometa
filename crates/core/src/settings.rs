@@ -72,6 +72,9 @@ pub struct Settings {
     /// DRIVER MAVLINK: endpoint del vehículo (formato del crate: udpin:ip:puerto,
     /// udpout/IP/puerto, serial:puerto:baud). Por defecto, SITL en localhost.
     pub mavlink_endpoint: String,
+    /// DRIVER BETAFLIGHT: puerto serial del FC (COM4, /dev/ttyACM0…). Vacío =
+    /// autodetección por VID:PID de la lista de FC conocidos.
+    pub betaflight_serial: String,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -146,6 +149,7 @@ impl Default for Settings {
             llm_api_key_env: String::new(),
             flights_dir_override: None,
             mavlink_endpoint: "udpin:127.0.0.1:14550".into(),
+            betaflight_serial: String::new(),
             settings_v: 2,
         }
     }
@@ -339,6 +343,12 @@ impl Settings {
             .and_then(|x| x.as_str())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("udpin:127.0.0.1:14550")
+            .trim()
+            .to_string();
+        data.betaflight_serial = obj
+            .get("betaflight_serial")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
             .trim()
             .to_string();
         data.settings_v = 2;

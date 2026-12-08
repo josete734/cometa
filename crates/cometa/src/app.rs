@@ -1928,10 +1928,16 @@ impl CometaApp {
             head(14.0),
             TXT,
         );
+        // Badge del driver activo según el método de la sesión (mspockets
+        // = Betaflight/MSP; udp/ble/wifi = el DJI Neo de toda la vida).
+        let badge = match self.snapshot.method.as_str() {
+            "msp" => "BETAFLIGHT",
+            _ => "DJI NEO",
+        };
         p.text(
             Pos2::new(rect.left() + 32.0, rect.center().y + 9.0),
             Align2::LEFT_CENTER,
-            "DJI NEO",
+            badge,
             mono(9.0),
             MUT,
         );

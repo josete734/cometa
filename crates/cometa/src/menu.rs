@@ -2135,9 +2135,9 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     );
     ui.add_space(space(1));
     // Historial + parcial de streaming.
-    // El cuerpo del historial nunca baja de ~5 líneas: con la ventana mínima
-    // se quedaba en 170 px y el chat parecía roto.
-    let body_h = (ui.available_height() - 120.0).clamp(180.0, 1400.0);
+    // Alto reservado para lo que va DEBAJO del historial: entrada (44) +
+    // pista (14) + LIMPIAR (44) + separaciones. Con menos, LIMPIAR se salía.
+    let body_h = (ui.available_height() - 150.0).clamp(160.0, 1400.0);
     egui::Frame::new()
         .fill(G0)
         .stroke(Stroke::new(1.0, G2))

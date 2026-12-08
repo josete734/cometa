@@ -12,7 +12,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -317,6 +317,8 @@ pub struct VideoStats {
     pub decode_errors: AtomicU64,
     pub corrupt_frames: AtomicU64,
     pub last_error: Mutex<String>,
+    /// Ruta hw del decoder en vivo: 0 = software, 1 = d3d11va (heartbeat hw=).
+    pub hw_mode: AtomicU8,
 }
 
 impl Default for VideoStats {
@@ -326,6 +328,7 @@ impl Default for VideoStats {
             decode_errors: AtomicU64::new(0),
             corrupt_frames: AtomicU64::new(0),
             last_error: Mutex::new(String::new()),
+            hw_mode: AtomicU8::new(0),
         }
     }
 }

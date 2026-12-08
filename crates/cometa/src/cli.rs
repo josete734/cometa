@@ -7,6 +7,8 @@ pub struct Args {
     pub demo: bool,
     /// Banco de failsafes en seco (--firefight): motor real sin dron.
     pub firefight: bool,
+    /// Decodificación HEVC por software (A/B del hwaccel D3D11VA de Windows).
+    pub sw_decode: bool,
     pub ble: bool,
     pub ble_address: Option<String>,
     pub wake_ap: bool,
@@ -29,6 +31,7 @@ impl Default for Args {
         Self {
             demo: false,
             firefight: false,
+            sw_decode: false,
             ble: false,
             ble_address: None,
             wake_ap: false,
@@ -66,6 +69,7 @@ USO: cometa [opciones]
   --demo                HUD con una sesión simulada (sin dron ni Wi-Fi)
   --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
                         (sin dron, sin Wi-Fi, sin ventana)
+  --sw-decode           decodificación HEVC por software (A/B contra la GPU D3D11VA)
   --headless            sin ventana: sesión y registro por stdout (diagnóstico)
   --selftest            comprueba UDP/vídeo/WLAN y sale
   --usb                 lee credenciales Wi-Fi del dron por USB-C y sale
@@ -93,6 +97,7 @@ pub fn parse(args: Vec<String>) -> Result<Args, String> {
         match name.as_str() {
             "--demo" => out.demo = true,
             "--firefight" => out.firefight = true,
+            "--sw-decode" => out.sw_decode = true,
             "--ble" => out.ble = true,
             "--ble-address" => out.ble_address = Some(value(&mut it)?),
             "--wake-ap" => out.wake_ap = true,
@@ -155,6 +160,12 @@ mod tests {
         let a = parse(split("--ip=10.0.0.2 --gain=5")).unwrap();
         assert_eq!(a.ip, "10.0.0.2");
         assert_eq!(a.gain, Some(1.0));
+    }
+
+    #[test]
+    fn parses_sw_decode_flag() {
+        assert!(!parse(split("--dry")).unwrap().sw_decode);
+        assert!(parse(split("--dry --sw-decode")).unwrap().sw_decode);
     }
 
     #[test]

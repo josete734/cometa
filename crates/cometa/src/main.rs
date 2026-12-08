@@ -127,6 +127,10 @@ fn run() -> i32 {
 
     let settings_path = config.join("settings.json");
     let settings = Settings::load(&settings_path);
+    if args.sw_decode {
+        cometa_core::decode::force_sw(true);
+        log.info("[video] decodificación HEVC forzada a software (--sw-decode)");
+    }
     cometa_core::cred::set_flights_dir_override(
         settings
             .flights_dir_override

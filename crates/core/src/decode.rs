@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 #[cfg(feature = "ffmpeg")]
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc};
 
 #[cfg(feature = "ffmpeg")]
 use crate::video::strip_hevc_sei;
@@ -40,6 +40,45 @@ fn init_ffmpeg() {
     });
 }
 
+/// Override estático de software (--sw-decode): lo consulta la apertura del decoder.
+#[cfg(feature = "ffmpeg")]
+static SW_DECODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Fuerza software en los decoders que se abran a partir de ahora (`--sw-decode`).
+#[cfg(feature = "ffmpeg")]
+pub fn force_sw(on: bool) {
+    SW_DECODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// true si se permite decodificar por GPU (D3D11VA en Windows); COMETA_FORCE_SW=1
+/// obliga a software y `--sw-decode` llama a `off_hw`.
+#[cfg(feature = "ffmpeg")]
+pub fn is_hw_enabled() -> bool {
+    cfg!(all(windows, feature = "ffmpeg"))
+        && !SW_DECODE.load(std::sync::atomic::Ordering::Relaxed)
+        && std::env::var("COMETA_FORCE_SW").is_err()
+}
+
+/// Estado de la ruta hardware del decoder.
+#[cfg(feature = "ffmpeg")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HwDecode {
+    /// Software: sin hwdevice o tras el fallback.
+    Off,
+    /// D3D11VA activo: el decoder lleva hw_device_ctx y los frames salen en GPU.
+    D3d11,
+}
+
+#[cfg(feature = "ffmpeg")]
+impl HwDecode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HwDecode::Off => "sw",
+            HwDecode::D3d11 => "d3d11va",
+        }
+    }
+}
+
 /// Clave del cache de scaler: dimensiones/formato de origen, destino, rápido, matriz y rango.
 #[cfg(feature = "ffmpeg")]
 type ScalerKey = (u32, u32, i32, u32, u32, bool, i32, i32);
@@ -59,6 +98,10 @@ pub struct HevcDecoder {
     scaler: Option<(ScalerKey, SendScaler)>,
     /// Último frame nativo (foto PNG); se convierte solo al pedirlo.
     last_native: Option<ffmpeg::frame::Video>,
+    /// Ruta hardware activa (solo Windows + ffmpeg): D3D11VA o fallback software.
+    hw: HwDecode,
+    /// Instante del arranque d3d11va: sin frame GPU en 3 s -> fallback a software.
+    hw_started: Option<std::time::Instant>,
 }
 
 /// Trocea un buffer Annex-B en unidades de acceso: cada AU empieza en el primer
@@ -115,6 +158,98 @@ impl HevcDecoder {
             decoder: None,
             scaler: None,
             last_native: None,
+            hw: HwDecode::Off,
+            hw_started: None,
+        }
+    }
+
+    /// Modo hardware actual, para el heartbeat (`hw=d3d11va|sw`) y el HUD.
+    pub fn hw(&self) -> HwDecode {
+        self.hw
+    }
+
+    /// Fuerza software y suelta el hw_device_ctx si aún no hay frames (A/B, --sw-decode).
+    /// Es la única vía de volver a software sin reiniciar la sesión: antes del primer
+    /// frame GPU el decoder aún acepta decodificar en memoria.
+    pub fn off_hw(&mut self) {
+        self.detach_hw("pedido por --sw-decode");
+    }
+
+    /// Evento de la ruta hw al log de sesión: pasa por last_error, que la sesión ya
+    /// imprime cuando cambia (y el heartbeat lo arrastra), sin acoplar otro canal.
+    fn hw_log(&self, msg: &str) {
+        eprintln!("{msg}");
+        *self.stats.last_error.lock().unwrap() = msg.chars().take(120).collect();
+    }
+
+    /// Baja a software sin perder la sesión. Solo soltar el hw_device_ctx es seguro
+    /// antes del primer frame decodificado: después los buffers ya dependen del hwctx.
+    fn detach_hw(&mut self, motivo: &str) {
+        if self.hw == HwDecode::Off {
+            return;
+        }
+        self.hw = HwDecode::Off;
+        self.hw_started = None;
+        self.stats.hw_mode.store(0, Ordering::Relaxed);
+        if self.stats.frames_decoded.load(Ordering::Relaxed) == 0 {
+            if let Some(dec) = &mut self.decoder {
+                unsafe {
+                    let ptr = (*dec.as_mut_ptr()).hw_device_ctx;
+                    (*dec.as_mut_ptr()).hw_device_ctx = std::ptr::null_mut();
+                    if !ptr.is_null() {
+                        ffmpeg::ffi::av_buffer_unref(&mut (*dec.as_mut_ptr()).hw_device_ctx);
+                    }
+                }
+            }
+            self.hw_log(&format!("[video] fallback software: {motivo}"));
+        } else {
+            self.hw_log(&format!(
+                "[video] aviso d3d11 tras el arranque, el decoder sigue ({motivo})"
+            ));
+        }
+    }
+
+    /// Crea el hwdevice D3D11VA y lo asigna al decoder (solo Windows + ffmpeg).
+    /// Fallo = sigue en software: nunca tumba la sesión.
+    fn try_open_hw(&mut self) {
+        if !is_hw_enabled() || self.hw != HwDecode::Off {
+            return;
+        }
+        unsafe {
+            let mut dev: *mut ffmpeg::ffi::AVBufferRef = std::ptr::null_mut();
+            let rc = ffmpeg::ffi::av_hwdevice_ctx_create(
+                &mut dev,
+                ffmpeg::ffi::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                0,
+            );
+            if rc != 0 || dev.is_null() {
+                if !dev.is_null() {
+                    ffmpeg::ffi::av_buffer_unref(&mut dev);
+                }
+                self.hw_log(&format!(
+                    "[video] fallback software: no se pudo crear el hwdevice d3d11va (rc={rc})"
+                ));
+                return;
+            }
+            let Some(dec) = &mut self.decoder else {
+                ffmpeg::ffi::av_buffer_unref(&mut dev);
+                return;
+            };
+            // El decoder toma su propia referencia; la del creador se suelta aquí:
+            // la vida del hwctx queda ligada al AVCodecContext.
+            let dev_ref = ffmpeg::ffi::av_buffer_ref(dev);
+            ffmpeg::ffi::av_buffer_unref(&mut dev);
+            if dev_ref.is_null() {
+                self.hw_log("[video] fallback software: av_buffer_ref falló");
+                return;
+            }
+            (*dec.as_mut_ptr()).hw_device_ctx = dev_ref;
+            self.hw = HwDecode::D3d11;
+            self.hw_started = Some(std::time::Instant::now());
+            self.stats.hw_mode.store(1, Ordering::Relaxed);
+            self.hw_log("[video] D3D11VA OK");
         }
     }
 
@@ -146,7 +281,63 @@ impl HevcDecoder {
                 .video()
                 .map_err(|e| format!("decoder vídeo: {e:?}"))?,
         );
+        // Ruta GPU (solo Windows): si no hay hwdevice, sigue software desde aquí.
+        self.try_open_hw();
         Ok(())
+    }
+
+    fn hw_active(&self) -> bool {
+        self.hw == HwDecode::D3d11
+    }
+
+    /// Watchdog de arranque hw: sin frame GPU en 3 s, fallback (llamar tras drenar,
+    /// cuando el borrow del decoder ya terminó).
+    fn hw_watchdog(&mut self, frames_gpu_vistos: bool, hw_fail: bool) {
+        if !self.hw_active() {
+            self.hw_started = None;
+            return;
+        }
+        if hw_fail {
+            self.detach_hw("frames D3D11 no descargables");
+        } else if !frames_gpu_vistos {
+            if let Some(t0) = self.hw_started {
+                if t0.elapsed() > std::time::Duration::from_secs(3) {
+                    self.detach_hw("sin frame GPU en 3 s");
+                }
+            }
+        } else {
+            self.hw_started = None; // pipeline hw vivo: watchdog fuera
+        }
+    }
+
+    /// Baja un frame GPU (D3D11) a NV12 en memoria. Ok(true) si era GPU y bajó,
+    /// Ok(false) si ya venía de memoria; transfer fallida -> Err: el watchdog decide.
+    /// Libre sobre el AVFrame: no toca self para no chocar con el borrow del decoder.
+    fn hw_transfer(stats: &Arc<VideoStats>, frame: &mut ffmpeg::frame::Video) -> Result<bool, i32> {
+        let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
+        if fmt != ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_D3D11 {
+            return Ok(false);
+        }
+        let mut out = ffmpeg::frame::Video::empty();
+        unsafe {
+            // dst "clean" con formato fijado: av_hwframe_transfer_data asigna los
+            // buffers y usa el sw_format del pool (NV12 en d3d11va).
+            (*out.as_mut_ptr()).format = ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_NV12 as i32;
+            let rc = ffmpeg::ffi::av_hwframe_transfer_data(out.as_mut_ptr(), frame.as_ptr(), 0);
+            if rc != 0 {
+                stats.decode_errors.fetch_add(1, Ordering::Relaxed);
+                *stats.last_error.lock().unwrap() =
+                    format!("d3d11va: av_hwframe_transfer_data rc={rc}")
+                        .chars()
+                        .take(120)
+                        .collect();
+                return Err(rc);
+            }
+            let pts = frame.pts();
+            out.set_pts(pts);
+        }
+        *frame = out;
+        Ok(true)
     }
 
     /// YUV→RGB24 (+escalado) en una pasada de swscale, con la matriz del stream o
@@ -266,15 +457,17 @@ impl Decoder for HevcDecoder {
             self.record_error(&e);
             return None;
         }
+        let stats = self.stats.clone();
+        let hw = self.hw_active();
         let dec = self.decoder.as_mut().unwrap();
         let mut last: Option<ffmpeg::frame::Video> = None;
+        let mut hw_fail = false;
+        let mut frames_gpu = false;
         for au in split_aus(&data) {
             let pkt = ffmpeg::Packet::copy(au);
             if let Err(e) = dec.send_packet(&pkt) {
-                self.stats
-                    .decode_errors
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                *self.stats.last_error.lock().unwrap() =
+                stats.decode_errors.fetch_add(1, Ordering::Relaxed);
+                *stats.last_error.lock().unwrap() =
                     format!("send_packet: {e:?}").chars().take(120).collect();
             }
             // Drenar todo: la cadena de referencias exige decodificar cada frame; solo
@@ -283,13 +476,22 @@ impl Decoder for HevcDecoder {
                 let mut frame = ffmpeg::frame::Video::empty();
                 match dec.receive_frame(&mut frame) {
                     Ok(()) => {
-                        self.stats
-                            .frames_decoded
-                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        stats.frames_decoded.fetch_add(1, Ordering::Relaxed);
                         if frame.is_corrupt() {
-                            self.stats
-                                .corrupt_frames
-                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            stats.corrupt_frames.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if hw {
+                            match Self::hw_transfer(&stats, &mut frame) {
+                                Ok(true) => frames_gpu = true,
+                                Ok(false) => {}
+                                Err(_) => {
+                                    // Surface GPU no bajable: descartado; el watchdog
+                                    // detachea y la sesión sigue en software.
+                                    hw_fail = true;
+                                    stats.frames_decoded.fetch_sub(1, Ordering::Relaxed);
+                                    continue;
+                                }
+                            }
                         }
                         last = Some(frame);
                     }
@@ -297,6 +499,8 @@ impl Decoder for HevcDecoder {
                 }
             }
         }
+        // Watchdog D3D11VA: sin frame utilizable en 3 s, fallback sin perder la sesión.
+        self.hw_watchdog(frames_gpu, hw_fail);
         let frame = last?;
         self.last_native = Some(frame.clone());
         self.convert(&frame, size_for)
@@ -435,6 +639,49 @@ pub fn video_convert_check() -> String {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+
+    /// El switch hw depende del SO, del flag --sw-decode y de COMETA_FORCE_SW.
+    /// COMETA_FORCE_SW es env global: cada caso lo fija y lo limpia.
+    #[test]
+    fn hw_enabled_follows_platform_flag_and_env() {
+        std::env::remove_var("COMETA_FORCE_SW");
+        // no-Windows (este Mac): nunca hay ruta GPU, empezando por fuera.
+        if !cfg!(windows) {
+            assert!(!is_hw_enabled());
+        }
+        // --sw-decode (force_sw) apaga aunque la plataforma lo permita.
+        force_sw(true);
+        assert!(!is_hw_enabled());
+        force_sw(false);
+        // COMETA_FORCE_SW=1 igual que --sw-decode y gana igual.
+        if cfg!(windows) {
+            std::env::set_var("COMETA_FORCE_SW", "1");
+            assert!(!is_hw_enabled());
+            std::env::remove_var("COMETA_FORCE_SW");
+            assert!(is_hw_enabled());
+        }
+    }
+
+    #[test]
+    fn hw_decode_labels_match_heartbeat() {
+        assert_eq!(HwDecode::Off.as_str(), "sw");
+        assert_eq!(HwDecode::D3d11.as_str(), "d3d11va");
+    }
+
+    /// El fallback no toca nada antes de que exista decoder y respeta el estado.
+    #[test]
+    fn off_hw_keeps_session_decoder_and_flags_stats() {
+        let stats = Arc::new(VideoStats::default());
+        let mut dec = HevcDecoder::new(stats.clone());
+        // Sin decoder ni hw: off_hw es no-op y los stats quedan en sw.
+        dec.off_hw();
+        assert_eq!(dec.hw(), HwDecode::Off);
+        assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
+        // Un decoder solo-garbage no decodifica nada pero no se rompe con hw activo=0.
+        let out = dec.decode_latest(&[0xAB; 64], None);
+        assert!(out.is_none());
+        assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
+    }
 
     /// Genera un .hevc real con libx265 (CLI de FFmpeg del sistema). None si no hay CLI.
     fn hevc_fixture(dir: &Path, name: &str) -> Option<PathBuf> {

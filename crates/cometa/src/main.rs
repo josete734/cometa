@@ -219,9 +219,10 @@ fn selftest() -> i32 {
     );
     println!("[selftest] FUENTES: Geist embebida (proporcional y monoespaciada)");
     println!(
-        "[selftest] DIRS: config={} · vuelos={}",
+        "[selftest] DIRS: config={} · vuelos={} · extraíble={}",
         cred::config_dir().display(),
-        cred::flights_dir().display()
+        cred::flights_dir().display(),
+        cred::flights_dir_on_removable()
     );
     if udp.is_ok() {
         println!("[selftest] OK");

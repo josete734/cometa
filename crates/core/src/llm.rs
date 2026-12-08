@@ -173,6 +173,36 @@ pub fn resolve_provider(
                 model_id,
             })
         }
+        LlmProvider::Qdiv0 => {
+            let key = read_api_key(key_env)
+                .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
+            let p = ai::providers::openai::builder()
+                .provider_id("qdiv0")
+                .api_key(Some(&key))
+                .base_url("https://api.qdiv0.com/v1")
+                .chat_completions()
+                .build()
+                .map_err(|e| e.to_string())?;
+            Ok(ResolvedProvider {
+                provider: Box::new(p),
+                model_id,
+            })
+        }
+        LlmProvider::Nan => {
+            let key = read_api_key(key_env)
+                .ok_or_else(|| format!("API key no encontrada en la variable {key_env}"))?;
+            let p = ai::providers::openai::builder()
+                .provider_id("nan")
+                .api_key(Some(&key))
+                .base_url("https://api.nan.builders/v1")
+                .chat_completions()
+                .build()
+                .map_err(|e| e.to_string())?;
+            Ok(ResolvedProvider {
+                provider: Box::new(p),
+                model_id,
+            })
+        }
     }
 }
 

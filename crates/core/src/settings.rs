@@ -86,6 +86,8 @@ pub enum LlmProvider {
     Openai,
     Anthropic,
     Ollama,
+    Qdiv0,
+    Nan,
 }
 
 impl LlmProvider {
@@ -95,14 +97,18 @@ impl LlmProvider {
             LlmProvider::Openai => "OpenAI",
             LlmProvider::Anthropic => "Anthropic",
             LlmProvider::Ollama => "Ollama (local)",
+            LlmProvider::Qdiv0 => "QDivZero (z.ai GLM)",
+            LlmProvider::Nan => "NaN builders",
         }
     }
 
-    pub const ALL: [LlmProvider; 4] = [
+    pub const ALL: [LlmProvider; 6] = [
         LlmProvider::None,
         LlmProvider::Openai,
         LlmProvider::Anthropic,
         LlmProvider::Ollama,
+        LlmProvider::Qdiv0,
+        LlmProvider::Nan,
     ];
 
     /// ¿Tiene lo necesario para arrancar? Ollama no pide key.
@@ -110,7 +116,10 @@ impl LlmProvider {
         match self {
             LlmProvider::None => false,
             LlmProvider::Ollama => true,
-            LlmProvider::Openai | LlmProvider::Anthropic => {
+            LlmProvider::Openai
+            | LlmProvider::Anthropic
+            | LlmProvider::Qdiv0
+            | LlmProvider::Nan => {
                 !key_env.trim().is_empty()
                     && std::env::var(key_env.trim()).is_ok_and(|k| !k.trim().is_empty())
             }
@@ -259,6 +268,8 @@ fn parse_llm_provider(s: &str) -> Option<LlmProvider> {
         LlmProvider::Openai => s == "openai",
         LlmProvider::Anthropic => s == "anthropic",
         LlmProvider::Ollama => s == "ollama",
+        LlmProvider::Qdiv0 => s == "qdiv0" || s == "zai" || s == "z.ai",
+        LlmProvider::Nan => s == "nan" || s == "nanbuilders" || s == "nan.builders",
     })
 }
 

@@ -69,6 +69,9 @@ pub struct Settings {
     /// Carpeta de datos de vuelo manual (REC, CSV, fotos, pcap); si se vacía vuelve
     /// a la detección automática (unidad extraíble → fallback local).
     pub flights_dir_override: Option<String>,
+    /// DRIVER MAVLINK: endpoint del vehículo (formato del crate: udpin:ip:puerto,
+    /// udpout/IP/puerto, serial:puerto:baud). Por defecto, SITL en localhost.
+    pub mavlink_endpoint: String,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -142,6 +145,7 @@ impl Default for Settings {
             llm_model: String::new(),
             llm_api_key_env: String::new(),
             flights_dir_override: None,
+            mavlink_endpoint: "udpin:127.0.0.1:14550".into(),
             settings_v: 2,
         }
     }
@@ -330,6 +334,13 @@ impl Settings {
             .and_then(|x| x.as_str())
             .map(str::to_string)
             .filter(|s| !s.trim().is_empty());
+        data.mavlink_endpoint = obj
+            .get("mavlink_endpoint")
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("udpin:127.0.0.1:14550")
+            .trim()
+            .to_string();
         data.settings_v = 2;
         data
     }

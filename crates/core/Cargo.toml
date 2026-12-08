@@ -27,6 +27,15 @@ image.workspace = true
 # ASISTENTE LLM (sección 6): streaming OpenAI/Anthropic/Ollama con una API única.
 ai = "0.11"
 futures = "0.3"
+# DRIVER MAVLINK (sección 4): ArduPilot/PX4 por UDP (SITL gratis de banca).
+mavlink = { version = "0.21", default-features = false, features = ["std", "transport-udp", "dialect-ardupilotmega"] }
+# DRIVER BETAFLIGHT/MSP (sección 3): parser streaming MSPv1/v2 con structs tipados.
+msp_protocol = "0.1.2"
+# Trait PackedStruct usado por las structs tipadas de msp_protocol (decode_as).
+packed_struct = { version = "0.10", default-features = false }
+# DRIVER BETAFLIGHT/MSP: USB serial del FC (VCP STM32, CP210x, CH34x…). Fuera de
+# Windows ya está disponible; en Windows compila también (nusb sigue solo ahí).
+serialport = { version = "4", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Lector del HID de fabricante de la Legion (legion_hid.rs), solo Windows.

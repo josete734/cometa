@@ -327,12 +327,27 @@ impl SessionConfig {
     }
 }
 
-struct MediaState {
+/// Estado de descarga de medios DUML (usado solo por el driver Neo; los demás
+/// drivers lo dejan vacío con [`MediaState::empty`]).
+pub struct MediaState {
     seq: u16,
     chunks: Vec<Chunk>,
     done: bool,
     deadline: Option<Instant>,
     reply: Option<mpsc::Sender<Result<Vec<MediaFile>, String>>>,
+}
+
+impl MediaState {
+    /// Estado vacío para drivers que no usan la descarga DUML de medios.
+    pub(crate) fn empty() -> Self {
+        Self {
+            seq: 0,
+            chunks: Vec::new(),
+            done: false,
+            deadline: None,
+            reply: None,
+        }
+    }
 }
 
 /// (instante, señal %, canal) de la sonda RF.
@@ -349,7 +364,8 @@ pub struct Shared {
     pub worker: Arc<VideoWorker>,
     pub dpad: Mutex<VecDeque<(Instant, String)>>,
     pub rf: Mutex<Option<RfSample>>,
-    media: Mutex<MediaState>,
+    /// Descarga DUML de medios (solo el driver Neo la usa).
+    pub media: Mutex<MediaState>,
 }
 
 /// Sesión de vuelo: un solo uso por conexión (como NeoSession del original).

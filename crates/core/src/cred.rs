@@ -160,9 +160,7 @@ fn is_system_volume(root: &Path) -> bool {
 /// Candidatas por plataforma: (raíz, es extraíble).
 #[cfg(windows)]
 fn removable_candidates() -> Vec<(PathBuf, bool)> {
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetDriveTypeW, GetLogicalDrives, DRIVE_REMOVABLE,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     let mask = unsafe { GetLogicalDrives() };
     let mut out = Vec::new();
     for i in 0..26u32 {
@@ -172,7 +170,8 @@ fn removable_candidates() -> Vec<(PathBuf, bool)> {
         let letter = (b'A' + i as u8) as char;
         let root = PathBuf::from(format!("{letter}:\\"));
         let query: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
-        let removable = unsafe { GetDriveTypeW(query.as_ptr()) } == DRIVE_REMOVABLE;
+        // DRIVE_REMOVABLE = 3 (no está en windows-sys 0.101)
+        let removable = unsafe { GetDriveTypeW(query.as_ptr()) } == 3;
         out.push((root, removable));
     }
     out

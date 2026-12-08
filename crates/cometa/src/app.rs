@@ -2212,7 +2212,7 @@ impl CometaApp {
             self.go_home();
         }
         ui.add_space(space(1));
-        let room = ui.available_height() - 162.0;
+        let room = (ui.available_height() - 162.0).max(0.0);
         if room > 0.0 {
             ui.add_space(room);
         }
@@ -2321,10 +2321,10 @@ impl CometaApp {
         self.draw_gimbal(ui, rect, &resp);
         ui.add_space(space(1));
         ui.horizontal(|ui| {
-            let bw = (ui.available_width() - 6.0) / 2.0;
+            let bw = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
                 ui,
-                Vec2::new(bw, 38.0),
+                Vec2::new(bw, TOUCH_MIN),
                 "0°",
                 "",
                 Kind::Normal,
@@ -2338,7 +2338,7 @@ impl CometaApp {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(bw, 38.0),
+                Vec2::new(bw, TOUCH_MIN),
                 "−90°",
                 "",
                 Kind::Normal,

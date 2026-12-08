@@ -308,7 +308,18 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, options: &[(String, T)], valu
             } else {
                 Kind::Normal
             };
-            if touch(ui, Vec2::new(104.0, 42.0), label, "", kind, 11.0, 0.0, true).clicked() {
+            if touch(
+                ui,
+                Vec2::new(104.0, TOUCH_MIN),
+                label,
+                "",
+                kind,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
                 picked = Some(*val);
             }
         }

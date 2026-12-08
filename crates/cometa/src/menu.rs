@@ -375,7 +375,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             app.connect(ConnectKind::Ble);
         }
         ui.horizontal(|ui| {
-            let w = (ui.available_width() - 6.0) / 2.0;
+            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
                 ui,
                 Vec2::new(w, CONTROL_H_LG),
@@ -409,7 +409,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
     ui.add_space(SPACE_3);
     widgets::section(ui, "OPCIONES AVANZADAS", |ui| {
         ui.horizontal(|ui| {
-            let w = (ui.available_width() - 6.0) / 2.0;
+            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
                 ui,
                 Vec2::new(w, 50.0),
@@ -2078,7 +2078,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                 egui::TextEdit::singleline(&mut app.chat.draft)
                     .hint_text("Pregunta al copiloto… (Enter para enviar)")
                     .font(proportional(FONT_CAPTION))
-                    .desired_width(ui.available_width() - 110.0),
+                    .desired_width((ui.available_width() - 110.0).max(120.0)),
             )
             .lost_focus()
             && ui.input(|i| i.key_pressed(egui::Key::Enter));

@@ -145,7 +145,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
                 rect.center(),
                 Align2::CENTER_CENTER,
                 "VÍDEO VIEJO — pulsa K (pedir keyframe)",
-                FontId::proportional(14.0),
+                FontId::proportional(14.0 * k),
                 Color32::WHITE,
             );
         }

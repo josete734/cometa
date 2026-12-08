@@ -1909,18 +1909,13 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                     .color(AMB),
             );
             ui.label(
-                egui::RichText::new(format!(
-                    "El asistente necesita un proveedor LLM. Ve a AJUSTES → ASISTENTE y \
-                     elige OpenAI, Anthropic u Ollama (local, sin clave).\n\n\
-                     OpenAI y Anthropic leen la API key de la variable de entorno \
-                     indicada (ahora: {}). La clave nunca se guarda en este equipo \
-                     por Cometa.",
-                    if env.is_empty() {
-                        "sin nombre configurado"
-                    } else {
-                        &env
-                    }
-                ))
+                egui::RichText::new(
+                    "El copiloto aún no está listo. Ve a AJUSTES → ASISTENTE:\n\
+                     1) elige el proveedor (QDivZero, NaN, OpenAI…),\n\
+                     2) pega tu API KEY y pulsa GUARDAR,\n\
+                     3) elige el modelo de la lista.\n\n\
+                     Con eso esta pestaña se activa sola.",
+                )
                 .font(proportional(12.0))
                 .color(MUT),
             );

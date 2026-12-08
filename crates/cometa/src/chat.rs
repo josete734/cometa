@@ -46,7 +46,12 @@ impl ChatState {
 
     /// ¿Proveedor listo? (mira ajustes + env var, sin error en la UI)
     pub fn configured(provider: cometa_core::settings::LlmProvider, key_env: &str) -> bool {
-        cometa_core::llm::provider_ready(provider, key_env)
+        // La clave puede vivir en el fichero 0600 que escribe el campo API KEY
+        // de la UI (vía principal) o en la env var (override de scripting).
+        // Antes solo se miraba la env var → el asistente seguía "sin
+        // configurar" después de pegar la clave. Bug real 8-dic.
+        cometa_core::llm::has_key_file(provider)
+            || cometa_core::llm::provider_ready(provider, key_env)
     }
 
     /// Envía el borrador: pega el user al historial y lanza el stream en un hilo.

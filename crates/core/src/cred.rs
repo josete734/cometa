@@ -354,6 +354,10 @@ pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
 mod tests {
     use super::*;
 
+    /// Los overrides de carpeta son estado global: un test que lo pone rompe a
+    /// otro que lee `flights_dir()` en paralelo (fallo intermitente real).
+    static CARPETA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn tmp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("cometa-cred-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -414,8 +418,10 @@ mod tests {
 
     #[test]
     fn flights_dir_falls_back_or_uses_removable_and_caches() {
-        // (José tiene /Volumes/HDD conectado aquí) Detecta la unidad real, sin
-        // asumir hardware: lo determinista es pick_flights_root (ver tests de arriba).
+        // Depende de hardware: si el test que corre en paralelo deja un override
+        // puesto (set_flights_dir_override es global), el resultado cambia. Se
+        // toma el candado de la cartera de tests antes de mirar el estado real.
+        let _guard = CARPETA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = flights_dir();
         assert_eq!(flights_dir(), dir, "cacheada una vez por proceso");
         let on_removable = flights_dir_on_removable();
@@ -429,6 +435,7 @@ mod tests {
 
     #[test]
     fn flights_dir_override_wins_and_revives_cache() {
+        let _guard = CARPETA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let fake = tmp_dir("override").join("cometa");
         set_flights_dir_override(Some(fake.clone()));
         assert_eq!(flights_dir(), fake);

@@ -999,11 +999,25 @@ impl CometaApp {
     }
 
     pub fn land(&mut self) {
+        if !self.can_land() {
+            self.toast(
+                "Aterrizar necesita enlace y que el dron esté en el aire.",
+                Tone::Warn,
+            );
+            return;
+        }
         self.controller.request_land();
         self.controller.gamepad.rumble(0.6, 160);
     }
 
     pub fn force_land(&mut self) {
+        if !self.can_land() {
+            self.toast(
+                "Aterrizaje forzado necesita enlace y que el dron esté en el aire.",
+                Tone::Warn,
+            );
+            return;
+        }
         self.controller.request_force_land();
         self.controller.gamepad.rumble(1.0, 320);
     }
@@ -2052,20 +2066,16 @@ impl CometaApp {
 
     fn draw_safe_chip(&self, ui: &Ui, rect: Rect) {
         let dry = self.dry;
-        let tone = if dry {
-            Tone::Info
-        } else if self.link_up() {
-            Tone::Warn
+        // Sin enlace no hay nada armado: antes decía «ARMADO» en frío y el chip
+        // de SEGURO compartía color, así que ambos estados se confundían.
+        let (text, tone) = if !self.link_up() && !dry {
+            ("SIN ENLACE", Tone::Quiet)
+        } else if dry {
+            ("SEGURO", Tone::Info)
         } else {
-            Tone::Info
+            ("ARMADO", Tone::Warn)
         };
-        paint_chip_icon(
-            ui,
-            rect,
-            if dry { "SEGURO" } else { "ARMADO" },
-            tone,
-            if dry { Some("lock") } else { None },
-        );
+        paint_chip_icon(ui, rect, text, tone, dry.then_some("lock"));
     }
 
     fn draw_battery(&self, ui: &Ui, rect: Rect) {

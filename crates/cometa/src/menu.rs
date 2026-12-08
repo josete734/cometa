@@ -253,7 +253,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                     app.menu_tab = tab;
                 }
             }
-            let y = nav.bottom() - 46.0;
+            // CERRAR medía CONTROL_H_LG (48): con -46 se salía 2 px por abajo
+            // y, en la ventana mínima, se solapaba con la última pestaña.
+            let y = (nav.bottom() - CONTROL_H_LG).max(nav.top());
             let close = Rect::from_min_size(
                 Pos2::new(nav.left(), y),
                 Vec2::new(nav.width(), CONTROL_H_LG),

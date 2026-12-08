@@ -142,6 +142,26 @@ pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
     (out, r, dw, dh)
 }
 
+/// Igual que `preprocess` pero estirando el frame a SIZE×SIZE sin letterbox.
+/// RF-DETR (rfdetr-medium.onnx) se entrenó con resize directo (su `predict`):
+/// con letterbox pierde ~30% de confianza. Devuelve (datos CHW, sx, sy) con
+/// los factores para volver del tensor al frame (x/sx, y/sy).
+pub fn preprocess_stretch(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, f64) {
+    let sx = SIZE as f64 / w.max(1) as f64;
+    let sy = SIZE as f64 / h.max(1) as f64;
+    let mut out = vec![0.0f32; (SIZE * SIZE * 3) as usize];
+    if w == 0 || h == 0 {
+        return (out, sx, sy);
+    }
+    let img =
+        image::RgbImage::from_raw(w, h, rgb.to_vec()).unwrap_or_else(|| image::RgbImage::new(w, h));
+    let resized = image::imageops::resize(&img, SIZE, SIZE, image::imageops::FilterType::Triangle);
+    for (i, v) in resized.into_raw().into_iter().enumerate() {
+        out[i] = v as f32 / 255.0;
+    }
+    (out, sx, sy)
+}
+
 /// output0 [1,300,6] (x1,y1,x2,y2,conf,clase; sin NMS) → cajas en el frame original, recortadas.
 #[allow(clippy::too_many_arguments)]
 pub fn postprocess(
@@ -176,6 +196,47 @@ pub fn postprocess(
         }
     }
     boxes
+}
+
+/// output0 [1,300,6] de un modelo entrenado con stretch (rfdetr): el tensor
+/// cubre el frame completo (x/SIZE·w). Misma semántica que `postprocess`.
+pub fn postprocess_stretch(
+    out: &[f32],
+    sx: f64,
+    sy: f64,
+    w: u32,
+    h: u32,
+    conf: f64,
+    class_filter: Option<usize>,
+) -> Vec<Box> {
+    let mut boxes = Vec::new();
+    for row in out.as_chunks::<6>().0 {
+        let c = row[4] as f64;
+        if c < conf {
+            continue;
+        }
+        if let Some(only) = class_filter {
+            if row[5] as usize != only {
+                continue;
+            }
+        }
+        let bx1 = (row[0] as f64 / sx).clamp(0.0, w as f64);
+        let bx2 = (row[2] as f64 / sx).clamp(0.0, w as f64);
+        let by1 = (row[1] as f64 / sy).clamp(0.0, h as f64);
+        let by2 = (row[3] as f64 / sy).clamp(0.0, h as f64);
+        if bx2 > bx1 && by2 > by1 {
+            boxes.push([bx1, by1, bx2, by2, c]);
+        }
+    }
+    boxes
+}
+
+/// RF-DETR se exporta normalizando ImageNet dentro del ONNX y espera el frame
+/// estirado a 640 (`preprocess_stretch`); el resto usa letterbox 114.
+fn is_stretch_model(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_lowercase().starts_with("rfdetr"))
 }
 
 /// Interfaz común del detector real y del sintético de la demo.
@@ -326,6 +387,24 @@ impl Detector for OnnxDetector {
     }
 
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
+        if is_stretch_model(&self.path) {
+            let (x, sx, sy) = preprocess_stretch(data, w, h);
+            let tensor =
+                ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
+                    .map_err(|e| e.to_string())?;
+            let mut guard = self.sess.lock().unwrap();
+            let Some(sess) = guard.as_mut() else {
+                return Err("detector sin cargar".into());
+            };
+            let outputs = sess
+                .run(ort::inputs!["images" => tensor.view()])
+                .map_err(|e| e.to_string())?;
+            let arr = outputs[0]
+                .try_extract_array::<f32>()
+                .map_err(|e| e.to_string())?;
+            let flat: Vec<f32> = arr.iter().copied().collect();
+            return Ok(postprocess_stretch(&flat, sx, sy, w, h, conf, None));
+        }
         let (x, r, dw, dh) = preprocess(data, w, h);
         let tensor = ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
             .map_err(|e| e.to_string())?;
@@ -334,7 +413,7 @@ impl Detector for OnnxDetector {
             return Err("detector sin cargar".into());
         };
         let outputs = sess
-            .run(ort::inputs!["images" => tensor])
+            .run(ort::inputs!["images" => tensor.view()])
             .map_err(|e| e.to_string())?;
         let arr = outputs[0]
             .try_extract_array::<f32>()
@@ -752,6 +831,20 @@ mod tests {
         let center = (dh as usize + 160) * SIZE as usize + 320;
         assert!((x[center] - 1.0).abs() < 1e-6);
         assert!(x[(SIZE * SIZE) as usize + center] < 1e-6);
+    }
+
+    #[test]
+    #[test]
+    fn postprocess_stretch_maps_back_to_frame_coordinates() {
+        // Frame 1280x640 → tensor 640x640: sx=sy=0.5. La caja [100,50,200,100]
+        // en el tensor vuelve a [200,100,400,200] en el frame.
+        let out = [100.0f32, 50.0, 200.0, 100.0, 0.9, 1.0];
+        let boxes = postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.25, None);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0][..4], [200.0, 100.0, 400.0, 200.0]);
+        // Umbral y filtro de clase igual que postprocess.
+        assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.95, None).is_empty());
+        assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.25, Some(0)).is_empty());
     }
 
     #[test]

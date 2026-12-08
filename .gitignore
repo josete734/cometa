@@ -3,3 +3,7 @@
 .DS_Store
 **/__pycache__/
 *.pyc
+
+# ONNX de FAUNA: se reparten por HF (josete734/cometa-detector), no por git.
+cometa-rs/models/
+modelenv/

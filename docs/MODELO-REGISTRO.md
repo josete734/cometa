@@ -18,112 +18,77 @@ Ambos alternativos comparten el post-proceso de Cometa (confianza, cooldown,
 fusión GPS, fotos): solo cambia el ONNX y el mapa de clases que produce cada
 modelo, ya resuelto en el encabezado `model=` del JSON de avistamiento.
 
+## Modelos alternativos: exportado y verificado (8-dic-2026)
+
+Los dos ONNX están **exportados, verificados y subidos** a HF privado
+`joseye734/cometa-detector` (el plan decía `josete734/cometa-detector`, pero
+ese namespace no existe; el token es del usuario real `joseye734`). También en
+`models/` local (fuera de git: bloat). Scripts de export en `scripts/`.
+
+| Archivo | Origen | Licencia | Params | Tamaño | SHA-256 |
+|---|---|---|---|---|---|
+| `megadetector-mit.onnx` | MDV6-mit-yolov9-c (Zenodo 15398270, vía PytorchWildlife) | MIT | 9.744.978 | 2,4 MB | `fa3c9d7613e13a0b8554281a9b8af185876aa08609cffede6d74741e410965fa` |
+| `rfdetr-medium.onnx` | DroneMegaDetector RF-DETR Medium v1.1 (GitHub ConservationDronesAI) | MIT | 35.334.368 | 135 MB | `10cfbb117acd69dc2c2d0456836d3208f7c80e3931e2aed58e5674ed1c9f3f86` |
+
+Clases: MDV6 0=animal/1=person/2=vehicle; RF-DETR 0=person/1=animal/2=vehicle.
+Ambos [1,3,640,640] → [1,300,6] (x1,y1,x2,y2,conf,cls en px del canvas 640).
+
+Diferencia clave de preprocesado (implementada en `detect.rs`):
+- **MDV6 (YOLOv9)**: letterbox 114 como el modelo propio.
+- **RF-DETR**: frame **estirado** a 640×640 sin letterbox (preproceso oficial
+  `RFDETR.predict()`; normalización ImageNet DENTRO del ONNX). Con letterbox
+  la confianza cae un ~30%: el checkpoint se entrenó con resize directo.
+
+Latencia CPU M-series (4 hilos ORT): MDV6 p50 148 ms / p95 184 ms;
+RF-DETR p50 346 ms / p95 528 ms (nativo 1280: 2210 ms). Paridad PyTorch↔ONNX
+verificada: diff 0.0 con el mismo tensor en ambos.
+
 ## MegaDetector V6 MIT (`megadetector-mit.onnx`)
 
 Variante MIT del zoológico oficial: https://github.com/microsoft/MegaDetector
 (model zoo: https://microsoft.github.io/MegaDetector/model_zoo/). Los pesos
-`MDV6-mit-yolov9-c` (9.7M params) se descargan solos desde Zenodo la primera
-vez que PytorchWildlife los carga.
+`MDV6-mit-yolov9-c` (9,7M params, MIT) se descargan solos desde Zenodo
+(registro 15398270) la primera vez que PytorchWildlife los carga. **Exportado
+y verificado el 8-dic-2026** — proceso y resultado en la sección «Modelos
+alternativos» de arriba; script regeneration:
 
-1. Preparar el entorno (Python 3.10+):
+```bash
+modelenv/bin/python scripts/export_mdv6_mit.py
+```
 
-   ```bash
-   pip install PytorchWildlife onnx onnxruntime pillow
-   ```
+El script envuelve `Vec2Box`+sigmoid+NMS class-aware (iou 0.5, top-k 300) en
+el grafo, así la salida [1,300,6] en píxeles del canvas la consume el mismo
+`postprocess` de Cometa sin cambios. NO hace falta `rev_tensor`: el letterbox
+de Cometa (114/255, isotrópico) coincide con el de PytorchWildlife y las
+coordenadas canvas→frame se resuelven en Rust como siempre (el rev_tensor de
+PW solo un-letterboxa dentro del wrapper; Cometa ya lo hace en postprocess).
 
-2. Exportar con el wrapper de PytorchWildlife. El modelo MIT	YOLOv9 necesita
-   el `rev_tensor` de su transform, así que se envuelve el forward:
-
-   ```python
-   import torch
-   from PIL import Image
-   from PytorchWildlife.models.detection.yolo_mit.megadetectorv6_mit import MegaDetectorV6MIT
-
-   detector = MegaDetectorV6MIT(device="cpu", pretrained=True, version="MDV6-mit-yolov9-c")
-   detector._load_model(weights=detector.weights, device=detector.device, url=detector.url)
-
-   class ExportWrapper(torch.nn.Module):
-       """Expone (clase, caja) en el orden que espera el post-proceso de Cometa."""
-       def __init__(self, model, converter):
-           super().__init__()
-           self.model = model
-           self.converter = converter
-
-       def forward(self, images, rev_tensor):
-           predict = self.model(images)
-           prediction = self.converter(predict["Main"])
-           pred_class, _anchor, pred_bbox = prediction[:3]
-           if rev_tensor is not None:
-               scale = rev_tensor[:, 0:1, None]
-               offset = rev_tensor[:, None, 1:]
-               pred_bbox = (pred_bbox - offset) / scale
-           return pred_class, pred_bbox
-
-   model = ExportWrapper(detector.model, detector.converter).eval().cpu()
-
-   image = Image.new("RGB", (640, 640))
-   image_tensor, _, rev_tensor = detector.transform(image)
-
-   with torch.no_grad():
-       torch.onnx.export(
-           model,
-           (image_tensor.unsqueeze(0), rev_tensor.unsqueeze(0)),
-           "megadetector-mit.onnx",
-           input_names=["images", "rev_tensor"],
-           output_names=["scores", "boxes"],
-           dynamic_axes={
-               "images": {0: "batch"},
-               "rev_tensor": {0: "batch"},
-               "scores": {0: "batch", 1: "candidates"},
-               "boxes": {0: "batch", 1: "candidates"},
-           },
-           opset_version=17,
-           do_constant_folding=True,
-       )
-   ```
-
-3. Validar la salida contra PyTorch (mismas cajas ±1 px en una foto de prueba)
-   y copiar el ONNX a `models/megadetector-mit.onnx` junto al exe (o al HF
-   privado para repartirlo).
-
-Alternativa sin exportar a mano: hay ONNX comunitario de la variante
-YOLOv9 compacta en Zenodo (`MDV6-yolov9-c.onnx`, CC-BY-4.0, pesos AGPL —
-verificar la licencia antes de redistribuir; la variante MIT es la del
-wrapper de arriba).
+Alternativa NO usada: ONNX comunitario en Zenodo (`MDV6-yolov9-c.onnx`,
+CC-BY-4.0, pesos AGPL — verificar licencia antes de redistribuir).
 
 ## DroneMegaDetector / RF-DETR (`rfdetr-medium.onnx`)
 
 Pesos oficiales (MIT): https://github.com/ConservationDronesAI/DroneMegaDetector
 (descarga directa: `releases/download/v1.1/DroneMegaDetector_RFDETRMedium_2026.10.04.pth`).
-RF-DETR trae exportación ONNX nativa en su paquete:
 
-1. Preparar e importar:
+**Exportado y verificado el 8-dic-2026** — proceso en «Modelos alternativos»
+abajo; script:
 
-   ```bash
-   pip install rfdetr onnx onnxruntime pillow
-   curl -LO https://github.com/ConservationDronesAI/DroneMegaDetector/releases/download/v1.1/DroneMegaDetector_RFDETRMedium_2026.10.04.pth
-   ```
+```bash
+modelenv/bin/python scripts/export_rfdetr.py
+```
 
-2. Cargar el checkpoint y exportar (RF-DETR reescribe el head para ONNX):
+La export nativa `RFDETRMedium().export()` de rfdetr 1.9 deja DOS salidas
+crudas (`dets` cxcywh normalizado, `labels` logits con slot de fondo) y exige
+un decodificador externo; para que Cometa siga usando su postprocess de una
+sola salida, el script envuelve LWDETR con normalización ImageNet + sigmoid +
+top-k 300 dentro del grafo y escala a píxeles del canvas 640.
 
-   ```python
-   from rfdetr import RFDETRMedium
-
-   model = RFDETRMedium()
-   model.load("DroneMegaDetector_RFDETRMedium_2026.10.04.pth")
-   model.export(format="onnx")  # → output/inference_model.onnx
-   ```
-
-3. Renombrar `output/inference_model.onnx` a `rfdetr-medium.onnx` y colocarlo
-   en `models/`. Ojo: el grafo devuelve tensores crudos (`dets` =
-   pred_boxes normalizados `cxcywh`, `labels` = logits sin activar y con
-   slot de fondo; con 3 clases hay 4 slots). El post-proceso de Cometa para
-   esta variante decodifica por nombre de salida y aplica sigmoid; la
-   implementación de referencia está en
-   https://rfdetr.roboflow.com/latest/exports/onnx/.
-
-4. Validar con `inference-demo.py` del repo oficial y una imagen aérea de
-   50-120 m (rango de entrenamiento); luego validar el ONNX contra el .pth.
+OJO: el preprocesado del checkpoint NO es letterbox sino resize directo
+(estira el frame a 640×640, verificado contra el `predict()` oficial del repo
+DMD y su resolución nativa leída del checkpoint, 1280). `detect.rs` detecta
+el modo por prefijo `rfdetr` del nombre de fichero y usa
+`preprocess_stretch`+`postprocess_stretch` para esta variante.
 
 ## Comprobación en Cometa
 

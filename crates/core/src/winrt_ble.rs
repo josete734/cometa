@@ -48,7 +48,9 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
     let watcher =
         BluetoothLEAdvertisementWatcher::new().map_err(|e| format!("BLE: watcher: {}", err(&e)))?;
     // Modo activo: pide scan response (el nombre completo del Neo vive ahí).
-    let _ = watcher.ScanningMode(1); // 1 = Active
+    let _ = watcher.SetScanningMode(
+        windows::Devices::Bluetooth::Advertisement::BluetoothLEScanningMode::Active,
+    );
     let found: Arc<std::sync::Mutex<BTreeMap<u64, String>>> =
         Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     let found2 = found.clone();
@@ -57,7 +59,7 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
             BluetoothLEAdvertisementWatcher,
             windows::Devices::Bluetooth::Advertisement::BluetoothLEAdvertisementReceivedEventArgs,
         >::new(move |_w, args| {
-            let Some(args) = args.ok() else { return Ok(()) };
+            let Ok(args) = args.ok() else { return Ok(()) };
             let Ok(addr) = args.BluetoothAddress() else {
                 return Ok(());
             };

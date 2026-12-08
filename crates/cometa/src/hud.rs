@@ -60,7 +60,7 @@ fn line(painter: &Painter, pts: &[Pos2], color: Color32, width: f32) {
 fn boxed(painter: &Painter, rect: Rect, fill: Color32, outline: Color32) {
     painter.rect(
         rect,
-        CornerRadius::same(6),
+        CornerRadius::same(RADIUS),
         fill,
         Stroke::new(1.0, outline),
         StrokeKind::Inside,
@@ -109,7 +109,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             );
             painter.rect(
                 r,
-                CornerRadius::same(5),
+                CornerRadius::same(RADIUS),
                 fill,
                 Stroke::new(1.0, outline),
                 StrokeKind::Inside,
@@ -497,7 +497,7 @@ fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
         let r = Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(pw, ph));
         painter.rect(
             r,
-            CornerRadius::same(8),
+            CornerRadius::same(RADIUS),
             Color32::from_black_alpha(120),
             Stroke::new(1.0, G2),
             StrokeKind::Inside,

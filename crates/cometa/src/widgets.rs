@@ -121,7 +121,7 @@ pub fn touch(
                 rect.bottom() - 5.0,
             ),
         );
-        painter.rect_filled(p_rect, CornerRadius::same(2), bar);
+        painter.rect_filled(p_rect, CornerRadius::same(RADIUS_SM), bar);
     }
     // Título (admite «\n») y subtítulo, centrados y elipsados al ancho del botón.
     let title_font = head(font_size);
@@ -191,7 +191,7 @@ pub fn paint_chip(
     let painter = ui.painter_at(rect);
     painter.rect(
         rect,
-        CornerRadius::same(5),
+        CornerRadius::same(RADIUS),
         fill,
         Stroke::new(1.0, line),
         StrokeKind::Inside,

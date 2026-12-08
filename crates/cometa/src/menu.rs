@@ -1728,7 +1728,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             let br = Rect::from_min_size(Pos2::new(x, y), Vec2::new(54.0 * k, 18.0 * k));
             painter.rect(
                 br,
-                CornerRadius::same(3),
+                CornerRadius::same(RADIUS_SM), // tecla del mando, compacta a propósito
                 if on { BLU_BG } else { G1 },
                 Stroke::new(1.0, if on { BLU } else { G2 }),
                 StrokeKind::Inside,

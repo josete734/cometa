@@ -2073,7 +2073,7 @@ impl CometaApp {
         if resp.hovered() {
             ui.painter_at(rect).rect_stroke(
                 rect,
-                CornerRadius::same(5),
+                CornerRadius::same(RADIUS),
                 Stroke::new(1.0, TXT),
                 StrokeKind::Inside,
             );
@@ -2108,7 +2108,7 @@ impl CometaApp {
         let p = ui.painter_at(rect);
         p.rect(
             rect,
-            CornerRadius::same(5),
+            CornerRadius::same(RADIUS),
             G1,
             Stroke::new(1.0, G2),
             StrokeKind::Inside,
@@ -2123,7 +2123,7 @@ impl CometaApp {
         let y0 = rect.center().y - 6.0;
         p.rect_stroke(
             Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(22.0, 12.0)),
-            CornerRadius::same(2),
+            CornerRadius::same(RADIUS_SM),
             Stroke::new(1.5, color),
             StrokeKind::Inside,
         );
@@ -2420,7 +2420,7 @@ impl CometaApp {
         );
         p.rect(
             Rect::from_center_size(Pos2::new(cx, yt), Vec2::new(44.0, 18.0)),
-            CornerRadius::same(5),
+            CornerRadius::same(RADIUS),
             TXT,
             Stroke::new(1.0, G0),
             StrokeKind::Inside,
@@ -3168,7 +3168,7 @@ fn paint_chip_icon(ui: &Ui, rect: Rect, text: &str, tone: Tone, icon: Option<&st
     let p = ui.painter_at(rect);
     p.rect(
         rect,
-        CornerRadius::same(5),
+        CornerRadius::same(RADIUS),
         fill,
         Stroke::new(1.0, line),
         StrokeKind::Inside,

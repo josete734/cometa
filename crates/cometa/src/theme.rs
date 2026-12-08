@@ -36,8 +36,9 @@ pub const RED_BG: Color32 = Color32::from_rgb(0x31, 0x15, 0x1A);
 pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
 pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24); // relleno de alarma (TXT 6.6:1)
 
-pub const RADIUS: u8 = 8;
-pub const RADIUS_PANEL: u8 = 12;
+pub const RADIUS_SM: u8 = 2; // barras y progreso
+pub const RADIUS: u8 = 8; // controles: botones, celdas, chips
+pub const RADIUS_PANEL: u8 = 12; // tarjetas, menú, modales
 
 // ---- Tokens de diseño (UX/UI) ----
 /// Escala de espacio (px lógicos): 4, 8, 12, 16, 24, 32.

@@ -55,3 +55,24 @@ fn detector_catches_a_literal() {
     );
     assert!(font_literals("font(mono(FONT_SMALL))").is_empty());
 }
+
+/// Los radios de esquina también son tokens: `RADIUS_SM` (barras), `RADIUS`
+/// (controles), `RADIUS_PANEL` (tarjetas y modales). Había 7 radios distintos
+/// para 3 significados y dos modales con esquinas diferentes.
+#[test]
+fn no_magic_corner_radii() {
+    let mut offenders = Vec::new();
+    for (name, src) in SOURCES {
+        for (idx, _) in src.match_indices("CornerRadius::same(") {
+            let rest = &src[idx + "CornerRadius::same(".len()..];
+            if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                let snippet: String = rest.chars().take(12).collect();
+                offenders.push(format!("{name}: {snippet}"));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "usa RADIUS_SM/RADIUS/RADIUS_PANEL: {offenders:?}"
+    );
+}

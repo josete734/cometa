@@ -2240,7 +2240,14 @@ impl CometaApp {
             Kind::Alarm,
             13.0,
             progress,
-            self.can_land(),
+            // Es el botón más peligroso del rail: solo con el dron en el aire.
+            self.can_land()
+                && self
+                    .snapshot
+                    .osd
+                    .as_ref()
+                    .map(|o| o.motor_on)
+                    .unwrap_or(false),
         );
         if resp.is_pointer_button_down_on() {
             if self.force_btn_hold.is_none() {

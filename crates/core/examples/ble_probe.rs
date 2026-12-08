@@ -92,7 +92,7 @@ async fn main() {
         "fff5 presente: {} · fff4 presente: {} · props fff4: {:?}",
         writer.is_some(),
         notifier.is_some(),
-        notifier.map(|c| c.properties)
+        notifier.as_ref().map(|c| c.properties)
     );
 
     // C1: CCCD notify + write sin respuesta (lo que la app hace hoy)

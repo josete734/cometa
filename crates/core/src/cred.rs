@@ -385,6 +385,14 @@ mod tests {
     }
 
     #[test]
+    fn debug_removable_candidates_print() {
+        for (root, rem) in removable_candidates() {
+            println!("cand {} removable={}", root.display(), rem);
+        }
+        assert!(true);
+    }
+
+    #[test]
     fn flights_dir_falls_back_or_uses_removable_and_caches() {
         // (José tiene /Volumes/HDD conectado aquí) Detecta la unidad real, sin
         // asumir hardware: lo determinista es pick_flights_root (ver tests de arriba).

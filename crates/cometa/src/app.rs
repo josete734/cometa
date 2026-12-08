@@ -91,7 +91,7 @@ type HoldState = (
 pub struct CometaApp {
     pub controller: Controller,
     pub settings: Settings,
-    settings_path: PathBuf,
+    pub settings_path: PathBuf,
     pub snapshot: Snapshot,
     pub banner_stage: String,
     pub banner_text: String,
@@ -117,6 +117,10 @@ pub struct CometaApp {
     pub menu_open: bool,
     pub menu_tab: Tab,
     pub settings_query: String,
+    /// Perfiles de vuelo: lista cargada y nombre seleccionado en el desplegable.
+    pub profiles: Vec<cometa_core::settings::FlightProfile>,
+    pub profile_sel: usize,
+    pub profile_name: String,
     pub log_lines: Vec<LogLine>,
     log_seq: u64,
     pub log_counts: (u64, u64),
@@ -234,7 +238,7 @@ impl CometaApp {
         let mut app = Self {
             controller: opts.controller,
             settings,
-            settings_path: opts.settings_path,
+            settings_path: opts.settings_path.clone(),
             snapshot,
             banner_stage: if opts.args.demo {
                 "demo".into()
@@ -267,6 +271,9 @@ impl CometaApp {
             menu_open: false,
             menu_tab: Tab::Connection,
             settings_query: String::new(),
+            profiles: cometa_core::settings::load_profiles(&opts.settings_path),
+            profile_sel: 0,
+            profile_name: String::new(),
             log_lines: Vec::new(),
             log_seq: 0,
             log_counts: (0, 0),

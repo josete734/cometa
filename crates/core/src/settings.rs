@@ -5,6 +5,26 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlightProfile {
+    pub name: String,
+    pub fields: FlightFields,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FlightFields {
+    pub gain: f64,
+    pub expo: f64,
+    pub deadzone: f64,
+    pub batt_land_soc: u8,
+    pub geofence_alt_m: f64,
+    pub geofence_dist_m: f64,
+    pub geofence_land: bool,
+    pub detect: bool,
+    pub detect_conf: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -58,6 +78,69 @@ impl Default for Settings {
             detect_vibration: true,
             settings_v: 2,
         }
+    }
+}
+
+impl Settings {
+    /// Snapshot de los campos de vuelo, para guardar como perfil con nombre.
+    pub fn flight_profile(&self) -> FlightProfile {
+        FlightProfile {
+            name: String::new(),
+            fields: FlightFields {
+                gain: self.gain,
+                expo: self.expo,
+                deadzone: self.deadzone,
+                batt_land_soc: self.batt_land_soc,
+                geofence_alt_m: self.geofence_alt_m,
+                geofence_dist_m: self.geofence_dist_m,
+                geofence_land: self.geofence_land,
+                detect: self.detect,
+                detect_conf: self.detect_conf,
+            },
+        }
+    }
+
+    /// Copia los campos de vuelo del perfil sobre estos ajustes (el resto no se toca).
+    pub fn apply_flight_profile(&mut self, p: &FlightProfile) {
+        let f = p.fields;
+        self.gain = f.gain;
+        self.expo = f.expo;
+        self.deadzone = f.deadzone;
+        self.batt_land_soc = f.batt_land_soc;
+        self.geofence_alt_m = f.geofence_alt_m;
+        self.geofence_dist_m = f.geofence_dist_m;
+        self.geofence_land = f.geofence_land;
+        self.detect = f.detect;
+        self.detect_conf = f.detect_conf;
+    }
+
+    /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
+    pub fn summary(&self) -> String {
+        let yn = |b: bool| if b { "sí" } else { "no" };
+        let mut inverted = Vec::new();
+        for (name, on) in [
+            ("throttle", self.invert_throttle),
+            ("yaw", self.invert_yaw),
+            ("pitch", self.invert_pitch),
+            ("roll", self.invert_roll),
+        ] {
+            if on {
+                inverted.push(name);
+            }
+        }
+        format!(
+            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}) · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
+            yn(self.fast_render),
+            yn(self.video_fill),
+            yn(self.hud),
+            yn(self.detect),
+            self.detect_conf,
+            (self.gain * 100.0).round() as i64,
+            (self.expo * 100.0).round() as i64,
+            (self.deadzone * 100.0).round() as i64,
+            self.mode,
+            if inverted.is_empty() { "ninguno".to_string() } else { inverted.join(", ") },
+        )
     }
 }
 
@@ -126,35 +209,121 @@ impl Settings {
         crate::cred::atomic_write_text(path, &text)?;
         Ok(path.to_path_buf())
     }
+}
 
-    /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
-    pub fn summary(&self) -> String {
-        let yn = |b: bool| if b { "sí" } else { "no" };
-        let mut inverted = Vec::new();
-        for (name, on) in [
-            ("throttle", self.invert_throttle),
-            ("yaw", self.invert_yaw),
-            ("pitch", self.invert_pitch),
-            ("roll", self.invert_roll),
-        ] {
-            if on {
-                inverted.push(name);
+/// Perfiles predefinidos. La UI los muestra tal cual; el usuario no los edita.
+pub fn builtin_profiles() -> Vec<FlightProfile> {
+    [
+        (
+            "primer-vuelo",
+            FlightFields {
+                gain: 0.35,
+                expo: 0.2,
+                deadzone: 0.12,
+                batt_land_soc: 20,
+                geofence_alt_m: 30.0,
+                geofence_dist_m: 30.0,
+                geofence_land: true,
+                detect: false,
+                detect_conf: 0.25,
+            },
+        ),
+        (
+            "fauna",
+            FlightFields {
+                gain: 0.5,
+                expo: 0.3,
+                deadzone: 0.1,
+                batt_land_soc: 20,
+                geofence_alt_m: 60.0,
+                geofence_dist_m: 60.0,
+                geofence_land: true,
+                detect: true,
+                detect_conf: 0.25,
+            },
+        ),
+        (
+            "bosque",
+            FlightFields {
+                gain: 0.5,
+                expo: 0.3,
+                deadzone: 0.1,
+                batt_land_soc: 25,
+                geofence_alt_m: 100.0,
+                geofence_dist_m: 100.0,
+                geofence_land: false,
+                detect: false,
+                detect_conf: 0.25,
+            },
+        ),
+    ]
+    .into_iter()
+    .map(|(name, fields)| FlightProfile {
+        name: name.to_string(),
+        fields,
+    })
+    .collect()
+}
+
+const MAX_CUSTOM_PROFILES: usize = 8;
+
+/// Lista de perfiles: predefinidos + los custom guardados en `perfiles.json` (junto a settings.json).
+/// Un custom con el nombre de un predefinido lo sombrea; la dedupe va por nombre.
+pub fn load_profiles(settings_path: impl AsRef<Path>) -> Vec<FlightProfile> {
+    let mut out = builtin_profiles();
+    let path = settings_path.as_ref().with_file_name("perfiles.json");
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let arr = v
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|x| serde_json::from_value::<FlightProfile>(x).ok())
+                .filter(|p| !p.name.trim().is_empty());
+            for p in arr {
+                if let Some(f) = out.iter_mut().find(|x| x.name == p.name) {
+                    f.fields = p.fields;
+                } else {
+                    out.push(p);
+                }
             }
         }
-        format!(
-            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}) · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
-            yn(self.fast_render),
-            yn(self.video_fill),
-            yn(self.hud),
-            yn(self.detect),
-            self.detect_conf,
-            (self.gain * 100.0).round() as i64,
-            (self.expo * 100.0).round() as i64,
-            (self.deadzone * 100.0).round() as i64,
-            self.mode,
-            if inverted.is_empty() { "ninguno".to_string() } else { inverted.join(", ") },
-        )
     }
+    out
+}
+
+/// Guarda el snapshot actual como perfil custom (máx 8, se recicla el más viejo si repite nombre).
+/// Devuelve la lista actualizada de perfiles.
+pub fn save_custom_profile(
+    settings: &Settings,
+    settings_path: impl AsRef<Path>,
+    name: &str,
+) -> std::io::Result<Vec<FlightProfile>> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "nombre vacío",
+        ));
+    }
+    let path = settings_path.as_ref().with_file_name("perfiles.json");
+    let mut custom: Vec<FlightProfile> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<FlightProfile>>(&raw).ok())
+        .unwrap_or_default();
+    custom.retain(|p| p.name != name);
+    let mut profile = settings.flight_profile();
+    profile.name = name.to_string();
+    custom.push(profile);
+    let overflow = custom.len().saturating_sub(MAX_CUSTOM_PROFILES);
+    custom.drain(0..overflow);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let text = serde_json::to_string_pretty(&custom).unwrap_or_default() + "\n";
+    crate::cred::atomic_write_text(&path, &text)?;
+    Ok(load_profiles(settings_path))
 }
 
 #[cfg(test)]
@@ -193,6 +362,82 @@ mod tests {
         std::fs::write(&p, r#"{"gain": 0.5, "expo": 0.0, "settings_v": 1}"#).unwrap();
         let s = Settings::load(&p);
         assert_eq!(s.gain, 0.5);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn flight_profiles_save_load_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("cometa-profiles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sp = dir.join("settings.json");
+        // Snapshot actual como perfil custom y reaplicarlo: idempotente.
+        let s = Settings {
+            gain: 0.42,
+            expo: 0.15,
+            deadzone: 0.09,
+            batt_land_soc: 18,
+            geofence_alt_m: 45.0,
+            geofence_dist_m: 55.0,
+            geofence_land: true,
+            detect: true,
+            detect_conf: 0.3,
+            hud: false,
+            ..Default::default()
+        };
+        let profiles = save_custom_profile(&s, &sp, "mi-vuelo").unwrap();
+        assert!(profiles.iter().any(|p| p.name == "mi-vuelo"));
+        assert_eq!(profiles.iter().filter(|p| p.name == "fauna").count(), 1);
+        // settings.yaml paralelo: settings.json no se toca al guardar perfiles.
+        assert!(!sp.exists());
+        let mut back = Settings::default();
+        let p = profiles.iter().find(|p| p.name == "mi-vuelo").unwrap();
+        back.apply_flight_profile(p);
+        let r = save_custom_profile(&back, &sp, "mi-vuelo").unwrap();
+        let p2 = r.iter().find(|p| p.name == "mi-vuelo").unwrap();
+        assert_eq!(p.fields, p2.fields, "guardar y aplicar es idempotente");
+        // HUD no se toca al aplicar: el perfil solo rellena campos de vuelo.
+        assert!(back.hud);
+        // Aplicar un predefinido deja exactamente sus campos.
+        let mut s2 = Settings::default();
+        let fauna = builtin_profiles()
+            .into_iter()
+            .find(|p| p.name == "fauna")
+            .unwrap();
+        s2.apply_flight_profile(&fauna);
+        assert_eq!(
+            (s2.gain, s2.expo, s2.deadzone, s2.detect),
+            (0.5, 0.3, 0.1, true)
+        );
+        assert_eq!(
+            (s2.geofence_alt_m, s2.geofence_dist_m, s2.geofence_land),
+            (60.0, 60.0, true)
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn custom_profiles_cap_eight_and_replace() {
+        let dir = std::env::temp_dir().join(format!("cometa-profiles-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sp = dir.join("settings.json");
+        for i in 0..10 {
+            save_custom_profile(&Settings::default(), &sp, &format!("p{i}")).unwrap();
+        }
+        let profiles = save_custom_profile(&Settings::default(), &sp, "p10").unwrap();
+        let custom = profiles
+            .iter()
+            .filter(|p| !builtin_profiles().iter().any(|b| b.name == p.name))
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(custom.len(), 8, "máximo 8 custom: {custom:?}");
+        assert_eq!(custom.first(), Some(&"p3"), "recicla los más viejos");
+        // Renombrar con el mismo nombre reemplaza en sitio.
+        let profiles = save_custom_profile(&Settings::default(), &sp, "p5").unwrap();
+        let custom = profiles
+            .iter()
+            .filter(|p| !builtin_profiles().iter().any(|b| b.name == p.name))
+            .count();
+        assert_eq!(custom, 8);
         std::fs::remove_dir_all(&dir).ok();
     }
 

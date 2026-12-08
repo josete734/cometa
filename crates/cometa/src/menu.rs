@@ -405,7 +405,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 5] = [
+    let groups: [SettingsGroup; 6] = [
+        (
+            "perfil presets primeros vuelos fauna bosque guardar perfil",
+            settings_profiles,
+        ),
         (
             "sticks mando ganancia expo zona muerta modo invertir ejes",
             settings_sticks,
@@ -444,6 +448,122 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             .font(proportional(10.0))
             .color(MUT),
     );
+}
+
+/// PERFIL: presets y guardado del ajuste actual como perfil custom.
+fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "PERFILES DE VUELO", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "Un perfil rellena ganancia, expo, zona muerta, batería, geocerca y fauna. \
+                 Lo demás queda como esté.",
+            )
+            .font(mono(11.0))
+            .color(MUT),
+        );
+        egui::ComboBox::from_id_salt("perfil_actual")
+            .selected_text(
+                app.profiles
+                    .get(app.profile_sel)
+                    .map(|p| p.name.as_str())
+                    .unwrap_or("—"),
+            )
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for (i, p) in app.profiles.iter().enumerate() {
+                    ui.selectable_value(&mut app.profile_sel, i, &p.name);
+                }
+            });
+        let sel = app.profiles.get(app.profile_sel).cloned();
+        if let Some(p) = sel {
+            let f = &p.fields;
+            ui.label(
+                egui::RichText::new(format!(
+                    "{:.0} % · expo {:.0} % · zona muerta {:.0} % · batería {} % · geocerca \
+                     {:.0}/{:.0} m {} · fauna {}",
+                    f.gain * 100.0,
+                    f.expo * 100.0,
+                    f.deadzone * 100.0,
+                    f.batt_land_soc,
+                    f.geofence_alt_m,
+                    f.geofence_dist_m,
+                    if f.geofence_land {
+                        "desciende"
+                    } else {
+                        "aviso"
+                    },
+                    if f.detect {
+                        format!("sí ({:.2})", f.detect_conf)
+                    } else {
+                        "no".into()
+                    },
+                ))
+                .font(mono(11.0))
+                .color(MUT),
+            );
+            ui.add_space(space(1));
+            if widgets::touch(
+                ui,
+                Vec2::new(230.0, 42.0),
+                "APLICAR PERFIL",
+                &p.name,
+                Kind::Primary,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.edit_settings(|s| s.apply_flight_profile(&p));
+                app.toast(format!("Perfil «{}» aplicado", p.name), Tone::Ok);
+            }
+        }
+        ui.add_space(space(1));
+        ui.label(
+            egui::RichText::new("Guardar los ajustes actuales como perfil:")
+                .font(medium(12.0))
+                .color(TXT),
+        );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut app.profile_name)
+                    .hint_text("nombre del perfil")
+                    .desired_width(150.0),
+            );
+            let name = app.profile_name.trim().to_string();
+            let ok = !name.is_empty();
+            if widgets::touch(
+                ui,
+                Vec2::new(180.0, 38.0),
+                "GUARDAR COMO PERFIL",
+                "",
+                Kind::Normal,
+                10.0,
+                0.0,
+                ok,
+            )
+            .clicked()
+            {
+                match cometa_core::settings::save_custom_profile(
+                    &app.settings,
+                    &app.settings_path,
+                    &name,
+                ) {
+                    Ok(profiles) => {
+                        app.profiles = profiles;
+                        app.profile_sel = app
+                            .profiles
+                            .iter()
+                            .position(|p| p.name == name)
+                            .unwrap_or(0);
+                        app.profile_name.clear();
+                        app.toast(format!("Perfil «{name}» guardado"), Tone::Ok);
+                    }
+                    Err(e) => app.toast(format!("No se pudo guardar: {e}"), Tone::Danger),
+                }
+            }
+        });
+    });
 }
 
 fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {

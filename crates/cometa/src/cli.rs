@@ -51,7 +51,7 @@ impl Default for Args {
 }
 
 pub const HELP: &str = "\
-Cometa RS — controla el DJI Neo 1 y ve vídeo HEVC 1080p en vivo (Legion Go / macOS).
+Cometa — controla el DJI Neo 1 y ve vídeo HEVC 1080p en vivo (Legion Go / macOS).
 
 USO: cometa [opciones]
 

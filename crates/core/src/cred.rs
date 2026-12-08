@@ -40,7 +40,8 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// Datos internos: %LOCALAPPDATA%\cometa-rs en Windows, ~/.cometa-rs en el resto.
-/// COMETA_HOME lo sustituye todo (tests y pruebas aisladas).
+/// La carpeta se mantiene como alias de compatibilidad de la v0.1/v0.2 ("Cometa RS")
+/// para no perder datos de campo ya guardados; COMETA_HOME lo sustituye todo (tests).
 pub fn config_dir() -> PathBuf {
     let base = if let Ok(override_dir) = std::env::var("COMETA_HOME") {
         PathBuf::from(override_dir)

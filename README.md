@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>Cometa RS</h1>
+<h1>Cometa</h1>
 
 **Pilota un DJI Neo desde tu PC — 1080p30 HEVC, sin DJI Fly.**
 
@@ -19,7 +19,7 @@ Rust · egui · Windows / macOS / Linux
 
 ---
 
-**Cometa RS** es un controlador y visor en vivo para el **DJI Neo 1** escrito en
+**Cometa** es un controlador y visor en vivo para el **DJI Neo 1** escrito en
 **Rust**. Empareja por BLE, entra en la Wi-Fi oculta del dron, decodifica el
 vídeo HEVC 1080p30 y lo pinta con un HUD de vuelo sobre egui — todo en un solo
 ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.
@@ -48,7 +48,7 @@ ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.
 
 ## Por qué en Rust (qué mejora sobre el original en Python)
 
-| | Cometa (Python 1.7.2) | Cometa RS |
+| | Cometa Python (1.7.2) | Cometa Rust |
 |---|---|---|
 | Distribución | PyInstaller 43 MB | un `.exe` de ~10 MB |
 | Lazo de vuelo | 1 proceso, GIL | hilo de sesión a 3 ms, sin GIL |
@@ -174,3 +174,10 @@ abierto. Es software de vuelo: úsalo bajo tu propio criterio.
 GPL-3.0-only (deriva de Cometa/ally-neo, GPL-3.0). Fuentes Geist (OFL) en
 `crates/cometa/assets/fonts/`. FFmpeg enlazado dinámicamente (LGPL/GPL según la
 build).
+
+## Compatibilidad de datos
+
+La carpeta de datos sigue siendo `cometa-rs` (`%LOCALAPPDATA%\cometa-rs` /
+`~/.cometa-rs`) como alias de compatibilidad: no se renombra para no perder
+los datos de campo ya guardados (credenciales Wi-Fi del dron, log, informes
+y avistamientos).

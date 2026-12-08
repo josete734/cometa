@@ -1,5 +1,7 @@
-//! Motor de sesión unificado: SWUDP, WLM 0x51 (con negociación en frío), vuelo,
-//! telemetría y vídeo HEVC en vivo. Port de `ally_neo/loop.py` (Cometa 1.7.2).
+//! Driver DJI Neo 1 (el único verificado en campo): motor de sesión SWUDP, WLM 0x51
+//! (con negociación en frío), vuelo, telemetría y vídeo HEVC en vivo. Port de
+//! `ally_neo/loop.py` (Cometa 1.7.2). MOVIDO de `session.rs` sin cambiar una línea
+//! de lógica — implemente `DroneDriver`/`DriverSession` por delegación.
 //!
 //! Hilos: un hilo de sesión dueño del Link y del estado (tick 3 ms); la UI habla con
 //! `Session` (controles bajo mutex + snapshot publicado cada tick). El vídeo se decodifica
@@ -36,11 +38,13 @@ use crate::telemetry::{
 use crate::video::{Decoder, VideoStream, VideoWorker};
 
 /// Informe de vuelo (markdown) por sesión, escrito al detener la sesión.
+#[path = "../drivers/neo_flight_report.rs"]
 mod flight_report;
 
 /// Banco de failsafes en seco (`--firefight`): hijos del módulo para inyectar
 /// estados en el Engine sin exponer nada nuevo a producción.
 #[cfg(any(test, feature = "firefight"))]
+#[path = "../drivers/neo_firefight.rs"]
 pub mod firefight;
 
 pub const BASE_GAIN: f64 = 0.60;
@@ -836,6 +840,79 @@ impl Session {
             }
         }
         Vec::new()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DroneDriver: el Neo visto como driver. Delegación pura en `Session`
+// (cero lógica nueva — la lógica de vuelo está verificada en campo).
+// ---------------------------------------------------------------------------
+
+impl crate::driver::DriverSession for Session {
+    fn snapshot(&self) -> Snapshot {
+        Session::snapshot(self)
+    }
+
+    fn shared(&self) -> Arc<Shared> {
+        Session::shared(self)
+    }
+
+    fn start(&mut self) {
+        Session::start(self)
+    }
+
+    fn stop(&mut self) {
+        Session::stop(self)
+    }
+
+    fn is_running(&self) -> bool {
+        Session::is_running(self)
+    }
+
+    fn request_takeoff(&self) -> bool {
+        Session::request_takeoff(self)
+    }
+
+    fn request_land(&self) {
+        Session::request_land(self)
+    }
+
+    fn request_go_home(&self) {
+        Session::request_go_home(self)
+    }
+
+    fn request_gimbal_abs(&self, pitch_deg: f64) {
+        Session::request_gimbal_abs(self, pitch_deg)
+    }
+}
+
+/// Fábrica del driver Neo 1: crea la sesión real (mismo camino de siempre).
+pub struct NeoDriver;
+
+impl crate::driver::DroneDriver for NeoDriver {
+    fn model(&self) -> &str {
+        "dji-neo-1"
+    }
+
+    fn display_name(&self) -> &str {
+        "DJI Neo 1"
+    }
+
+    fn capabilities(&self) -> crate::driver::Capabilities {
+        // Lo que el driver Neo hace hoy, verificado en campo.
+        crate::driver::Capabilities {
+            telemetry: true,
+            sticks: true,
+            commands: true,
+            video_stream: true,
+            rth: true,
+            gimbal: true,
+            recording: true,
+        }
+    }
+
+    fn session(&self, cfg: SessionConfig) -> Box<dyn crate::driver::DriverSession> {
+        Box::new(Session::new(cfg))
     }
 }
 

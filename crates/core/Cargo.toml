@@ -1,6 +1,6 @@
 [package]
 name = "cometa-core"
-description = "Cometa RS: DJI Neo 1 flight core — DUML, SWUDP, WLM 0x51, HEVC video, BLE QuickConnect, Wi-Fi, session engine"
+description = "Cometa: DJI Neo 1 flight core — DUML, SWUDP, WLM 0x51, HEVC video, BLE QuickConnect, Wi-Fi, driver trait"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -24,7 +24,6 @@ tokio.workspace = true
 chrono.workspace = true
 ort.workspace = true
 image.workspace = true
-
 [target.'cfg(windows)'.dependencies]
 # Lector del HID de fabricante de la Legion (legion_hid.rs), solo Windows.
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }

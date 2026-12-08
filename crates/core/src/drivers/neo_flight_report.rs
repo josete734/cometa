@@ -11,7 +11,7 @@ use crate::logbuf::Level;
 use crate::telemetry::fmt_clock;
 
 #[cfg(test)]
-#[path = "flight_report_tests.rs"]
+#[path = "neo_flight_report_tests.rs"]
 #[allow(clippy::module_inception)] // tests del módulo homónimo, en fichero propio
 pub(crate) mod flight_report_tests;
 
@@ -50,7 +50,7 @@ impl FlightReport {
     /// Máximos de vuelo reutilizados del FlightStats del vuelo en curso; si no
     /// hay vuelo activo, del último OSD visto (aproximación de fin de sesión).
     pub(super) fn from_engine(
-        eng: &crate::session::Engine,
+        eng: &crate::drivers::neo::Engine,
         sightings: Option<(usize, Option<f64>)>,
     ) -> Self {
         let st = &eng.st;

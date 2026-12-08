@@ -3,6 +3,17 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.3.0] — 2026-12-08
+
+### Añadido
+- **Rebranding "Cometa"**: el nombre corto es Cometa a secas (sin RS). El paquete,
+  el binario y la carpeta de datos `cometa-rs` se mantienen como alias de
+  compatibilidad para no perder datos de campo ya guardados.
+- **Arquitectura multi-drone**: nuevo trait `DroneDriver` en `crates/core/src/driver.rs`
+  (capacidades opcionales: telemetría, sticks, comandos, vídeo, failsafes). El driver
+  DJI Neo 1 (el único verificado en campo) vive ahora en `drivers/neo.rs`; los drivers
+  Betaflight/MSP y MAVLink entran como stubs tipados para v0.3.1+.
+
 ## [0.2.0] — 2026-12-08
 
 ### Añadido

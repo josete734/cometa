@@ -1,10 +1,8 @@
 #[cfg(test)]
 mod flight_report_tests {
-    use crate::logbuf::Level;
-    use crate::session::flight_report::FlightReport;
-    use crate::session::{
-        Battery, Controls, Engine, FlightStats, Link, LogSink, MediaState, Shared, State,
-        VideoStream, VideoWorker,
+    use crate::drivers::neo::{
+        flight_report::FlightReport, Battery, Controls, Engine, FlightStats, Level, Link, LogSink,
+        MediaState, Shared, State, VideoStream, VideoWorker,
     };
     use crate::sticks::NullSticks;
     use std::sync::atomic::AtomicBool;

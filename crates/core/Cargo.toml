@@ -29,6 +29,12 @@ hidapi = { version = "2.6.7", default-features = false, features = ["windows-nat
 # Lectura de credenciales del dron por USB-C (cred_usb.rs), solo Windows.
 nusb = "0.2"
 windows-sys.workspace = true
+windows = { version = "0.62", features = [
+  "Devices_Bluetooth",
+  "Devices_Enumeration",
+  "Foundation",
+  "Storage_Streams",
+] }
 encoding_rs.workspace = true
 oem_cp.workspace = true
 

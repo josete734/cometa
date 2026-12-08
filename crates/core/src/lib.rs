@@ -5,6 +5,8 @@
 //! (QuickConnect), `wifi` (AP oculto), `session` (motor de sesión), `gamepad` (gilrs).
 
 pub mod ble;
+#[cfg(windows)]
+pub mod winrt_ble;
 pub mod cred;
 pub mod cred_usb;
 pub mod decode;

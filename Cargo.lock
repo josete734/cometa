@@ -569,6 +569,7 @@ dependencies = [
  "serde_json",
  "socket2",
  "tokio",
+ "windows",
  "windows-sys 0.101.0",
 ]
 

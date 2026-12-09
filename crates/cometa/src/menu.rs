@@ -391,10 +391,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 .corner_radius(CornerRadius::same(RADIUS_PANEL))
                 .inner_margin(egui::Margin::same(16))
                 .show(ui, |ui| {
-                    ScrollArea::vertical()
+                    let out = ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .scroll_bar_visibility(
-                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                            egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
                         )
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -408,7 +408,36 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                                 Tab::Fauna => fauna(app, ui),
                                 Tab::Assistant => assistant(app, ui),
                             }
+                            // Hueco para la franja de «Desplaza»: así el último
+                            // control puede subir por encima y no queda tapado.
+                            ui.add_space(40.0);
                         });
+                    // Barra siempre visible + degradado al pie cuando queda
+                    // contenido: antes la pantalla «terminaba» a media sección
+                    // y no había forma de saber que se podía arrastrar.
+                    let more = out.content_size.y > out.inner_rect.height() + 1.0;
+                    let below = out.inner_rect.bottom() < out.content_size.y + out.inner_rect.top();
+                    if more && below {
+                        let r = out.inner_rect;
+                        let h = 26.0;
+                        let band = Rect::from_min_max(
+                            Pos2::new(r.left(), r.bottom() - h),
+                            Pos2::new(r.right(), r.bottom()),
+                        );
+                        // Franja OPACA, no texto encima de texto: la primera
+                        // versión ponía «Desplaza» sobre «Opciones avanzadas» y
+                        // quedaba ilegible.
+                        let p = ui.painter_at(r);
+                        p.rect_filled(band, CornerRadius::ZERO, G1);
+                        p.hline(r.x_range(), band.top(), Stroke::new(1.0, G2));
+                        p.text(
+                            Pos2::new(band.center().x, band.center().y),
+                            Align2::CENTER_CENTER,
+                            "Desplaza para ver más",
+                            proportional(FONT_LABEL),
+                            MUT,
+                        );
+                    }
                 });
         },
     );
@@ -442,6 +471,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         );
         ui.add_space(space(1));
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             for (name, ok) in
                 format::pipeline_states(Some(&app.snapshot), &app.banner_stage, app.video_live)
             {
@@ -1101,6 +1131,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     // alargaba el scroll de AJUSTES sin aportar.
     widgets::section(ui, "Sesión", |ui| {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             if widgets::touch(
                 ui,
                 Vec2::new(160.0, CONTROL_H_LG),
@@ -1210,6 +1241,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                         _ => RED_HI,
                     };
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().interact_size.y = 18.0;
                         ui.spacing_mut().item_spacing.x = 6.0;
                         ui.label(
                             egui::RichText::new(&line.stamp)
@@ -1227,6 +1259,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     });
     ui.add_space(space(1));
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
         for (label, sub) in [
             ("COPIAR", "al portapapeles"),
             ("GUARDAR", "diagnóstico .txt"),
@@ -1783,6 +1816,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         .color(TXT),
                 );
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
                     for d in &cat.models {
                         let sel = app.settings.fauna_model.full_label() == d.spec.id
                             || app.settings.fauna_model.label() == d.spec.display_name;
@@ -1878,6 +1912,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         let clases = cometa_core::detect::DetectorClasses::current();
         if !clases.is_empty() {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.label(
                     egui::RichText::new("Detecciones")
                         .font(proportional(FONT_LABEL))
@@ -2002,6 +2037,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         app.llm_models
             .ensure_fetched(s.llm_provider, &s.llm_api_key_env);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             ui.label(
                 egui::RichText::new("MODELO")
                     .font(proportional(FONT_LABEL))

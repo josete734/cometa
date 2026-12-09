@@ -330,6 +330,10 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
 }
 
 /// Etiqueta + explicación + valor numérico con − / +.
+///
+/// El visor central NO es un slider: antes era una barra vacía con `Sense::hover`
+/// que invitaba a arrastrar y no hacía nada. Ahora se arrastra de verdad, con
+/// el mismo redondeo que los botones, y se ve la posición dentro del rango.
 #[allow(clippy::too_many_arguments)]
 pub fn stepper(
     ui: &mut Ui,
@@ -361,31 +365,72 @@ pub fn stepper(
         if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
             changed = Some((value - step).clamp(lo, hi));
         }
-        let (rect, _) = ui.allocate_exact_size(
+        let (rect, resp) = ui.allocate_exact_size(
             Vec2::new((avail - 2.0 * (bw + 12.0)).max(40.0), h),
-            Sense::hover(),
+            Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
+        let hovered = resp.hovered() || resp.dragged();
         painter.rect(
             rect,
             CornerRadius::same(RADIUS),
-            G0,
-            Stroke::new(1.0, G2),
+            if hovered { G3 } else { G0 },
+            Stroke::new(1.0, if hovered { LINE } else { G2 }),
             StrokeKind::Inside,
         );
+        // Riel de posición: dice de un vistazo dónde está el valor en el rango.
+        let frac = ((value - lo) / (hi - lo).max(f64::EPSILON)).clamp(0.0, 1.0) as f32;
+        let rail = Rect::from_min_max(
+            Pos2::new(rect.left() + 10.0, rect.bottom() - 7.0),
+            Pos2::new(rect.right() - 10.0, rect.bottom() - 4.0),
+        );
+        painter.rect_filled(rail, CornerRadius::same(RADIUS_SM), G2);
+        if frac > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    rail.min,
+                    Pos2::new(rail.left() + rail.width() * frac, rail.max.y),
+                ),
+                CornerRadius::same(RADIUS_SM),
+                ACCENT,
+            );
+        }
         painter.text(
-            rect.center(),
+            Pos2::new(rect.center().x, rect.center().y - 3.0),
             Align2::CENTER_CENTER,
             fmt(value),
             mono_bold(FONT_TITLE),
             TXT,
         );
+        if resp.dragged() {
+            if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                let t = ((pos.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0) as f64;
+                // Se redondea al mismo paso que los botones: sin esto el
+                // arrastre producía valores con decimales que nadie pidió.
+                let raw = lo + t * (hi - lo);
+                let v = snap_to_step(raw, lo, hi, step);
+                if (v - value).abs() > step / 2.0 {
+                    changed = Some(v);
+                }
+            }
+        }
+        if hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
         if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
             changed = Some((value + step).clamp(lo, hi));
         }
     });
     ui.add_space(6.0);
     changed
+}
+
+/// Valor de arrastre redondeado al paso del stepper y dentro del rango.
+fn snap_to_step(raw: f64, lo: f64, hi: f64, step: f64) -> f64 {
+    if step <= 0.0 {
+        return raw.clamp(lo, hi);
+    }
+    (((raw - lo) / step).round() * step + lo).clamp(lo, hi)
 }
 
 /// Interruptor SÍ/NO grande a la derecha.
@@ -654,4 +699,21 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
         bottom + Vec2::new(-8.0, 5.5) * s,
     ];
     painter.add(Shape::line(tail, Stroke::new(2.0 * s / 5.0, ACCENT)));
+}
+
+#[cfg(test)]
+mod stepper_tests {
+    use super::snap_to_step;
+    /// El arrastre redondea al mismo paso que los botones. Sin esto daba
+    /// valores con decimales que el usuario no había pedido.
+    #[test]
+    fn dragging_lands_on_a_step() {
+        assert_eq!(snap_to_step(63.4, 20.0, 100.0, 5.0), 65.0);
+        assert_eq!(snap_to_step(61.0, 20.0, 100.0, 5.0), 60.0);
+        // Extremos: nunca fuera del rango.
+        assert_eq!(snap_to_step(999.0, 20.0, 100.0, 5.0), 100.0);
+        assert_eq!(snap_to_step(-50.0, 20.0, 100.0, 5.0), 20.0);
+        // Paso inválido no divide por cero.
+        assert_eq!(snap_to_step(55.0, 20.0, 100.0, 0.0), 55.0);
+    }
 }

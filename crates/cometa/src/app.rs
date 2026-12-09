@@ -2838,18 +2838,18 @@ impl CometaApp {
                 *color,
             );
             if !unit.is_empty() {
-                // El dato secundario se recorta al hueco que queda en la celda:
-                // «sin home» ya se salía a la derecha y pisaba el pie.
+                // El dato secundario solo se pinta si cabe entero: elidido
+                // («ho…») no comunica nada, y antes se salía de la celda.
                 let room = (cell.right() - 10.0 - (cell.left() + 10.0 + vw + 4.0)).max(0.0);
                 let unit_font = mono(FONT_LABEL);
-                let shown = theme_elide(ui, unit, &unit_font, room);
-                p.text(
-                    Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y),
-                    Align2::LEFT_BOTTOM,
-                    shown,
-                    unit_font,
-                    MUT,
-                );
+                let galley_u = p.layout_no_wrap((*unit).to_string(), unit_font.clone(), MUT);
+                if galley_u.size().x <= room {
+                    p.galley(
+                        Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y - galley_u.size().y),
+                        galley_u,
+                        MUT,
+                    );
+                }
             }
         }
         // Bloque del mando: dos cruces + qué se está enviando, alineado con el

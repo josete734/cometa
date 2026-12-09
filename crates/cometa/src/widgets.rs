@@ -199,6 +199,78 @@ pub fn paint_chip(
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
 }
 
+/// Chip de estado del topbar: mismo relleno/borde que `paint_chip`, más un
+/// icono opcional y recorte del texto si no cabe. Antes había TRES pintores
+/// distintos de chip (menú, topbar, HUD) con radios y reglas diferentes.
+pub fn paint_chip_state(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    tone: Tone,
+    icon: Option<&str>,
+    max_w: f32,
+) {
+    let (fill, line, fg) = tone.colors();
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    let font = head(FONT_LABEL);
+    let icon_w = if icon.is_some() { 16.0 } else { 0.0 };
+    let room = (max_w - 16.0 - icon_w).max(20.0);
+    let shown = elide(ui, text, &font, room);
+    let galley = painter.layout_no_wrap(shown, font, fg);
+    let total = icon_w + galley.size().x;
+    let start = rect.center().x - total / 2.0;
+    if let Some(name) = icon {
+        self::icon(
+            &painter,
+            name,
+            Pos2::new(start + 6.0, rect.center().y),
+            12.0,
+            fg,
+        );
+    }
+    painter.galley(
+        Pos2::new(start + icon_w, rect.center().y - galley.size().y / 2.0),
+        galley,
+        fg,
+    );
+}
+
+/// Lista de comprobación con marca, color y texto por fila. Estaba copiada
+/// literalmente en CONEXIÓN (menu.rs) y en la tarjeta central (app.rs), con las
+/// mismas constantes mágicas (18/4 px) en las dos: un sitio, una verdad.
+pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
+    use crate::format::CheckState;
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (item, state) in items {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(state.mark())
+                        .font(mono_bold(FONT_SMALL))
+                        .color(state.color()),
+                );
+                ui.label(
+                    egui::RichText::new(item)
+                        .font(proportional(FONT_SMALL))
+                        .color(if *state == CheckState::Pending {
+                            MUT
+                        } else {
+                            TXT
+                        }),
+                );
+            });
+        }
+    });
+}
+
 /// Título de bloque discreto con filete. Los títulos van en mayúsculas,
 /// mono pequeño y con el gris secundario (legible sobre cualquier fondo).
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -324,6 +396,18 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
 
 /// Selector de una opción entre varias.
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, options: &[(String, T)], value: T) -> Option<T> {
+    segmented_sized(ui, options, value, 104.0, TOUCH_MIN)
+}
+
+/// Igual que `segmented`, con ancho y alto: los selectores de la app tienen
+/// etiquetas de longitudes muy distintas y algunos van más compactos.
+pub fn segmented_sized<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    options: &[(String, T)],
+    value: T,
+    item_w: f32,
+    item_h: f32,
+) -> Option<T> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         for (label, val) in options {
@@ -334,7 +418,7 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, options: &[(String, T)], valu
             };
             if touch(
                 ui,
-                Vec2::new(104.0, TOUCH_MIN),
+                Vec2::new(item_w, item_h),
                 label,
                 "",
                 kind,

@@ -385,6 +385,28 @@ impl CometaApp {
     // Estado por frame
     // ------------------------------------------------------------------
 
+    /// Escala global de la UI: el HUD crecía con la ventana pero la barra, los
+    /// raíles y las fuentes se quedaban en píxeles fijos, así que a 2560x1600
+    /// el cockpit quedaba diminuto alrededor de un HUD enorme. Un único
+    /// `zoom_factor` de egui escala TODO (texto, paddings, layout) a la vez.
+    ///
+    /// El tamaño real en puntos es `screen_rect * zoom_actual`, que NO depende
+    /// del zoom (el SO reparte lo mismo entre más o menos puntos). Así el
+    /// cálculo converge en un frame y es idempotente; usar el tamaño pedido en
+    /// su lugar recortaba la UI cuando la pantalla era menor que la ventana.
+    fn apply_ui_scale(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+        let logical = ctx.viewport_rect().size() * zoom;
+        if logical.x < 1.0 || logical.y < 1.0 {
+            return;
+        }
+        // Referencia: la ventana de diseño de 1280x800 (Legion Go rotada).
+        let factor = (logical.x / 1280.0).min(logical.y / 800.0).max(1.0);
+        if (factor - zoom).abs() > 0.01 {
+            ctx.set_zoom_factor(factor);
+        }
+    }
+
     fn pre_frame(&mut self, ctx: &egui::Context) {
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
@@ -394,6 +416,7 @@ impl CometaApp {
             // Por si el fullscreen nativo tarda: cubrir de todos modos.
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
+        self.apply_ui_scale(ctx);
         self.tick_detection();
         // Banner del hilo de conexión.
         let (stage, text) = self.controller.banner();
@@ -1131,6 +1154,33 @@ impl CometaApp {
         self.controller
             .log
             .info(&format!("[ui] ajustes: {}", self.settings.summary()));
+        // En vuelo, un cambio de límites o de respuesta se aplica al momento:
+        // el piloto tiene que saberlo, no descubrirlo por el comportamiento.
+        if self.menu_open && (self.flying() || self.snapshot.motors_running()) {
+            let vuelo = [
+                ("gain", "ganancia"),
+                ("expo", "expo"),
+                ("deadzone", "zona muerta"),
+                ("batt_land_soc", "batería de aterrizaje"),
+                ("geofence_dist_m", "distancia de geocerca"),
+                ("geofence_alt_m", "altura de geocerca"),
+            ];
+            let cambiado = vuelo.iter().find_map(|(campo, nombre)| {
+                // Comparación directa, sin serializar: settings ya está en memoria.
+                let igual = match *campo {
+                    "gain" => before.gain == self.settings.gain,
+                    "expo" => before.expo == self.settings.expo,
+                    "deadzone" => before.deadzone == self.settings.deadzone,
+                    "batt_land_soc" => before.batt_land_soc == self.settings.batt_land_soc,
+                    "geofence_dist_m" => before.geofence_dist_m == self.settings.geofence_dist_m,
+                    _ => before.geofence_alt_m == self.settings.geofence_alt_m,
+                };
+                (!igual).then_some(*nombre)
+            });
+            if let Some(nombre) = cambiado {
+                self.toast(format!("«{nombre}» aplicado en vuelo"), Tone::Warn);
+            }
+        }
     }
 
     pub fn copy_log(&mut self, ctx: &egui::Context) {
@@ -2867,30 +2917,7 @@ impl CometaApp {
                                     }
                                 });
                                 ui.add_space(10.0);
-                                ui.scope(|ui| {
-                                    ui.spacing_mut().interact_size.y = 18.0;
-                                    ui.spacing_mut().item_spacing.y = 4.0;
-                                    for (item, state) in &steps {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(state.mark())
-                                                    .font(mono_bold(FONT_SMALL))
-                                                    .color(state.color()),
-                                            );
-                                            ui.label(
-                                                RichText::new(item)
-                                                    .font(proportional(FONT_SMALL))
-                                                    .color(
-                                                        if *state == format::CheckState::Pending {
-                                                            MUT
-                                                        } else {
-                                                            TXT
-                                                        },
-                                                    ),
-                                            );
-                                        });
-                                    }
-                                });
+                                widgets::checklist(ui, &steps);
                             });
                         ui.add_space(space(1));
                         match mode {
@@ -3169,30 +3196,7 @@ fn draw_hold_ring(ui: &Ui, rect: Rect, progress: f64) {
 }
 
 fn paint_chip_icon(ui: &Ui, rect: Rect, text: &str, tone: Tone, icon: Option<&str>) {
-    let (fill, line, fg) = tone.colors();
-    let p = ui.painter_at(rect);
-    p.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(1.0, line),
-        StrokeKind::Inside,
-    );
-    let font = head(FONT_LABEL);
-    let icon_w = if icon.is_some() { 16.0 } else { 0.0 };
-    let room = (rect.width() - 16.0 - icon_w).max(20.0);
-    let shown = theme_elide(ui, text, &font, room);
-    let galley = p.layout_no_wrap(shown, font, fg);
-    let total = icon_w + galley.size().x;
-    let start = rect.center().x - total / 2.0;
-    if let Some(name) = icon {
-        widgets::icon(&p, name, Pos2::new(start + 6.0, rect.center().y), 12.0, fg);
-    }
-    p.galley(
-        Pos2::new(start + icon_w, rect.center().y - galley.size().y / 2.0),
-        galley,
-        fg,
-    );
+    widgets::paint_chip_state(ui, rect, text, tone, icon, rect.width());
 }
 
 fn theme_elide(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> String {
@@ -3385,11 +3389,18 @@ mod tests {
         assert_eq!(dpad_edge_dir(XINPUT_DPAD_RIGHT), Some("right"));
         assert_eq!(dpad_edge_dir(XINPUT_A), None);
 
-        assert_eq!(Tab::Connection.next(), Tab::Settings);
+        // La cruceta recorre el orden AGRUPADO de la nav (OPERAR → REVISAR →
+        // SISTEMA), no el orden histórico de las F-keys.
+        assert_eq!(Tab::Connection.next(), Tab::Pad);
         assert_eq!(Tab::Pad.next(), Tab::Fauna);
-        assert_eq!(Tab::Fauna.next(), Tab::Assistant);
+        assert_eq!(Tab::Fauna.next(), Tab::Log); // OPERAR → REVISAR
+        assert_eq!(Tab::Replay.next(), Tab::Settings); // REVISAR → SISTEMA
         assert_eq!(Tab::Assistant.next(), Tab::Connection);
         assert_eq!(Tab::Connection.prev(), Tab::Assistant);
-        assert_eq!(Tab::Fauna.prev(), Tab::Pad);
+        assert_eq!(Tab::Settings.prev(), Tab::Replay);
+        // Y las F-keys NO se movieron: F1 conexión, F3 registro, F7 asistente.
+        assert_eq!(Tab::from_fkey(1), Tab::Connection);
+        assert_eq!(Tab::from_fkey(3), Tab::Log);
+        assert_eq!(Tab::from_fkey(7), Tab::Assistant);
     }
 }

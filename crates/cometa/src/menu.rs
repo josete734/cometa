@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::app::CometaApp;
 use crate::controller::ConnectKind;
-use crate::format::{self, CheckState};
+use crate::format;
 use crate::theme::{space, *};
 use crate::widgets::{self, Kind};
 
@@ -113,6 +113,19 @@ impl Tab {
         Tab::Assistant,
     ];
 
+    /// Orden de la nav, agrupado por momento de vuelo. Es SOLO visual: las
+    /// F1-F7 salen de `ALL` (memoria muscular intacta). Sin esto las cabeceras
+    /// de grupo se repetían, porque `ALL` intercala los grupos.
+    pub(crate) const NAV: [Tab; 7] = [
+        Tab::Connection,
+        Tab::Pad,
+        Tab::Fauna,
+        Tab::Log,
+        Tab::Replay,
+        Tab::Settings,
+        Tab::Assistant,
+    ];
+
     fn label(self) -> &'static str {
         match self {
             Tab::Connection => "CONEXIÓN",
@@ -125,14 +138,24 @@ impl Tab {
         }
     }
 
+    /// Grupo de la nav: se muestra como cabecera entre pestañas. El orden del
+    /// enum NO cambia (las F1-F7 son memoria muscular), solo se rotula.
+    pub fn group(self) -> &'static str {
+        match self {
+            Tab::Connection | Tab::Pad | Tab::Fauna => "OPERAR",
+            Tab::Log | Tab::Replay => "REVISAR",
+            Tab::Settings | Tab::Assistant => "SISTEMA",
+        }
+    }
+
     pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
+        let i = Self::NAV.iter().position(|&t| t == self).unwrap_or(0);
+        Self::NAV[(i + 1) % Self::NAV.len()]
     }
 
     pub fn prev(self) -> Self {
-        let i = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
-        Self::ALL[(i + Self::ALL.len() - 1) % Self::ALL.len()]
+        let i = Self::NAV.iter().position(|&t| t == self).unwrap_or(0);
+        Self::NAV[(i + Self::NAV.len() - 1) % Self::NAV.len()]
     }
 
     /// Tecla de función que abre esta pestaña (1..7); None = pestaña sin F-key.
@@ -236,7 +259,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
         Pos2::new(nav.right(), (close_rect.top() - close_gap).max(nav.top())),
     );
     let needed =
-        Tab::ALL.len() as f32 * TAB_ITEM_H + (Tab::ALL.len().saturating_sub(1)) as f32 * SPACE_2;
+        Tab::NAV.len() as f32 * TAB_ITEM_H + (Tab::NAV.len().saturating_sub(1)) as f32 * SPACE_2;
     let clipped = needed > tabs_area.height();
     let tabs_rect = if clipped {
         Rect::from_min_max(
@@ -279,7 +302,19 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let w = ui.available_width();
-                    for tab in Tab::ALL {
+                    let mut group = "";
+                    for tab in Tab::NAV {
+                        // Cabecera la primera vez que aparece cada grupo.
+                        if tab.group() != group {
+                            group = tab.group();
+                            ui.add_space(SPACE_1);
+                            ui.label(
+                                egui::RichText::new(group)
+                                    .font(mono_bold(FONT_LABEL))
+                                    .color(DIM),
+                            );
+                            ui.add_space(SPACE_1);
+                        }
                         let kind = if app.menu_tab == tab {
                             Kind::Selected
                         } else {
@@ -396,28 +431,10 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
         ui.add_space(space(1));
-        ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = 18.0;
-            ui.spacing_mut().item_spacing.y = 4.0;
-            for (item, state) in format::checklist_items(Some(&app.snapshot), &app.banner_stage) {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(state.mark())
-                            .font(mono_bold(FONT_SMALL))
-                            .color(state.color()),
-                    );
-                    ui.label(
-                        egui::RichText::new(item)
-                            .font(proportional(FONT_SMALL))
-                            .color(if state == CheckState::Pending {
-                                MUT
-                            } else {
-                                TXT
-                            }),
-                    );
-                });
-            }
-        });
+        widgets::checklist(
+            ui,
+            &format::checklist_items(Some(&app.snapshot), &app.banner_stage),
+        );
     });
     ui.add_space(SPACE_3);
     widgets::section(ui, "CONECTAR", |ui| {
@@ -825,35 +842,27 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                 .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
-        ui.horizontal_wrapped(|ui| {
-            for (label, key, value) in [
-                ("THROTTLE", 0, s.invert_throttle),
-                ("YAW", 1, s.invert_yaw),
-                ("PITCH", 2, s.invert_pitch),
-                ("ROLL", 3, s.invert_roll),
-            ] {
-                let kind = if value { Kind::Selected } else { Kind::Normal };
-                if widgets::touch(
-                    ui,
-                    Vec2::new(120.0, CONTROL_H),
-                    label,
-                    "",
-                    kind,
-                    11.0,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.edit_settings(|st| match key {
-                        0 => st.invert_throttle = !st.invert_throttle,
-                        1 => st.invert_yaw = !st.invert_yaw,
-                        2 => st.invert_pitch = !st.invert_pitch,
-                        _ => st.invert_roll = !st.invert_roll,
-                    });
-                }
+        // Cuatro ejes independientes (no es "elige uno"): cada uno es su propio
+        // interruptor, elegido con el componente de switch de la casa.
+        for (label, desc, actual) in [
+            (
+                "Invertir throttle",
+                "El eje de gas hacia arriba empuja hacia abajo",
+                s.invert_throttle,
+            ),
+            ("Invertir yaw", "Gira al revés", s.invert_yaw),
+            ("Invertir pitch", "Cabeceo al revés", s.invert_pitch),
+            ("Invertir roll", "Alabeo al revés", s.invert_roll),
+        ] {
+            if let Some(v) = widgets::switch(ui, label, desc, actual) {
+                app.edit_settings(|st| match label {
+                    "Invertir throttle" => st.invert_throttle = v,
+                    "Invertir yaw" => st.invert_yaw = v,
+                    "Invertir pitch" => st.invert_pitch = v,
+                    _ => st.invert_roll = v,
+                });
             }
-        });
+        }
     });
 }
 
@@ -1096,45 +1105,34 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
-        ui.horizontal_wrapped(|ui| {
-            for p in cometa_core::settings::LlmProvider::ALL {
-                let sel = s.llm_provider == p;
-                let kind = if sel { Kind::Selected } else { Kind::Normal };
-                if widgets::touch(
-                    ui,
-                    Vec2::new(150.0, CONTROL_H),
-                    p.label(),
-                    "",
-                    kind,
-                    11.0,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    let provider = p;
-                    app.edit_settings(|st| {
-                        if st.llm_provider != provider {
-                            st.llm_provider = provider;
-                            st.llm_model.clear(); // modelo de otro proveedor no vale
-                        }
-                    });
-                    app.llm_model_input.clear();
-                    app.llm_model_synced_for = Some(provider);
-                    app.llm_key_input.clear();
-                    app.llm_key_saved_flash = None;
-                    *app.llm_models.error.lock().unwrap() = None;
-                    // La lista del proveedor anterior no puede seguir ofreciéndose.
-                    app.llm_models.models.lock().unwrap().clear();
-                    *app.llm_models.fetched_for.lock().unwrap() = None;
-                }
+        let provs: Vec<(String, cometa_core::settings::LlmProvider)> =
+            cometa_core::settings::LlmProvider::ALL
+                .into_iter()
+                .map(|p| (p.label().to_string(), p))
+                .collect();
+        if let Some(provider) =
+            widgets::segmented_sized(ui, &provs, s.llm_provider, 150.0, CONTROL_H)
+        {
+            if provider != s.llm_provider {
+                app.edit_settings(|st| {
+                    st.llm_provider = provider;
+                    st.llm_model.clear(); // modelo de otro proveedor no vale
+                });
+                app.llm_model_input.clear();
+                app.llm_model_synced_for = Some(provider);
+                app.llm_key_input.clear();
+                app.llm_key_saved_flash = None;
+                *app.llm_models.error.lock().unwrap() = None;
+                // La lista del proveedor anterior no puede seguir ofreciéndose.
+                app.llm_models.models.lock().unwrap().clear();
+                *app.llm_models.fetched_for.lock().unwrap() = None;
             }
-        });
+        }
         if let cometa_core::settings::LlmProvider::None = s.llm_provider {
             ui.label(
                 egui::RichText::new(
-                    "Elige Ollama para uso local sin clave, o OpenAI/Anthropic con una \
-                     API key en una variable de entorno.",
+                    "Elige Ollama para uso local sin clave, o cualquier proveedor de \
+                     la nube pegando la API key más abajo.",
                 )
                 .font(proportional(FONT_SMALL))
                 .color(MUT),
@@ -1364,34 +1362,18 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             );
         });
     });
-    ui.horizontal_wrapped(|ui| {
-        for filter in [
-            LogFilter::All,
-            LogFilter::Info,
-            LogFilter::Warn,
-            LogFilter::Error,
-        ] {
-            let kind = if app.log_filter == filter {
-                Kind::Selected
-            } else {
-                Kind::Normal
-            };
-            if widgets::touch(
-                ui,
-                Vec2::new(92.0, CONTROL_H_SM),
-                filter.label(),
-                "",
-                kind,
-                11.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.log_filter = filter;
-            }
-        }
-    });
+    let filtros: Vec<(String, LogFilter)> = [
+        LogFilter::All,
+        LogFilter::Info,
+        LogFilter::Warn,
+        LogFilter::Error,
+    ]
+    .into_iter()
+    .map(|f| (f.label().to_string(), f))
+    .collect();
+    if let Some(f) = widgets::segmented_sized(ui, &filtros, app.log_filter, 92.0, CONTROL_H_SM) {
+        app.log_filter = f;
+    }
     ui.add_space(space(1));
     // Reserva espacio para el margen del marco (12 px) + separación (6 px) + fila de botones (46 px) + margen inferior.
     let body_h = (ui.available_height() - 80.0).max(120.0);
@@ -2301,6 +2283,34 @@ mod tests {
         }
         assert_eq!(Tab::from_fkey(0), Tab::Connection);
         assert_eq!(Tab::from_fkey(42), Tab::Assistant);
+    }
+
+    /// La nav agrupa por momento de vuelo, pero las F-keys salen de `ALL`:
+    /// reordenar `NAV` no puede moverlas (el piloto las tiene memorizadas).
+    #[test]
+    fn nav_groups_but_fkeys_stay_put() {
+        // Misma lista, otro orden: nada puede perderse ni duplicarse.
+        let mut a = Tab::ALL.to_vec();
+        let mut n = Tab::NAV.to_vec();
+        a.sort_by_key(|t| format!("{t:?}"));
+        n.sort_by_key(|t| format!("{t:?}"));
+        assert_eq!(a, n, "NAV y ALL deben tener las mismas pestañas");
+        // Las F-keys siguen el orden histórico de ALL.
+        assert_eq!(Tab::from_fkey(1), Tab::Connection);
+        assert_eq!(Tab::from_fkey(3), Tab::Log);
+        assert_eq!(Tab::from_fkey(7), Tab::Assistant);
+        // Y los grupos aparecen en bloques contiguos en NAV (sin repetir cabecera).
+        let mut last = "";
+        let mut seen = Vec::new();
+        for t in Tab::NAV {
+            if t.group() != last {
+                last = t.group();
+                seen.push(last);
+            }
+        }
+        let mut sorted = seen.clone();
+        sorted.dedup();
+        assert_eq!(seen, sorted, "un grupo no puede reaparecer: {seen:?}");
     }
 
     #[test]

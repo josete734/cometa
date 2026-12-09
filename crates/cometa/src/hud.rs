@@ -331,8 +331,11 @@ fn draw_toast_at(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32, 
     let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
     // Sin menú: arriba, donde no tapa los botones del bottom bar. Con el menú
     // abierto: abajo del todo, porque arriba se comería el título de la pestaña.
+    // Arriba, el toast se comía el título de la pestaña; abajo del todo, el
+    // último control del panel (LIMPIAR CHAT, botones de REGISTRO). Se deja
+    // justo por ENCIMA del pie del contenido, sin tapar ninguno de los dos.
     let cy = if bottom {
-        (rect.bottom() - 24.0 * k).max(rect.top() + 66.0)
+        (rect.bottom() - size.y / 2.0 - 12.0 * k).max(rect.top() + 66.0 + size.y / 2.0)
     } else {
         (rect.top() + 56.0 * k).max(rect.top() + 66.0)
     };

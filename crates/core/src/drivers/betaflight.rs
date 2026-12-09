@@ -628,6 +628,10 @@ fn run_engine(
     let session_t0 = Instant::now();
     let mut last_tick = Instant::now();
     let mut land_hold = false;
+    // El parser vive FUERA del bucle: si se recreaba en cada vuelta, una trama
+    // partida entre dos read() se perdía y el siguiente byte se interpretaba
+    // como inicio de trama.
+    let mut parser = msp::MspParser::from_fc();
 
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
@@ -635,7 +639,6 @@ fn run_engine(
         // --- RX: drain no bloqueante del buffer del puerto (timeout serial 10 ms)
         {
             let mut buf = [0u8; 256];
-            let mut parser = msp::MspParser::from_fc();
             loop {
                 match port.read(&mut buf) {
                     Ok(0) | Err(_) => break,
@@ -674,6 +677,7 @@ fn run_engine(
                 Some(p) => (p.lx, p.ly, p.rx, p.ry),
                 None => (keys[0], keys[1], keys[2], keys[3]),
             };
+            let armed = tele.armed;
             let c = shared.controls.lock().unwrap();
             let chans = stick_channels(
                 lx,
@@ -686,6 +690,7 @@ fn run_engine(
                 c.invert,
                 land_hold,
                 c.dry,
+                armed,
             );
             drop(c);
             let mut payload = Vec::with_capacity(8);
@@ -695,7 +700,8 @@ fn run_engine(
             if msp::send_versioned(port.as_mut(), Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
                 tx_packets.fetch_add(1, Ordering::Relaxed);
                 let mut s = shared.snapshot.lock().unwrap();
-                s.last_sticks = chans;
+                // last_sticks es AETR (4); el AUX de ARM no es un stick.
+                s.last_sticks.copy_from_slice(&chans[..4]);
             }
         }
 
@@ -748,9 +754,14 @@ fn stick_channels(
     invert: [bool; 4],
     land_hold: bool,
     dry: bool,
-) -> [u16; 4] {
+    armed_aux: bool,
+) -> [u16; 5] {
     if dry {
-        return msp::US_NEUTRAL_STICKS;
+        // SEGURO: sticks neutros y el AUX de ARM abajo (nunca mitad de tabla).
+        let mut out = [0u16; 5];
+        out[..4].copy_from_slice(&msp::US_NEUTRAL_STICKS);
+        out[4] = ARM_US_OFF;
+        return out;
     }
     let g = if sport_mode { 1.0 } else { gain };
     // El throttle no se escala con el gain de actitud (igual que el Neo):
@@ -773,6 +784,9 @@ fn stick_channels(
             throttle
         },
         if invert[3] { reflect(yaw) } else { yaw },
+        // 5º canal = AUX1 de ARM. Sin él, Betaflight lo rellena a 1500 y el
+        // dron se desarma a los pocos ms de armar.
+        if armed_aux { ARM_US_ON } else { ARM_US_OFF },
     ]
 }
 
@@ -922,6 +936,14 @@ fn publish(
     if tele.live(now) {
         s.stage = Stage::Live;
         s.authority = Some(LinkState::Granted);
+        // `control_ready()` exige serial_hex no vacío (era una condición del
+        // Neo): sin esto DESPEGAR se rechazaba siempre en un FC MSP. Se publica
+        // la variante de la controladora como identidad legible.
+        if s.serial_hex.is_empty() {
+            if let Some(id) = &tele.identity {
+                s.serial_hex = id.variant.clone();
+            }
+        }
     }
     s.osd = osd;
     s.osd_age_s = tele

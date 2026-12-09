@@ -603,26 +603,33 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
             return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
         }
     }
-    if let Some(home) = &snap.home {
-        if !home.homepoint_set {
+    // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
+    // vuela en acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para
+    // siempre.
+    let gps_dron = !matches!(snap.method.as_str(), "msp" | "mavlink");
+    if gps_dron {
+        if let Some(home) = &snap.home {
+            if !home.homepoint_set {
+                return Some("Sin home point: despega solo si no necesitas RTH".into());
+            }
+        } else {
             return Some("Sin home point: despega solo si no necesitas RTH".into());
         }
-    } else {
-        return Some("Sin home point: despega solo si no necesitas RTH".into());
     }
-    if osd.sats < 6 {
+    // Los gates de GPS solo aplican a un dron que depende de GPS para volver.
+    if gps_dron && osd.sats < 6 {
         return Some(format!(
             "GPS débil ({} satélites): el RTH puede fallar",
             osd.sats
         ));
     }
-    if osd.sats < need {
+    if gps_dron && osd.sats < need {
         return Some(format!(
             "GPS débil: {} sats (necesarios {need} estables 10 s)",
             osd.sats
         ));
     }
-    if snap.gps_streak_s < 10 {
+    if gps_dron && snap.gps_streak_s < 10 {
         return Some(format!(
             "GPS inestable: {} s racha (necesarios 10 s estables)",
             snap.gps_streak_s

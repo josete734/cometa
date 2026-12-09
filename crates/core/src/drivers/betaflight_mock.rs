@@ -459,33 +459,48 @@ mod verify {
         fc.stop();
     }
 
-    /// El mapping de sticks: eje [-1,1] → µs y land (throttle mínimo).
+    /// El mapping de sticks: eje [-1,1] → µs, land (throttle mínimo) y el AUX
+    /// de ARM como 5º canal (sin él Betaflight lo rellena a 1500 y desarma).
     #[test]
     fn stick_channels_map_axes_and_land() {
-        // eje 0 = centro de cada canal (1500 en los cuatro)
+        // eje 0 = centro de cada canal (1500 en los cuatro) + AUX de arm
         assert_eq!(
-            super::stick_channels(0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false),
-            [1500, 1500, 1500, 1500]
+            super::stick_channels(
+                0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, true
+            ),
+            [1500, 1500, 1500, 1500, super::ARM_US_ON]
         );
-        // sticks de banco (throttle abajo): ly -1 → throttle 1000
-        assert_eq!(
-            super::stick_channels(0.0, -1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false),
-            msp::US_NEUTRAL_STICKS
+        // el 5º canal sigue al estado armado: es lo que mantiene el dron armado
+        // entre frames (el bug era mandar solo 4 canales aquí).
+        let armado = super::stick_channels(
+            0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, true,
         );
+        let desarmado = super::stick_channels(
+            0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
+        );
+        assert_eq!(armado[4], super::ARM_US_ON);
+        assert_eq!(desarmado[4], super::ARM_US_OFF);
+        // throttle abajo (ly -1) → 1000 en el canal de gas
+        let ch = super::stick_channels(
+            0.0, -1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
+        );
+        assert_eq!(ch[2], msp::US_MIN);
         // throttle arriba (+1)
         let ch = super::stick_channels(
-            0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false,
+            0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
         );
         assert_eq!(ch[2], msp::US_MAX);
         // land: throttle al mínimo esté el stick donde esté
-        let ch =
-            super::stick_channels(0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], true, false);
-        assert_eq!(ch[2], msp::US_MIN);
-        // dry: neutros siempre (banca sin dron)
         let ch = super::stick_channels(
-            1.0, -1.0, 0.5, -0.5, 0.6, false, 0.0, [false; 4], false, true,
+            0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], true, false, false,
         );
-        assert_eq!(ch, msp::US_NEUTRAL_STICKS);
+        assert_eq!(ch[2], msp::US_MIN);
+        // dry (SEGURO): neutros y AUX abajo, nunca mitad de tabla
+        let ch = super::stick_channels(
+            1.0, -1.0, 0.5, -0.5, 0.6, false, 0.0, [false; 4], false, true, true,
+        );
+        assert_eq!(&ch[..4], &msp::US_NEUTRAL_STICKS);
+        assert_eq!(ch[4], super::ARM_US_OFF, "en SEGURO no se puede armar");
         // inversor de throttle: espejado alrededor de 1500
         let ch = super::stick_channels(
             0.0,
@@ -498,11 +513,11 @@ mod verify {
             [false, false, true, false],
             false,
             false,
+            false,
         );
-        assert_eq!(ch[2], msp::US_MIN);
+        assert_eq!(ch[2], 2 * msp::US_CENTER - msp::US_MAX);
     }
 
-    /// us_axis: bordes y centro.
     #[test]
     fn us_axis_bounds() {
         assert_eq!(msp::us_axis(0.0), 1500);

@@ -35,6 +35,10 @@ pub struct ChatState {
     stream: StreamState,
     /// Últimos errores (snackbar del chat).
     pub last_error: Option<String>,
+    /// El piloto pulsó PARAR: lo recibido se consolida UNA vez y lo que el hilo
+    /// siga escribiendo después se descarta (antes entraba como un mensaje
+    /// suelto más, partiendo la respuesta en dos).
+    stopped: bool,
 }
 
 impl ChatState {
@@ -73,6 +77,7 @@ impl ChatState {
             return;
         }
         self.draft.clear();
+        self.stopped = false;
         self.history.push(ChatLine {
             role: ChatRole::User,
             text,
@@ -160,6 +165,17 @@ impl ChatState {
     /// Corta el stream en curso (botón PARAR). El hilo terminará solo; lo que
     /// lleve escrito se conserva porque ya está en `partial`.
     pub fn stop(&mut self) {
+        // Consolidar lo recibido AQUÍ, no en el siguiente tick: así lo que el
+        // hilo siga escribiendo después se descarta sin partir la respuesta.
+        let p = self.partial();
+        if !p.is_empty() && !p.starts_with('⚠') {
+            self.history.push(ChatLine {
+                role: ChatRole::Assistant,
+                text: p,
+            });
+        }
+        *self.stream.partial.lock().unwrap() = String::new();
+        self.stopped = true;
         self.stream
             .running
             .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -181,18 +197,22 @@ impl ChatState {
             }
             self.scroll_to_bottom = true;
         } else {
+            // Tras PARAR, lo que el hilo siga escribiendo se descarta: la
+            // respuesta ya se consolidó en `stop()`.
+            if self.stopped {
+                *self.stream.partial.lock().unwrap() = String::new();
+                self.scroll_to_bottom = true;
+                return;
+            }
             // Consolidar: el hilo deja el texto final en partial.
             let p = self.partial();
             if !p.is_empty() {
                 if p.starts_with("⚠") {
                     self.last_error = Some(p.trim_start_matches('⚠').trim().to_string());
-                } else if self
-                    .history
-                    .last()
-                    .is_some_and(|l| l.role == ChatRole::Assistant)
-                {
-                    self.history.last_mut().unwrap().text = p;
                 } else {
+                    // SIEMPRE un mensaje nuevo. Antes, si el último era del
+                    // asistente, se SOBRESCRIBÍA: la respuesta anterior se
+                    // perdía del historial sin dejar rastro.
                     self.history.push(ChatLine {
                         role: ChatRole::Assistant,
                         text: p,
@@ -297,6 +317,41 @@ mod tests {
         });
         corto.trim_history();
         assert_eq!(corto.history.len(), 1);
+    }
+
+    /// PARAR a mitad: lo recibido se conserva como mensaje y NO se parte en
+    /// dos por lo que el hilo siga escribiendo después.
+    #[test]
+    fn stop_keeps_partial_once_and_ignores_the_rest() {
+        let mut st = ChatState::default();
+        st.history.push(ChatLine {
+            role: ChatRole::User,
+            text: "¿qué tal el enlace?".into(),
+        });
+        // El hilo ha escrito media respuesta y el piloto pulsa PARAR.
+        *st.stream.partial.lock().unwrap() = "El enlace va".into();
+        st.stream
+            .running
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        st.stop();
+        st.tick();
+        assert_eq!(st.history.len(), 2);
+        assert_eq!(st.history[1].text, "El enlace va");
+        assert_eq!(st.history[1].role, ChatRole::Assistant);
+        // El hilo (que aún vive) escribe más: no debe crear otro mensaje.
+        *st.stream.partial.lock().unwrap() = " bien, 12 ms.".into();
+        st.tick();
+        assert_eq!(st.history.len(), 2, "la respuesta no se parte en dos");
+        // Nueva pregunta: `send()` limpia `stopped`. El hilo anterior ya murió,
+        // así que `running` vuelve a false.
+        st.stopped = false;
+        st.stream
+            .running
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        *st.stream.partial.lock().unwrap() = "respuesta nueva".into();
+        st.tick();
+        assert_eq!(st.history.len(), 3);
+        assert_eq!(st.history[2].text, "respuesta nueva");
     }
 
     #[test]

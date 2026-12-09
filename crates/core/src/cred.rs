@@ -93,7 +93,12 @@ pub fn flights_dir() -> PathBuf {
     }
     let chosen = match FLIGHTS_OVERRIDE.lock().unwrap().clone() {
         Some(dir) => dir,
-        None => pick_flights_root(&removable_candidates(), &fallback_flights_dir()),
+        // COMETA_FLIGHTS fuerza la carpeta (capturas, demos y pruebas de campo
+        // con la unidad real desconectada).
+        None => match std::env::var_os("COMETA_FLIGHTS") {
+            Some(dir) => PathBuf::from(dir),
+            None => pick_flights_root(&removable_candidates(), &fallback_flights_dir()),
+        },
     };
     let _ = std::fs::create_dir_all(&chosen);
     *cached = Some(chosen.clone());

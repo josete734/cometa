@@ -1615,8 +1615,11 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
         }
     }
     ui.add_space(space(2));
-    // Avistamientos: se revisan aquí, con el vuelo. Antes colgaban de FAUNA,
-    // que es la pantalla de volar y marcar, no la de archivar.
+    // Vuelos guardados y avistamientos: se revisan aquí, con el vuelo. Antes
+    // los avistamientos colgaban de FAUNA (volar, no archivar) y los vuelos
+    // solo se podían ver saliendo al explorador del sistema.
+    flights_panel(app, ui);
+    ui.add_space(space(2));
     sightings_panel(app, ui);
 }
 
@@ -2096,6 +2099,137 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+/// Un fichero de un vuelo guardado: nombre, bytes y si es CSV de telemetría.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlightFile {
+    pub name: String,
+    pub bytes: u64,
+    pub is_csv: bool,
+    /// Fecha de modificación: es el único orden fiable. Los CSV llevan la fecha
+    /// en el nombre, pero los vídeos DJI_* no, así que ordenar por nombre los
+    /// mandaba al fondo aunque fueran de hoy.
+    pub modified: Option<std::time::SystemTime>,
+}
+
+/// Lista los ficheros de vuelo de una carpeta, del más reciente al más viejo.
+/// Separado de la UI para poder probarlo sin abrir una ventana: es lógica de
+/// disco (qué cuenta como vuelo) y ahí es donde se cuelan los errores.
+pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
+    let mut out: Vec<FlightFile> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let md = e.metadata().ok()?;
+            if !md.is_file() {
+                return None;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let is_csv = name.starts_with("telemetria-") && name.ends_with(".csv");
+            let is_video = name.starts_with("DJI_") || name.ends_with(".mp4");
+            (is_csv || is_video).then_some(FlightFile {
+                name,
+                bytes: md.len(),
+                is_csv,
+                modified: md.modified().ok(),
+            })
+        })
+        .collect();
+    // Más reciente primero por fecha del fichero; el nombre desempata.
+    out.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
+    out
+}
+
+/// Vuelos guardados: lista de la carpeta de vuelos con fecha y tamaño, y
+/// abrir un CSV directamente en REPLAY. Antes «CARPETA DE VUELOS» solo abría el
+/// explorador del sistema: para ver un vuelo había que salir de la app.
+fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
+    let dir = cometa_core::cred::flights_dir();
+    widgets::section(ui, "VUELOS GUARDADOS", |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(dir.display().to_string())
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+            );
+            if widgets::touch(
+                ui,
+                Vec2::new(140.0, CONTROL_H_SM),
+                "ABRIR CARPETA",
+                "",
+                Kind::Ghost,
+                FONT_SMALL,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.open_flights_dir();
+            }
+        });
+        ui.add_space(space(1));
+
+        let items = list_flights(&dir);
+        if items.is_empty() {
+            ui.label(
+                egui::RichText::new(
+                    "Aún no hay vuelos guardados. La telemetría CSV y los vídeos \
+                     aparecen aquí al grabar.",
+                )
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for f in items.iter().take(40) {
+                    let (name, bytes, es_csv) = (&f.name, &f.bytes, &f.is_csv);
+                    ui.horizontal(|ui| {
+                        // Un CSV vacío o recién creado mide <1 KB: decir "0 KB"
+                        // parece un fichero roto.
+                        let tam = match *bytes {
+                            0..=999 => format!("{bytes} B"),
+                            b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
+                            _ => format!("{:.1} MB", *bytes as f64 / (1024.0 * 1024.0)),
+                        };
+                        ui.label(
+                            egui::RichText::new(format!("{name}  ·  {tam}"))
+                                .font(mono(FONT_SMALL))
+                                .color(TXT),
+                        );
+                        if *es_csv
+                            && widgets::touch(
+                                ui,
+                                Vec2::new(96.0, CONTROL_H_SM),
+                                "VER",
+                                "",
+                                Kind::Normal,
+                                FONT_SMALL,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                        {
+                            match load_replay(&dir.join(name)) {
+                                Some(view) => {
+                                    app.replay = Some(view);
+                                    app.toast("Vuelo cargado en REPLAY", Tone::Ok);
+                                }
+                                None => app.toast(
+                                    "El CSV está vacío o no tiene el formato esperado",
+                                    Tone::Danger,
+                                ),
+                            }
+                        }
+                    });
+                }
+            });
+    });
+}
+
 /// Avistamientos de la sesión: lista de lo marcado (foto, miniatura y JSON con
 /// GPS). Vive en REVISAR, no en FAUNA: FAUNA es volar y marcar; esto es
 /// revisar lo ya guardado.
@@ -2384,6 +2518,68 @@ mod tests {
 
     /// Todo atajo que `handle_keys` implementa debe estar en la hoja ATAJOS:
     /// si no, el piloto no tiene dónde consultarlo (era el hallazgo de IA).
+    /// VUELOS: qué cuenta como vuelo y en qué orden. Es la lógica que decide
+    /// si el piloto encuentra sus ficheros, así que se prueba con disco real.
+    #[test]
+    fn flights_list_filters_and_sorts() {
+        let dir = std::env::temp_dir().join(format!("cometa-vuelos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, body) in [
+            ("telemetria-20260101-090000.csv", "a"),
+            ("telemetria-20261209-180000.csv", "bb"),
+            ("DJI_0001.mp4", "ccc"),
+            ("notas.txt", "x"),      // no es un vuelo: fuera
+            ("settings.json", "{}"), // tampoco
+        ] {
+            std::fs::write(dir.join(name), body).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("subcarpeta")).unwrap(); // no es fichero
+
+        let items = list_flights(&dir);
+        let nombres: Vec<&str> = items.iter().map(|f| f.name.as_str()).collect();
+        // Solo los ficheros de vuelo, y ninguno que no lo sea.
+        assert_eq!(items.len(), 3, "{nombres:?}");
+        assert!(!nombres.contains(&"notas.txt"));
+        assert!(!nombres.contains(&"settings.json"));
+        assert!(!nombres.contains(&"subcarpeta"));
+        // Ordenado por fecha del fichero, no por nombre: el vídeo DJI_* se
+        // escribió después, así que va delante de la telemetría vieja aunque
+        // alfabéticamente «DJI» < «telemetria».
+        let dji = nombres.iter().position(|n| *n == "DJI_0001.mp4").unwrap();
+        let viejo = nombres
+            .iter()
+            .position(|n| *n == "telemetria-20260101-090000.csv")
+            .unwrap();
+        assert!(
+            dji < viejo,
+            "el vídeo de hoy debe ir antes que el vuelo viejo: {nombres:?}"
+        );
+        // Solo los CSV se pueden abrir en REPLAY.
+        let csv = items
+            .iter()
+            .find(|f| f.name == "telemetria-20261209-180000.csv")
+            .unwrap();
+        assert!(csv.is_csv);
+        assert!(
+            !items
+                .iter()
+                .find(|f| f.name == "DJI_0001.mp4")
+                .unwrap()
+                .is_csv
+        );
+        // El tamaño se lee del disco.
+        assert_eq!(
+            items
+                .iter()
+                .find(|f| f.name == "DJI_0001.mp4")
+                .unwrap()
+                .bytes,
+            3
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn every_shortcut_is_documented() {
         let hoja = include_str!("menu.rs");

@@ -1326,6 +1326,11 @@ impl CometaApp {
         open_path(&cred::config_dir());
     }
 
+    /// Abre la carpeta donde viven los vuelos (CSV, vídeos, avistamientos).
+    pub fn open_flights_dir(&mut self) {
+        open_path(&cred::flights_dir());
+    }
+
     pub fn pick_replay(&mut self) {
         let file = rfd::FileDialog::new()
             .set_title("Abrir telemetría CSV")

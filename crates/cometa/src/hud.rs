@@ -309,12 +309,17 @@ fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32
 }
 
 /// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).
-pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone) {
+/// Con el menú abierto va ABAJO: arriba taparía el título de la pestaña.
+pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone, bottom: bool) {
     let k = (rect.height() / 600.0).clamp(0.6, 2.5);
-    draw_toast_scaled(painter, rect, text, tone, k);
+    draw_toast_at(painter, rect, text, tone, k, bottom);
 }
 
 fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32) {
+    draw_toast_at(painter, rect, text, tone, k, false);
+}
+
+fn draw_toast_at(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32, bottom: bool) {
     let (fill, outline, fg) = tone.colors();
     let font = proportional(FONT_BODY * k);
     let galley = painter.layout(
@@ -324,9 +329,13 @@ fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f
         (rect.width() - 120.0 * k).max(120.0),
     );
     let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
-    // Parte superior: no tapa botones del bottom bar; el .max() la amarra
-    // debajo de la topbar (62 px) en ventanas donde k encoge.
-    let cy = (rect.top() + 56.0 * k).max(rect.top() + 66.0);
+    // Sin menú: arriba, donde no tapa los botones del bottom bar. Con el menú
+    // abierto: abajo del todo, porque arriba se comería el título de la pestaña.
+    let cy = if bottom {
+        (rect.bottom() - 24.0 * k).max(rect.top() + 66.0)
+    } else {
+        (rect.top() + 56.0 * k).max(rect.top() + 66.0)
+    };
     let center = Pos2::new(rect.center().x, cy);
     let r = Rect::from_center_size(
         center,

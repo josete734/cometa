@@ -2771,7 +2771,7 @@ impl CometaApp {
         self.draw_confirm(ui, rect);
         self.trim_toasts();
         if let Some((text, tone)) = self.current_toast() {
-            hud::draw_toast_overlay(&ui.painter_at(rect), rect, &text, tone);
+            hud::draw_toast_overlay(&ui.painter_at(rect), rect, &text, tone, self.menu_open);
         }
     }
 

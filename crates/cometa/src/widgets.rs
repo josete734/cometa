@@ -276,6 +276,18 @@ pub fn paint_chip_state(
     );
 }
 
+/// Fila de datos: sin esto, `horizontal_wrapped` arranca con la altura táctil
+/// de 44 px por línea y el REGISTRO enseña 8 líneas donde caben 20. Un `touch()`
+/// reserva su tamaño exacto, así que puede seguir dentro.
+pub fn dense<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
+        ui.spacing_mut().item_spacing.y = SPACE_1;
+        add(ui)
+    })
+    .inner
+}
+
 /// Lista de comprobación con marca, color y texto por fila. Estaba copiada
 /// literalmente en CONEXIÓN (menu.rs) y en la tarjeta central (app.rs), con las
 /// mismas constantes mágicas (18/4 px) en las dos: un sitio, una verdad.

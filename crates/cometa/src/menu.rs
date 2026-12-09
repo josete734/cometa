@@ -1505,21 +1505,53 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             .color(if snap.awaiting_neutral { AMB } else { MUT }),
         );
     }
-    // Rejilla de prueba en vivo (más compacta si no hay mando para que quepa la guía).
+    // Sin mando no hay rejilla que dibujar: se muestra la guía como lista. Antes
+    // se reservaba una caja de 185 px con cuatro renglones centrados dentro, y
+    // en 960x600 se comía media pantalla para no decir nada más.
+    if reading.is_none() {
+        for (i, line) in [
+            "Sin lectura XInput.",
+            "Mandos acoplados o encendidos (Legion L/R, 3 s).",
+            "Luz del mando en verde fijo.",
+            "Modo X-input: mantén Legion L + RB 1 s.",
+            "Interruptor FPS del mando derecho en OFF.",
+            "Mientras tanto: teclado (W/S A/D, flechas).",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // Lista compacta: seis renglones sueltos con 8 px de aire se leían
+            // como seis secciones distintas.
+            widgets::dense(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(line)
+                        .font(proportional(if i == 0 { FONT_SMALL } else { FONT_CAPTION }))
+                        .color(if i == 0 { TXT } else { MUT }),
+                );
+            });
+        }
+        ui.add_space(space(1));
+    }
+    // Rejilla de prueba en vivo (solo con mando leído).
     let w = ui.available_width();
     // El contenido de la rejilla escala con k (hasta 1.4): el alto debe escalar
     // igual o los botones se salen del recuadro en panel ancho.
     let k_pre = (w / 440.0).min(1.4);
-    let h = if reading.is_some() { 290.0 } else { 185.0 } * k_pre;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        G0,
-        Stroke::new(1.0, G2),
-        StrokeKind::Inside,
+    let h = 290.0 * k_pre;
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(w, if reading.is_some() { h } else { 0.0 }),
+        Sense::hover(),
     );
+    let painter = ui.painter_at(rect);
+    if reading.is_some() {
+        painter.rect(
+            rect,
+            CornerRadius::same(RADIUS),
+            G0,
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+    }
     let k = k_pre;
     if let Some(p) = reading {
         let dz = app.settings.deadzone as f32;
@@ -1624,14 +1656,6 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 app.controller.gamepad.rumble(0.8, 300);
             }
         });
-    } else {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "Sin lectura XInput.\n\n• Mandos acoplados o encendidos (Legion L/R 3 s)\n• Luz del mando en verde fijo\n• Modo X-input: mantén Legion L + RB 1 s\n• Interruptor FPS del mando derecho en OFF\n\nMientras tanto: teclado (W/S A/D, flechas).",
-            proportional(FONT_SMALL),
-            MUT,
-        );
     }
     if cfg!(windows) {
         let hogs = app.pad_hogs.clone();

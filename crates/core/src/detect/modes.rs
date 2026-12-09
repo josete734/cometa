@@ -50,6 +50,25 @@ impl DetectMode {
         }
     }
 
+    /// ¿Se muestra esta clase en este modo? Se compara por nombre contra las
+    /// clases que declara el motor. Una clase desconocida se OCULTA en Censo e
+    /// Incendio (modos específicos) y se muestra en Vigilancia (el modo amplio).
+    pub fn shows(self, class: &str) -> bool {
+        let c = class.trim().to_lowercase();
+        if self.classes().iter().any(|k| *k == c) {
+            return true;
+        }
+        // Sinónimos habituales entre datasets.
+        let alias = match c.as_str() {
+            "person" => "persona",
+            "vehicle" | "car" | "truck" => "vehiculo",
+            "smoke" => "humo",
+            "fire" => "fuego",
+            _ => return self == DetectMode::Surveillance,
+        };
+        self.classes().contains(&alias)
+    }
+
     /// Clases que este modo muestra (si el motor las tiene).
     pub fn classes(self) -> &'static [&'static str] {
         match self {
@@ -79,6 +98,29 @@ mod tests {
             assert!(!mode.label().is_empty());
             assert!(!mode.hint().is_empty());
         }
+    }
+
+    /// El filtro por clase: es lo que hace que «Censo» no muestre personas y
+    /// «Incendio» no muestre animales, aunque el motor sea el mismo.
+    #[test]
+    fn mode_filters_classes_by_name_and_alias() {
+        assert!(DetectMode::Surveillance.shows("persona"));
+        assert!(DetectMode::Surveillance.shows("person"), "alias inglés");
+        assert!(DetectMode::Surveillance.shows("car"), "alias vehículo");
+        assert!(
+            !DetectMode::Fire.shows("persona"),
+            "Incendio no muestra personas"
+        );
+        assert!(DetectMode::Fire.shows("humo"));
+        assert!(DetectMode::Fire.shows("smoke"), "alias humo");
+        assert!(DetectMode::Census.shows("copa"));
+        assert!(
+            !DetectMode::Census.shows("persona"),
+            "Censo no muestra personas"
+        );
+        // Clase desconocida: visible en el modo amplio, oculta en los específicos.
+        assert!(DetectMode::Surveillance.shows("desconocida"));
+        assert!(!DetectMode::Census.shows("desconocida"));
     }
 
     /// Vigilancia e Incendio comparten motor pero NO las clases mostradas.

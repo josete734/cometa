@@ -467,7 +467,7 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("cometa-sightings-test-{}", std::process::id()));
         let store = SightingStore::new(Some(&root), Some("test".into())).unwrap();
-        let boxes = vec![[10.0, 10.0, 50.0, 40.0, 0.9]];
+        let boxes = vec![[10.0, 10.0, 50.0, 40.0, 0.9, 0.0]];
         let sid = store.save(
             vec![128u8; 64 * 48 * 3],
             64,

@@ -2171,6 +2171,56 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 mono(FONT_SMALL),
             );
         }
+        // Leyenda por clase: el mismo color que el overlay del vídeo.
+        let clases = cometa_core::detect::DetectorClasses::current();
+        if !clases.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new("Detecciones")
+                        .font(proportional(FONT_LABEL))
+                        .color(MUT),
+                );
+                for (idx, c) in clases.iter().enumerate() {
+                    if !app.settings.detect_mode.shows(c) {
+                        continue;
+                    }
+                    let color = match c.to_lowercase().as_str() {
+                        "persona" | "person" => BLU,
+                        "animal" => GRN,
+                        "fuego" | "fire" => RED_HI,
+                        "humo" | "smoke" => AMB,
+                        "vehiculo" | "vehicle" | "car" | "coche" => TXT,
+                        "copa" => GRN,
+                        _ => MUT,
+                    };
+                    ui.label(
+                        egui::RichText::new(format!("■ {c}"))
+                            .font(mono(FONT_LABEL))
+                            .color(color),
+                    );
+                    let _ = idx;
+                }
+            });
+            let ocultas: Vec<&String> = clases
+                .iter()
+                .filter(|c| !app.settings.detect_mode.shows(c))
+                .collect();
+            if !ocultas.is_empty() {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "El modelo también detecta {}: no se muestran en este modo",
+                        ocultas
+                            .iter()
+                            .map(|c| c.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .font(proportional(FONT_LABEL))
+                    .color(DIM),
+                );
+            }
+        }
+        ui.add_space(space(1));
         if widgets::touch(
             ui,
             Vec2::new(260.0, CONTROL_H),

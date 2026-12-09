@@ -95,6 +95,35 @@ pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
     OnnxDetector::new(Some(model_path_for(kind)))
 }
 
+/// Clases del modelo activo, en el orden de salida (el índice es el class id).
+/// Se lee por frame desde la UI, así que vive en memoria y se reemplaza al
+/// cambiar de motor (un OnceLock no permitiría reescribir).
+pub struct DetectorClasses;
+
+static CLASSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+impl DetectorClasses {
+    /// Reemplaza las clases del modelo activo.
+    pub fn set(classes: Vec<String>) {
+        *CLASSES.lock().unwrap_or_else(|e| e.into_inner()) = classes;
+    }
+
+    /// Clases vigentes (vacío = modelo sin clases declaradas).
+    pub fn current() -> Vec<String> {
+        CLASSES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Nombre de clase por índice, con respaldo neutro.
+    pub fn name_of(idx: usize) -> String {
+        CLASSES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(idx)
+            .cloned()
+            .unwrap_or_else(|| format!("clase {idx}"))
+    }
+}
+
 /// Detector que nunca falla de forma catastrófica: si el ONNX no carga, se
 /// queda `unavailable` con motivo y publica cero cajas. La app sigue volando
 /// (la detección es informativa), en vez de caerse por un modelo roto.
@@ -285,7 +314,7 @@ pub fn postprocess(
         let by1 = ((y1 - dh as f64) / r).clamp(0.0, h as f64);
         let by2 = ((y2 - dh as f64) / r).clamp(0.0, h as f64);
         if bx2 > bx1 && by2 > by1 {
-            boxes.push([bx1, by1, bx2, by2, c]);
+            boxes.push([bx1, by1, bx2, by2, c, row[5] as f64]);
         }
     }
     boxes
@@ -318,7 +347,7 @@ pub fn postprocess_stretch(
         let by1 = (row[1] as f64 / sy).clamp(0.0, h as f64);
         let by2 = (row[3] as f64 / sy).clamp(0.0, h as f64);
         if bx2 > bx1 && by2 > by1 {
-            boxes.push([bx1, by1, bx2, by2, c]);
+            boxes.push([bx1, by1, bx2, by2, c, row[5] as f64]);
         }
     }
     boxes
@@ -632,6 +661,7 @@ impl Detector for FakeDetector {
                 cx + bw / 2.0,
                 cy + bh / 2.0,
                 0.8 - 0.1 * i as f64,
+                0.0, // clase animal en la demo
             ]);
         }
         Ok(boxes)

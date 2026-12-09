@@ -8,7 +8,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// x1, y1, x2, y2, conf (coordenadas del frame).
-pub type Box = [f64; 5];
+/// Caja detectada: `[x1, y1, x2, y2, conf, class]` en píxeles del frame.
+/// La clase va pegado a la caja porque el modo (Vigilancia/Censo/Incendio)
+/// filtra por ella y el overlay colorea por clase, no por modelo.
+pub type Box = [f64; 6];
 
 /// Ventana de confirmación: 3 de las últimas 5 inferencias.
 pub const CONFIRM_WINDOW: u64 = 5;
@@ -274,7 +277,7 @@ mod tests {
     use super::*;
 
     fn box_(x: f64, y: f64, conf: f64, size: f64) -> Box {
-        [x, y, x + size, y + size, conf]
+        [x, y, x + size, y + size, conf, 0.0]
     }
     fn b100() -> Box {
         box_(100.0, 100.0, 0.9, 20.0)

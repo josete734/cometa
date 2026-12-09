@@ -1645,18 +1645,37 @@ impl CometaApp {
         });
         // En la demo, cajas sintéticas (sin modelo ni DLL de onnxruntime).
         let fake = self.demo.is_some().then(|| {
+            // En demo el detector es sintético: sus clases deben coincidir con
+            // las del modo para que la leyenda y el filtro tengan sentido.
+            cometa_core::detect::DetectorClasses::set(
+                self.settings
+                    .detect_mode
+                    .classes()
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect(),
+            );
             Arc::new(cometa_core::detect::FakeDetector::default())
                 as Arc<dyn cometa_core::detect::Detector>
         });
         let svc = if self.demo.is_some() {
             Arc::new(cometa_core::detect::DetectionService::new(frames, fake))
         } else {
-            Arc::new(cometa_core::detect::DetectionService::new(
-                frames,
+            Arc::new(cometa_core::detect::DetectionService::new(frames, {
+                // Clases del motor de arranque: del manifest si coincide,
+                // si no la clase animal del modelo propio.
+                let cat = cometa_core::detect::Catalog::load();
+                let clases = cat
+                    .models
+                    .iter()
+                    .find(|d| d.spec.file == self.settings.fauna_model.file_name())
+                    .map(|d| d.spec.classes.clone())
+                    .unwrap_or_else(|| vec!["animal".into()]);
+                cometa_core::detect::DetectorClasses::set(clases);
                 Some(Arc::new(cometa_core::detect::SafeDetector::new(
                     cometa_core::detect::load_detector(self.settings.fauna_model),
-                ))),
-            ))
+                )))
+            }))
         };
         let pos = self.detect_position.clone();
         *svc.position_provider.lock().unwrap() = Some(Arc::new(move || {
@@ -1696,6 +1715,8 @@ impl CometaApp {
             // antes de crear la nueva (DirectML no admite dos a la vez).
             det.apply(false, 0.0);
         }
+        // Las clases viajan con el motor: la UI filtra y colorea por ellas.
+        cometa_core::detect::DetectorClasses::set(spec.classes.clone());
         det.set_detector(Arc::new(cometa_core::detect::SafeDetector::new(
             cometa_core::detect::OnnxDetector::from_spec(&spec, path),
         )));
@@ -1928,19 +1949,26 @@ impl CometaApp {
                 center.y + ((y - fh as f64 / 2.0) * s as f64) as f32,
             )
         };
+        // La clase viaja en la caja: se filtra por MODO y se colorea por CLASE
+        // (no por modelo), con leyenda. Multi-modelo = cajas en el mismo lienzo.
+        let mode = self.settings.detect_mode;
         for (i, b) in boxes.iter().enumerate() {
-            let r = Rect::from_two_pos(to_pos(b[0], b[1]), to_pos(b[2], b[3]));
-            let color = if confirmed.contains(&i) { AMB } else { BLU };
-            painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Outside);
-            if confirmed.contains(&i) {
-                painter.text(
-                    r.left_top() + Vec2::new(4.0, 2.0),
-                    Align2::LEFT_TOP,
-                    format!("{:.0}%", b[4] * 100.0),
-                    mono(FONT_LABEL),
-                    AMB,
-                );
+            let class_idx = b[5].max(0.0) as usize;
+            let class_name = cometa_core::detect::DetectorClasses::name_of(class_idx);
+            if !mode.shows(&class_name) {
+                continue;
             }
+            let r = Rect::from_two_pos(to_pos(b[0], b[1]), to_pos(b[2], b[3]));
+            let base = class_color(&class_name);
+            let color = if confirmed.contains(&i) { AMB } else { base };
+            painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Outside);
+            painter.text(
+                r.left_top() + Vec2::new(4.0, 2.0),
+                Align2::LEFT_TOP,
+                format!("{class_name} {:.0}%", b[4] * 100.0),
+                mono(FONT_LABEL),
+                color,
+            );
         }
     }
 
@@ -3346,6 +3374,20 @@ fn draw_hold_ring(ui: &Ui, rect: Rect, progress: f64) {
         pts.push(center + Vec2::new(a.cos(), a.sin()) * radius);
     }
     p.add(egui::Shape::line(pts, Stroke::new(3.0, RED_HI)));
+}
+
+/// Color estable por clase: el piloto reconoce "persona" por su color sin leer
+/// la etiqueta. No depende del modelo (dos motores pintan igual la misma clase).
+fn class_color(class: &str) -> egui::Color32 {
+    match class.to_lowercase().as_str() {
+        "persona" | "person" => BLU,
+        "animal" => GRN,
+        "fuego" | "fire" => RED_HI,
+        "humo" | "smoke" => AMB,
+        "vehiculo" | "vehicle" | "car" | "coche" => TXT,
+        "copa" => GRN,
+        _ => MUT,
+    }
 }
 
 fn paint_chip_icon(ui: &Ui, rect: Rect, text: &str, tone: Tone, icon: Option<&str>) {

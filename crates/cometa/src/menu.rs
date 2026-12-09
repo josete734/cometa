@@ -129,13 +129,13 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::Connection => "CONEXIÓN",
-            Tab::Settings => "AJUSTES",
-            Tab::Log => "REGISTRO",
-            Tab::Replay => "REPLAY",
-            Tab::Pad => "MANDO",
-            Tab::Fauna => "FAUNA",
-            Tab::Assistant => "ASISTENTE",
+            Tab::Connection => "Conexión",
+            Tab::Settings => "Ajustes",
+            Tab::Log => "Registro",
+            Tab::Replay => "Replay",
+            Tab::Pad => "Mando",
+            Tab::Fauna => "Fauna",
+            Tab::Assistant => "Asistente",
         }
     }
 
@@ -145,9 +145,9 @@ impl Tab {
         match self {
             // OPERAR = lo que se toca EN VUELO. MANDO (ejes, inversiones) y
             // AJUSTES se configuran una vez: van a SISTEMA.
-            Tab::Connection | Tab::Fauna => "OPERAR",
-            Tab::Log | Tab::Replay => "REVISAR",
-            Tab::Pad | Tab::Settings | Tab::Assistant => "SISTEMA",
+            Tab::Connection | Tab::Fauna => "Operar",
+            Tab::Log | Tab::Replay => "Revisar",
+            Tab::Pad | Tab::Settings | Tab::Assistant => "Sistema",
         }
     }
 
@@ -178,7 +178,7 @@ impl Tab {
             .unwrap_or_default()
     }
 
-    /// «F1-CONEXIÓN» para la ayuda del HUD y el subtítulo de la tabbar.
+    /// «F1-Conexión» para la ayuda del HUD y el subtítulo de la tabbar.
     pub fn hint(self) -> String {
         match self.fkey() {
             Some(n) => format!("F{n}-{}", self.label()),
@@ -429,7 +429,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         app.video_live,
         app.fps,
     );
-    widgets::section(ui, "ESTADO", |ui| {
+    widgets::section(ui, "Estado", |ui| {
         ui.label(
             egui::RichText::new(title)
                 .font(head(FONT_TITLE))
@@ -461,7 +461,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         );
     });
     ui.add_space(SPACE_3);
-    widgets::section(ui, "CONECTAR", |ui| {
+    widgets::section(ui, "Conectar", |ui| {
         if widgets::touch(
             ui,
             Vec2::new(ui.available_width(), CONTROL_H_LG),
@@ -509,7 +509,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         });
     });
     ui.add_space(SPACE_3);
-    widgets::section(ui, "OPCIONES AVANZADAS", |ui| {
+    widgets::section(ui, "Opciones avanzadas", |ui| {
         ui.horizontal(|ui| {
             let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
@@ -546,7 +546,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         });
     });
     ui.add_space(SPACE_3);
-    widgets::section(ui, "WI-FI DEL DRON", |ui| {
+    widgets::section(ui, "Wi-Fi del dron", |ui| {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("SSID")
@@ -673,13 +673,13 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
 
 /// PERFIL: presets y guardado del ajuste actual como perfil custom.
 fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "PERFILES DE VUELO", |ui| {
+    widgets::section(ui, "Perfiles de vuelo", |ui| {
         ui.label(
             egui::RichText::new(
                 "Un perfil rellena ganancia, expo, zona muerta, batería, geocerca y fauna. \
                  Lo demás queda como esté.",
             )
-            .font(mono(FONT_SMALL))
+            .font(proportional(FONT_SMALL))
             .color(MUT),
         );
         egui::ComboBox::from_id_salt("perfil_actual")
@@ -795,7 +795,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "RESPUESTA DE LOS STICKS", |ui| {
+    widgets::section(ui, "Respuesta de los sticks", |ui| {
         if let Some(v) = widgets::stepper(
             ui,
             "Ganancia",
@@ -888,7 +888,7 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "SEGURIDAD", |ui| {
+    widgets::section(ui, "Seguridad", |ui| {
         if let Some(v) = widgets::stepper(
             ui,
             "Aterrizar al bajar de",
@@ -979,7 +979,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "VÍDEO Y CAPTURA", |ui| {
+    widgets::section(ui, "Vídeo y captura", |ui| {
         if let Some(v) = widgets::switch(
             ui,
             "HUD sobre el vídeo",
@@ -1037,7 +1037,7 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// botones y en la tira del pie, así que había que memorizarlos. Una tabla
 /// consultable, buscable desde el buscador de AJUSTES.
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "ATAJOS DE TECLADO", |ui| {
+    widgets::section(ui, "Atajos de teclado", |ui| {
         for (grupo, filas) in [
             (
                 "Vuelo",
@@ -1099,7 +1099,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     });
     // Sesión fusionada aquí: antes era otra sección con dos botones que
     // alargaba el scroll de AJUSTES sin aportar.
-    widgets::section(ui, "SESIÓN", |ui| {
+    widgets::section(ui, "Sesión", |ui| {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
                 ui,
@@ -1637,7 +1637,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         }
     }
     ui.add_space(SPACE_3);
-    widgets::section(ui, "ASIGNACIÓN", |ui| {
+    widgets::section(ui, "Asignación", |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.0;
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -1710,7 +1710,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         "FAUNA",
         "Detección sobre el vídeo del dron: informa, nunca toca el vuelo",
     );
-    widgets::section(ui, "DETECCIÓN EN VIVO (EXPERIMENTAL)", |ui| {
+    widgets::section(ui, "Detección en vivo (experimental)", |ui| {
         if let Some(on) = widgets::switch(
             ui,
             "Detección en vivo",
@@ -1943,7 +1943,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "PROVEEDOR Y MODELO", |ui| {
+    widgets::section(ui, "Proveedor y modelo", |ui| {
         ui.label(
             egui::RichText::new(
                 "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
@@ -2010,7 +2010,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             if models_loading {
                 ui.label(
                     egui::RichText::new("· listando modelos…")
-                        .font(mono(FONT_SMALL))
+                        .font(proportional(FONT_SMALL))
                         .color(MUT),
                 );
             } else if !models.is_empty() {
@@ -2057,7 +2057,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 egui::RichText::new(format!(
                     "No se pudo listar ({e}). Escribe el modelo a mano."
                 ))
-                .font(mono(FONT_SMALL))
+                .font(proportional(FONT_SMALL))
                 .color(AMB),
             );
         }
@@ -2171,7 +2171,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     (_, true) => "Clave lista (fichero local o variable de entorno).",
                     (_, false) => "Pega la clave y pulsa GUARDAR.",
                 })
-                .font(mono(FONT_SMALL))
+                .font(proportional(FONT_SMALL))
                 .color(if ok || app.llm_key_saved_flash == Some(true) {
                     GRN
                 } else {
@@ -2234,7 +2234,7 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
 /// explorador del sistema: para ver un vuelo había que salir de la app.
 fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
     let dir = cometa_core::cred::flights_dir();
-    widgets::section(ui, "VUELOS GUARDADOS", |ui| {
+    widgets::section(ui, "Vuelos guardados", |ui| {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(dir.display().to_string())
@@ -2323,7 +2323,7 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
 /// GPS). Vive en REVISAR, no en FAUNA: FAUNA es volar y marcar; esto es
 /// revisar lo ya guardado.
 fn sightings_panel(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "AVISTAMIENTOS DE LA SESIÓN", |ui| {
+    widgets::section(ui, "Avistamientos de la sesión", |ui| {
         let Some(store) = &app.sightings else {
             ui.label(egui::RichText::new("sin almacén de avistamientos").color(MUT));
             return;
@@ -2372,7 +2372,13 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     // ("ve a AJUSTES → ASISTENTE"), con el estado en una pestaña y el ajuste en
     // otra. Ahora todo el copiloto está en una casa.
     if !listo {
-        widgets::section(ui, "CONFIGURAR EL ASISTENTE", |ui| {
+        tab_title(
+            ui,
+            "Asistente",
+            "Copiloto de sesión: solo informa y explica, nunca toca el vuelo",
+        );
+        ui.add_space(space(1));
+        widgets::section(ui, "Configurar el asistente", |ui| {
             ui.label(
                 egui::RichText::new(
                     "Elige el proveedor, pega la API key y elige el modelo. \
@@ -2388,7 +2394,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     }
     ui.label(
         egui::RichText::new(format!(
-            "ASISTENTE · {} · {}",
+            "Asistente · {} · {}",
             app.settings.llm_provider.label(),
             if app.settings.llm_model.is_empty() {
                 "modelo sin configurar"
@@ -2718,12 +2724,12 @@ mod tests {
     #[test]
     fn hints_follow_the_nav_order() {
         // Orden de NAV: CONEXIÓN, FAUNA, REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE
-        assert_eq!(Tab::Connection.hint(), "F1-CONEXIÓN");
-        assert_eq!(Tab::Fauna.hint(), "F2-FAUNA");
-        assert_eq!(Tab::Log.hint(), "F3-REGISTRO");
+        assert_eq!(Tab::Connection.hint(), "F1-Conexión");
+        assert_eq!(Tab::Fauna.hint(), "F2-Fauna");
+        assert_eq!(Tab::Log.hint(), "F3-Registro");
         assert_eq!(Tab::Replay.hint_fkey(), "F4");
         assert_eq!(Tab::Pad.hint_fkey(), "F5");
         assert_eq!(Tab::Settings.hint_fkey(), "F6");
-        assert_eq!(Tab::Assistant.hint(), "F7-ASISTENTE");
+        assert_eq!(Tab::Assistant.hint(), "F7-Asistente");
     }
 }

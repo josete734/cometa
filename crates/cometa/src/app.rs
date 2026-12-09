@@ -2761,10 +2761,12 @@ impl CometaApp {
         let sats = self.snapshot.osd.as_ref().map(|o| o.sats);
         let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
         // GPS: «12 sat» en verde si ok y ámbar si débil o sin casa; «—» si no hay dato.
-        let (gps_val, gps_color) = match sats {
-            Some(n) if !lost && n >= 6 && home => (format!("{n} sat"), GRN),
-            Some(n) => (format!("{n} sat"), AMB),
-            None => (format::format_cell(None), MUT),
+        // «home listo»/«sin home» dice qué significa: antes «casa» parecía una unidad.
+        let (gps_val, gps_color, gps_sub) = match sats {
+            Some(n) if !lost && n >= 6 && home => (format!("{n} sat"), GRN, "home"),
+            Some(n) if home => (format!("{n} sat"), AMB, "home"),
+            Some(n) => (format!("{n} sat"), AMB, "sin home"),
+            None => (format::format_cell(None), MUT, ""),
         };
         let rows: [(&str, String, &str, Color32); 6] = [
             (
@@ -2795,10 +2797,11 @@ impl CometaApp {
                 "RUMBO",
                 hdg.map(|v| format!("{v:03.0}°"))
                     .unwrap_or_else(|| format::format_cell(None)),
+                // El punto cardinal, no la letra suelta: «275° O» parece «275 0».
                 compass_label(hdg),
                 val_color(hdg.is_some(), lost),
             ),
-            ("GPS", gps_val, if home { "casa" } else { "" }, gps_color),
+            ("GPS", gps_val, gps_sub, gps_color),
         ];
         let label_font = mono(FONT_LABEL);
         let value_font = mono_bold(FONT_KPI);
@@ -2835,11 +2838,16 @@ impl CometaApp {
                 *color,
             );
             if !unit.is_empty() {
+                // El dato secundario se recorta al hueco que queda en la celda:
+                // «sin home» ya se salía a la derecha y pisaba el pie.
+                let room = (cell.right() - 10.0 - (cell.left() + 10.0 + vw + 4.0)).max(0.0);
+                let unit_font = mono(FONT_LABEL);
+                let shown = theme_elide(ui, unit, &unit_font, room);
                 p.text(
                     Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y),
                     Align2::LEFT_BOTTOM,
-                    *unit,
-                    mono(FONT_LABEL),
+                    shown,
+                    unit_font,
                     MUT,
                 );
             }

@@ -308,18 +308,12 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
     });
 }
 
-/// Título de bloque discreto con filete. Los títulos van en mayúsculas,
-/// mono pequeño y con el gris secundario (legible sobre cualquier fondo).
+/// Título de bloque discreto con filete. Jerarquía: la sección debe PESAR MÁS
+/// que su contenido, así que va en Geist semibold y no en mono (la mono es
+/// para datos). Sin `.to_uppercase()`: gritar cada título era el rasgo más
+/// plantilla de la interfaz.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let title = title.to_uppercase();
-    // Jerarquía: la sección debe PESAR MÁS que su contenido. Antes iba en
-    // mono 11 gris (MUT) mientras el campo iba en 13 blanco (TXT): el ojo se
-    // iba al primer control y no se veían los bloques.
-    ui.label(
-        egui::RichText::new(&title)
-            .font(mono_bold(FONT_CAPTION))
-            .color(TXT),
-    );
+    ui.label(egui::RichText::new(title).font(head(FONT_BODY)).color(TXT));
     ui.painter().hline(
         ui.max_rect().x_range(),
         ui.cursor().top(),

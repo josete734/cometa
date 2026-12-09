@@ -1682,7 +1682,10 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
     }
     // Rejilla de prueba en vivo (más compacta si no hay mando para que quepa la guía).
     let w = ui.available_width();
-    let h = if reading.is_some() { 290.0 } else { 185.0 };
+    // El contenido de la rejilla escala con k (hasta 1.4): el alto debe escalar
+    // igual o los botones se salen del recuadro en panel ancho.
+    let k_pre = (w / 440.0).min(1.4);
+    let h = if reading.is_some() { 290.0 } else { 185.0 } * k_pre;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect(
@@ -1692,7 +1695,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         Stroke::new(1.0, G2),
         StrokeKind::Inside,
     );
-    let k = (w / 440.0).min(1.4);
+    let k = k_pre;
     if let Some(p) = reading {
         let dz = app.settings.deadzone as f32;
         let r = 70.0 * k;

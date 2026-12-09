@@ -655,7 +655,9 @@ impl CometaApp {
         let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
         self.pad_buttons = buttons;
 
-        if !text_focused && self.confirm.is_none() {
+        // Con el menú abierto, A y X son navegación, no cámara: pulsar A para
+        // "elegir algo" disparaba una foto sin querer.
+        if !text_focused && self.confirm.is_none() && !self.menu_open {
             if pressed & XINPUT_A != 0 {
                 self.take_photo();
             }
@@ -719,9 +721,10 @@ impl CometaApp {
                 "up" => self.menu_tab = self.menu_tab.prev(),
                 "down" => self.menu_tab = self.menu_tab.next(),
                 "left" => self.menu_open = false,
-                // Sin foco de contenido en el panel, → no tenía efecto: el mando
-                // no podía pulsar nada. De momento abre la primera acción útil
-                // de la pestaña (ver siguiente commit) — no-op explícito.
+                // Con el menú abierto el mando navega pestañas (↑/↓) y sale
+                // (←). Pulsar los botones de la pestaña exige tocar o ratón:
+                // no hay foco de contenido en el panel, y fingir que → hace
+                // algo sería peor que no hacer nada.
                 _ => {}
             }
         }

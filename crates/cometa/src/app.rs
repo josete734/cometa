@@ -2123,9 +2123,9 @@ impl CometaApp {
         let margin = 12.0;
         let gap = 8.0;
         let (marca, tiempo, gps_w, modo, seguro, bat, reg, menu_w) = if compact {
-            (96.0, 78.0, 60.0, 90.0, 100.0, 92.0, 80.0, 96.0)
+            (96.0, 78.0, 60.0, 104.0, 100.0, 92.0, 80.0, 96.0)
         } else {
-            (124.0, 124.0, 78.0, 118.0, 130.0, 128.0, 108.0, 116.0)
+            (124.0, 124.0, 78.0, 132.0, 130.0, 128.0, 108.0, 116.0)
         };
         let fixed = marca + tiempo + gps_w + modo + seguro + bat + reg + menu_w;
         let link_w = (rect.width() - 2.0 * margin - 8.0 * gap - fixed).max(80.0);
@@ -2396,10 +2396,12 @@ impl CometaApp {
         ui.add_space(2.0);
         let w = ui.available_width();
         let link = self.link_up();
+        // ARMADO es ESTADO, no acción: si comparte relleno ámbar con ATERRIZAR,
+        // dos botones dicen «atención» y ninguno se distingue.
         let (safe_kind, safe_sub) = if self.dry {
             (Kind::Selected, "toca para armar")
         } else if link {
-            (Kind::Warn, "mandos activos")
+            (Kind::Ghost, "mandos activos")
         } else {
             (Kind::Normal, "sin enlace")
         };
@@ -2692,7 +2694,7 @@ impl CometaApp {
         let yt = y_of(self.gimbal_target);
         p.line_segment(
             [Pos2::new(cx, y0), Pos2::new(cx, yt)],
-            Stroke::new(6.0, BLU),
+            Stroke::new(6.0, ACCENT),
         );
         // Pomo: relleno claro y borde fuerte. Con TXT se pintaba NEGRO al pasar
         // la app a tema claro.
@@ -2911,7 +2913,7 @@ impl CometaApp {
             let px = cx + sx.clamp(-1.0, 1.0) as f32 * (r.width() / 2.0 - 8.0);
             let py = cy - sy.clamp(-1.0, 1.0) as f32 * (r.height() / 2.0 - 8.0);
             let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
-            p.circle_filled(Pos2::new(px, py), 5.0, if moved { BLU } else { MUT });
+            p.circle_filled(Pos2::new(px, py), 5.0, if moved { ACCENT } else { MUT });
         }
         p.text(
             Pos2::new(x0 + 12.0, rect.top() + 62.0),
@@ -3112,7 +3114,11 @@ impl CometaApp {
                                         } else if i == last_ok + 1 {
                                             // Etapa activa: pulso a 2 Hz (mismo ritmo que blink_crit).
                                             let a = if theme::blink_crit(now) { 1.0 } else { 0.45 };
-                                            (BLU_BG, Stroke::new(1.5, BLU.gamma_multiply(a)), BLU)
+                                            (
+                                                ACCENT_BG,
+                                                Stroke::new(1.5, ACCENT.gamma_multiply(a)),
+                                                ACCENT,
+                                            )
                                         } else {
                                             let (bg, li, c) = Tone::Off.colors();
                                             (bg, Stroke::new(1.0, li), c)
@@ -3432,7 +3438,7 @@ fn draw_hold_ring(ui: &Ui, rect: Rect, progress: f64) {
 /// la etiqueta. No depende del modelo (dos motores pintan igual la misma clase).
 fn class_color(class: &str) -> egui::Color32 {
     match class.to_lowercase().as_str() {
-        "persona" | "person" => BLU,
+        "persona" | "person" => ACCENT,
         "animal" => GRN,
         "fuego" | "fire" => RED_HI,
         "humo" | "smoke" => AMB,

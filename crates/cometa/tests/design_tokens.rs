@@ -76,3 +76,35 @@ fn no_magic_corner_radii() {
         "usa RADIUS_SM/RADIUS/RADIUS_PANEL: {offenders:?}"
     );
 }
+
+/// Localiza literales `Color32::from_rgb(` en una fuente, con su línea.
+fn color_literals(src: &str) -> Vec<usize> {
+    src.match_indices("Color32::from_rgb(")
+        .map(|(idx, _)| src[..idx].matches('\n').count() + 1)
+        .collect()
+}
+
+/// El color también es un token. Los literales en el pintor se quedaron con la
+/// paleta anterior al cambiar de tema: había 13 `from_rgb` en `widgets.rs` solo.
+/// Un literal fuera de `theme.rs` es un color que el siguiente cambio de tema
+/// no va a actualizar.
+#[test]
+fn no_magic_colors_outside_theme() {
+    let mut offenders = Vec::new();
+    for (name, src) in SOURCES {
+        for line in color_literals(src) {
+            offenders.push(format!("{name}:{line}"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "define el color en theme.rs y úsalo como token; literales en: {offenders:?}"
+    );
+}
+
+#[test]
+fn color_detector_catches_a_literal() {
+    // El detector debe fallar de verdad, no pasar por vacío.
+    assert_eq!(color_literals("a\nb(Color32::from_rgb(1,2,3));"), vec![2]);
+    assert!(color_literals("color(ACCENT)").is_empty());
+}

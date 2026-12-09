@@ -1084,7 +1084,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                         egui::Label::new(
                             egui::RichText::new(*tecla)
                                 .font(mono_bold(FONT_SMALL))
-                                .color(BLU),
+                                .color(ACCENT),
                         ),
                     );
                     ui.label(
@@ -1392,7 +1392,7 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
         .allow_scroll(false)
         .show_axes([true, true])
         .show(ui, |plot_ui| {
-            plot_ui.line(egui_plot::Line::new("", points).color(BLU).width(2.0));
+            plot_ui.line(egui_plot::Line::new("", points).color(ACCENT).width(2.0));
         });
     ui.add_space(space(1));
 }
@@ -1518,7 +1518,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             let live = sx.abs() > dz || sy.abs() > dz;
             let px = cx + sx * r;
             let py = cy - sy * r;
-            painter.circle_filled(Pos2::new(px, py), 9.0, if live { BLU } else { MUT });
+            painter.circle_filled(Pos2::new(px, py), 9.0, if live { ACCENT } else { MUT });
             painter.text(
                 Pos2::new(cx, cy + r + 14.0),
                 Align2::CENTER_CENTER,
@@ -1544,7 +1544,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                     Pos2::new(x0 + 16.0 * k, bottom),
                 ),
                 CornerRadius::ZERO,
-                BLU,
+                ACCENT,
             );
             painter.text(
                 Pos2::new(x0 + 8.0 * k, bottom + 12.0 * k),
@@ -1562,8 +1562,8 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             painter.rect(
                 br,
                 CornerRadius::same(RADIUS_SM), // tecla del mando, compacta a propósito
-                if on { BLU_BG } else { G1 },
-                Stroke::new(1.0, if on { BLU } else { G2 }),
+                if on { ACCENT_BG } else { G1 },
+                Stroke::new(1.0, if on { ACCENT } else { G2 }),
                 StrokeKind::Inside,
             );
             painter.text(
@@ -1571,7 +1571,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 Align2::CENTER_CENTER,
                 *name,
                 mono_bold(FONT_LABEL),
-                if on { BLU } else { MUT },
+                if on { ACCENT } else { MUT },
             );
         }
         ui.add_space(SPACE_3);
@@ -1888,7 +1888,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         continue;
                     }
                     let color = match c.to_lowercase().as_str() {
-                        "persona" | "person" => BLU,
+                        "persona" | "person" => ACCENT,
                         "animal" => GRN,
                         "fuego" | "fire" => RED_HI,
                         "humo" | "smoke" => AMB,
@@ -2562,7 +2562,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
 fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
     ui.add_space(space(1));
     let (label, color) = match role {
-        ChatRole::User => ("TÚ", BLU),
+        ChatRole::User => ("TÚ", ACCENT),
         ChatRole::Assistant => ("ASISTENTE", GRN),
     };
     ui.label(

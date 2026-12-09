@@ -44,7 +44,7 @@ impl CheckState {
         use crate::theme::*;
         match self {
             CheckState::Ok => GRN,
-            CheckState::Info => BLU,
+            CheckState::Info => ACCENT,
             CheckState::Warn => AMB,
             CheckState::Pending => MUT,
         }

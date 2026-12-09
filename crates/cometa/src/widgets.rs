@@ -19,21 +19,86 @@ pub enum Kind {
     Selected,
 }
 
-fn look(kind: Kind, enabled: bool) -> (Color32, Color32, Color32, Color32) {
-    // (relleno, borde, texto, subtexto)
-    if !enabled {
+/// Estado de interacción de un control. Antes `look()` comparaba el color de
+/// relleno con `ACCENT`/`ACCENT_BG` para decidir el hover: cualquier retoque de la
+/// paleta dejaba un estado sin efecto o con el color del tema anterior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Rest,
+    Hover,
+    Pressed,
+    Disabled,
+}
+
+/// (relleno, borde, texto, subtexto) por `Kind × State`. Es la única tabla de
+/// color de los botones: no hay literales en el pintor.
+fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
+    if state == State::Disabled {
         return (G0, G2, DIM, DIM);
     }
+    let pressed = state == State::Pressed;
+    let hover = state == State::Hover;
     match kind {
-        // subtítulo blanco al 85 %: se lee en pantalla; 4.65:1 con el gris azulado
-        // se veía débil aunque pasase AA
-        Kind::Primary => (BLU, BLU, INK, Color32::from_rgb(0xEE, 0xF4, 0xFC)),
-        Kind::Danger => (RED_BG, RED, RED_HI, RED_HI),
-        Kind::Warn => (AMB_BG, AMB, AMB, AMB),
-        Kind::Alarm => (RED_DEEP, RED_DEEP, INK, INK),
-        Kind::Ghost => (G0, LINE, TXT, MUT),
-        Kind::Selected => (BLU_BG, BLU, BLU, BLU),
-        Kind::Normal => (G3, LINE, TXT, MUT),
+        // Primario: marfil con texto casi negro. El acento NO se usa aquí: si
+        // todo es champán, el champán deja de significar selección.
+        Kind::Primary => {
+            let fill = if pressed {
+                PRIMARY_PRESSED
+            } else if hover {
+                PRIMARY_HOVER
+            } else {
+                TXT
+            };
+            (fill, fill, INK, INK_MUT)
+        }
+        Kind::Danger => {
+            let fill = if pressed || hover {
+                RED_BG_HOVER
+            } else {
+                RED_BG
+            };
+            (fill, RED_LINE, RED_HI, RED_HI)
+        }
+        Kind::Warn => {
+            let fill = if pressed || hover {
+                AMB_BG_HOVER
+            } else {
+                AMB_BG
+            };
+            (fill, AMB_LINE, AMB, AMB)
+        }
+        Kind::Alarm => {
+            let fill = if pressed {
+                RED_DEEP_PRESSED
+            } else if hover {
+                RED_DEEP_HOVER
+            } else {
+                RED_DEEP
+            };
+            (fill, fill, ALARM_TXT, ALARM_TXT)
+        }
+        Kind::Ghost => {
+            let fill = if pressed {
+                G4
+            } else if hover {
+                G3
+            } else {
+                G0
+            };
+            (fill, LINE, TXT, MUT)
+        }
+        Kind::Selected => {
+            let fill = if pressed || hover {
+                ACCENT_BG_HOVER
+            } else {
+                ACCENT_BG
+            };
+            (fill, ACCENT, ACCENT, ACCENT)
+        }
+        Kind::Normal => {
+            let fill = if pressed || hover { G4 } else { G3 };
+            (fill, LINE, TXT, MUT)
+        }
     }
 }
 
@@ -58,35 +123,16 @@ pub fn touch(
     let (rect, resp) = ui.allocate_exact_size(size, sense);
     let painter = ui.painter_at(rect);
     let pressed = enabled && resp.is_pointer_button_down_on();
-    let (mut fill, line, fg, subfg) = look(kind, enabled);
-    // Hover: sin él el puntero no tiene ninguna respuesta en escritorio.
-    if !pressed && enabled && resp.hovered() {
-        fill = match fill {
-            BLU => Color32::from_rgb(0x16, 0x58, 0xBE),
-            BLU_BG => Color32::from_rgb(0xDA, 0xE9, 0xFD),
-            RED_BG => Color32::from_rgb(0xF9, 0xDF, 0xE1),
-            RED_DEEP => RED_DEEP.gamma_multiply(1.18),
-            AMB_BG => Color32::from_rgb(0xFA, 0xEA, 0xC9),
-            G3 => G4,
-            other => other,
-        };
-    }
-    if pressed {
-        fill = match fill {
-            BLU => Color32::from_rgb(0x14, 0x4F, 0xAD),
-            BLU_BG => Color32::from_rgb(0xD2, 0xE3, 0xFB),
-            RED_BG => Color32::from_rgb(0xF7, 0xD8, 0xDA),
-            RED | RED_DEEP => Color32::from_rgb(0x8E, 0x18, 0x1D),
-            AMB_BG => Color32::from_rgb(0xF8, 0xE5, 0xBE),
-            other => {
-                if other == G3 {
-                    G4
-                } else {
-                    other
-                }
-            }
-        };
-    }
+    let state = if !enabled {
+        State::Disabled
+    } else if pressed {
+        State::Pressed
+    } else if resp.hovered() {
+        State::Hover
+    } else {
+        State::Rest
+    };
+    let (fill, line, fg, subfg) = look(kind, state);
     let radius = CornerRadius::same(RADIUS);
     painter.rect(
         rect,
@@ -95,25 +141,11 @@ pub fn touch(
         Stroke::new(1.0, line),
         StrokeKind::Inside,
     );
-    if kind == Kind::Danger && enabled {
-        // Franja de rayas en la esquina: «esto no es un botón cualquiera».
-        let mut x = rect.left() + 14.0;
-        while x < rect.right() - 22.0 {
-            painter.line_segment(
-                [
-                    Pos2::new(x, rect.top() + 10.0),
-                    Pos2::new(x + 6.0, rect.top() + 4.0),
-                ],
-                Stroke::new(2.0, RED_LINE),
-            );
-            x += 11.0;
-        }
-    }
     if progress > 0.0 {
         let bar = match kind {
             Kind::Danger => RED_HI,
-            Kind::Alarm => TXT,
-            _ => BLU,
+            Kind::Alarm => ALARM_TXT,
+            _ => ACCENT,
         };
         let margin = 7.0;
         let p_rect = Rect::from_min_max(
@@ -133,7 +165,7 @@ pub fn touch(
         .layout_no_wrap("Ag".into(), title_font.clone(), fg)
         .size()
         .y;
-    let sub_font = mono(FONT_LABEL);
+    let sub_font = proportional(FONT_LABEL);
     let sub_h = if sub.is_empty() {
         0.0
     } else {
@@ -589,7 +621,7 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
     }
 }
 
-/// Marca de Cometa: cometa facetada con la cola en azul.
+/// Marca de Cometa: cometa facetada en marfil y champán.
 pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
     let s = size / 2.0;
     let c = center;
@@ -598,26 +630,27 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
     let bottom = c + Vec2::new(0.0, 1.0 * s);
     let left = c + Vec2::new(-s, -0.2 * s);
     let cross = c + Vec2::new(0.1 * s, -0.2 * s);
-    // Logo en la paleta del tema: azul de marca + grises que se leen sobre
-    // claro. Antes era blanco/gris oscuro, pensado para fondo negro.
+    // Cuatro facetas con una sola progresión de luz: champán arriba, marfil a
+    // la izquierda y dos grises cálidos abajo. Sin azul: era el rasgo del tema
+    // anterior y teñía la marca entera.
     painter.add(Shape::convex_polygon(
         vec![top, left, cross],
-        BLU,
+        ACCENT,
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![top, right, cross],
-        Color32::from_rgb(0x6F, 0xA6, 0xF2),
+        TXT,
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![left, bottom, cross],
-        Color32::from_rgb(0x3F, 0x5A, 0x78),
+        LOGO_SHADE_1,
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![right, bottom, cross],
-        Color32::from_rgb(0x22, 0x35, 0x48),
+        LOGO_SHADE_2,
         Stroke::NONE,
     ));
     let tail = vec![
@@ -626,5 +659,5 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
         bottom + Vec2::new(-5.5, 2.5) * s,
         bottom + Vec2::new(-8.0, 5.5) * s,
     ];
-    painter.add(Shape::line(tail, Stroke::new(2.0 * s / 5.0, BLU)));
+    painter.add(Shape::line(tail, Stroke::new(2.0 * s / 5.0, ACCENT)));
 }

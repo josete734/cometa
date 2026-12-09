@@ -8,53 +8,77 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-// ---- Neutros · TEMA CLARO ----
-// Rediseño de diciembre: claro, cálido, no blanco puro (menos deslumbramiento
-// al sol que el FFFFFF puro). El HUD sobre vídeo NO usa estos grises: ver
-// `hud.rs`, que pinta texto claro con sombra porque sobre cielo o nieve
-// ningún texto oscuro se lee.
-pub const G0: Color32 = Color32::from_rgb(0xF4, 0xF6, 0xF8); // fondo de la app
-pub const G1: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // paneles y tarjetas
-pub const G2: Color32 = Color32::from_rgb(0xD2, 0xDA, 0xE3); // bordes decorativos
-pub const G3: Color32 = Color32::from_rgb(0xED, 0xF1, 0xF5); // botones en reposo
-pub const G4: Color32 = Color32::from_rgb(0xE3, 0xE9, 0xF0); // pulsado / seleccionado
-pub const LINE: Color32 = Color32::from_rgb(0x6B, 0x7B, 0x8B); // borde de lo que se toca (≥3:1)
-pub const TXT: Color32 = Color32::from_rgb(0x0F, 0x17, 0x20); // texto principal (16:1)
-pub const MUT: Color32 = Color32::from_rgb(0x4B, 0x59, 0x66); // secundario ≥4.7 sobre todos los fondos
-pub const DIM: Color32 = Color32::from_rgb(0x5C, 0x69, 0x75); // terciario ≥4.5 sobre todos los fondos
-pub const INK: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // texto sobre relleno oscuro
+// ---- Neutros · TEMA OSCURO «NEGRO MINERAL» ----
+// Negro cálido, no azul: el neutro lleva un punto de marrón para que no
+// parezca una pantalla apagada. El acento es champán y solo significa
+// selección, foco o marca. El HUD sobre vídeo NO usa estos grises: ver
+// `hud.rs` (texto claro con sombra, porque sobre cielo o nieve ningún texto
+// oscuro se lee).
+pub const G0: Color32 = Color32::from_rgb(0x0B, 0x0A, 0x09); // fondo de la app
+pub const G1: Color32 = Color32::from_rgb(0x11, 0x10, 0x0F); // paneles y tarjetas
+pub const G2: Color32 = Color32::from_rgb(0x2B, 0x2A, 0x28); // filetes decorativos
+pub const G3: Color32 = Color32::from_rgb(0x17, 0x17, 0x16); // controles en reposo
+pub const G4: Color32 = Color32::from_rgb(0x22, 0x21, 0x1F); // hover/pulsado neutro
+pub const LINE: Color32 = Color32::from_rgb(0x73, 0x6E, 0x65); // borde de lo que se toca (3.5:1)
+pub const TXT: Color32 = Color32::from_rgb(0xF3, 0xF1, 0xEB); // marfil principal (17.5:1)
+pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xAF, 0xA6); // secundario (8.7:1)
+pub const DIM: Color32 = Color32::from_rgb(0x8F, 0x8A, 0x81); // terciario/inactivo (5.5:1)
+pub const INK: Color32 = Color32::from_rgb(0x12, 0x11, 0x0F); // texto sobre relleno marfil
 
-// ---- Color con significado (oscurecido para leerse sobre claro) ----
-pub const BLU: Color32 = Color32::from_rgb(0x18, 0x5F, 0xCF); // ≥4.5 sobre blanco y sobre BLU_BG
-pub const BLU_BG: Color32 = Color32::from_rgb(0xE8, 0xF1, 0xFE);
-pub const BLU_LINE: Color32 = Color32::from_rgb(0x8F, 0xBC, 0xF8);
-pub const GRN: Color32 = Color32::from_rgb(0x0F, 0x7B, 0x4F); // 5.3:1
-pub const GRN_BG: Color32 = Color32::from_rgb(0xE6, 0xF6, 0xEE);
-pub const GRN_LINE: Color32 = Color32::from_rgb(0x8D, 0xCE, 0xB0);
-pub const AMB: Color32 = Color32::from_rgb(0x8A, 0x5A, 0x00); // 5.9:1
-pub const AMB_BG: Color32 = Color32::from_rgb(0xFD, 0xF3, 0xDC);
-pub const AMB_LINE: Color32 = Color32::from_rgb(0xE6, 0xC0, 0x74);
-pub const RED: Color32 = Color32::from_rgb(0xB4, 0x23, 0x2A); // 6.5:1
-pub const RED_HI: Color32 = Color32::from_rgb(0x8F, 0x1B, 0x21);
-pub const RED_BG: Color32 = Color32::from_rgb(0xFC, 0xE9, 0xEA);
-pub const RED_LINE: Color32 = Color32::from_rgb(0xEE, 0xA3, 0xA7);
-/// Borde de un control APAGADO: visible sobre claro sin gritar.
-pub const OFF_LINE: Color32 = Color32::from_rgb(0x7C, 0x8A, 0x99); // 3.3:1 sobre G0
-/// Relleno de alarma: rojo profundo con texto BLANCO encima.
-pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24);
+// ---- Acento: champán. Selección, foco y marca. Nada más. ----
+pub const ACCENT: Color32 = Color32::from_rgb(0xE6, 0xDA, 0xC1); // marfil cálido, 14.3:1
+pub const ACCENT_BG: Color32 = Color32::from_rgb(0x20, 0x1C, 0x15);
+pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x7A, 0x6C, 0x52); // 3.3:1 sobre ACCENT_BG
+
+// ---- Color con significado ----
+pub const GRN: Color32 = Color32::from_rgb(0x7F, 0xC4, 0xA4); // 9.7:1 sobre G0
+pub const GRN_BG: Color32 = Color32::from_rgb(0x10, 0x22, 0x1B);
+pub const GRN_LINE: Color32 = Color32::from_rgb(0x47, 0x7A, 0x62); // 3.3:1
+pub const AMB: Color32 = Color32::from_rgb(0xE3, 0xA2, 0x4A); // naranja de aviso, 9.0:1
+pub const AMB_BG: Color32 = Color32::from_rgb(0x2A, 0x1C, 0x0B);
+pub const AMB_LINE: Color32 = Color32::from_rgb(0x96, 0x68, 0x2A); // 3.4:1
+pub const RED: Color32 = Color32::from_rgb(0xE4, 0x7D, 0x77);
+pub const RED_HI: Color32 = Color32::from_rgb(0xF0, 0x92, 0x8C); // 8.7:1
+pub const RED_BG: Color32 = Color32::from_rgb(0x2A, 0x14, 0x14);
+pub const RED_LINE: Color32 = Color32::from_rgb(0xA6, 0x50, 0x4B); // 3.2:1
+/// Borde de un control APAGADO: visible sobre negro sin gritar.
+pub const OFF_LINE: Color32 = Color32::from_rgb(0x65, 0x61, 0x58); // 3.2:1 sobre G0
+/// Relleno de emergencia: rojo profundo con texto ALARM_TXT encima.
+pub const RED_DEEP: Color32 = Color32::from_rgb(0x9E, 0x31, 0x2E);
+/// Texto sobre RED_DEEP. Cálido y casi blanco: 6.8:1. No se usa INK aquí.
+pub const ALARM_TXT: Color32 = Color32::from_rgb(0xFF, 0xF7, 0xF2);
 
 // ---- Paleta del HUD (sobre el vídeo) ----
-// El cromo de la app es claro, pero el HUD se dibuja ENCIMA del vídeo: sobre
-// cielo blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con
-// sombra dura, como un HUD de cámara.
+// El cromo es oscuro, pero el HUD se dibuja ENCIMA del vídeo: sobre cielo
+// blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con sombra
+// dura, como un HUD de cámara. Sin champán decorativo.
 pub const HUD_TXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 pub const HUD_MUT: Color32 = Color32::from_rgb(0xD9, 0xE2, 0xEA);
 pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 14, 20, 190);
 pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 46);
 
+// ---- Variantes interactivas (hover/pulsado). Viven aquí, no en widgets.rs:
+// había 13 colores literales en el pintor de botones y cambiar el tema dejaba
+// estados con la paleta vieja. ----
+/// Primario: relleno marfil. Hover y pulsado se oscurecen un paso, nunca cambian de familia.
+pub const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xE6, 0xE2, 0xD9);
+pub const PRIMARY_PRESSED: Color32 = Color32::from_rgb(0xD4, 0xCF, 0xC3);
+/// Relleno de selección al pasar por encima.
+pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x2E, 0x28, 0x1E);
+/// Rellenos semánticos al pasar por encima.
+pub const AMB_BG_HOVER: Color32 = Color32::from_rgb(0x30, 0x24, 0x12);
+pub const RED_BG_HOVER: Color32 = Color32::from_rgb(0x36, 0x1A, 0x1A);
+pub const RED_DEEP_HOVER: Color32 = Color32::from_rgb(0xB2, 0x39, 0x35);
+pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(0x86, 0x28, 0x25);
+/// Texto secundario sobre relleno marfil (primario).
+pub const INK_MUT: Color32 = Color32::from_rgb(0x3A, 0x36, 0x30);
+/// Facetas oscuras del logo: grises cálidos, no azules.
+pub const LOGO_SHADE_1: Color32 = Color32::from_rgb(0x6E, 0x69, 0x60);
+pub const LOGO_SHADE_2: Color32 = Color32::from_rgb(0x3B, 0x38, 0x33);
+
 pub const RADIUS_SM: u8 = 2; // barras y progreso
-pub const RADIUS: u8 = 8; // controles: botones, celdas, chips
-pub const RADIUS_PANEL: u8 = 12; // tarjetas, menú, modales
+pub const RADIUS: u8 = 6; // controles: botones, celdas, chips
+pub const RADIUS_PANEL: u8 = 10; // tarjetas, menú, modales
 
 // ---- Tokens de diseño (UX/UI) ----
 /// Escala de espacio (px lógicos): 4, 8, 12, 16, 24, 32.
@@ -84,8 +108,8 @@ pub const CONTROL_H_LG: f32 = 48.0; // acción principal de una sección
 pub const CONTROL_H_SM: f32 = 44.0; // acción secundaria (nunca < TOUCH_MIN)
 /// Tipografía: cuerpo, etiqueta, título, cifra grande.
 /// Escala cerrada: cualquier tamaño fuera de esta lista es un bug de diseño.
-pub const FONT_LABEL: f32 = 10.0; // etiquetas de sección/campo (mayúsculas)
-pub const FONT_SMALL: f32 = 11.0; // texto secundario y notas
+pub const FONT_LABEL: f32 = 11.0; // etiquetas de sección/campo
+pub const FONT_SMALL: f32 = 12.0; // texto secundario y notas
 pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
 pub const FONT_H1: f32 = 20.0; // título de modal/tarjeta
 pub const FONT_SUB: f32 = 14.0; // subtítulo de sección
@@ -117,12 +141,15 @@ impl Tone {
             Tone::Neutral => (G1, G2, TXT),
             Tone::Quiet => (G3, G2, MUT),
             Tone::Off => (G0, OFF_LINE, DIM),
-            Tone::Info => (BLU_BG, BLU_LINE, BLU),
+            // Info y Time son estado neutro: el champán queda SOLO para
+            // selección/foco/marca. Si un aviso informativo también fuera
+            // champán, el acento dejaría de significar «esto está elegido».
+            Tone::Info => (G3, G2, TXT),
             Tone::Ok => (GRN_BG, GRN_LINE, GRN),
             Tone::Warn => (AMB_BG, AMB_LINE, AMB),
             Tone::Danger => (RED_BG, RED_LINE, RED_HI),
-            Tone::Time => (BLU_BG, BLU_LINE, BLU),
-            Tone::TimeIdle => (G3, G2, MUT),
+            Tone::Time => (G3, G2, TXT),
+            Tone::TimeIdle => (G0, G2, DIM),
         }
     }
 
@@ -251,21 +278,20 @@ pub fn install(ctx: &egui::Context) {
 }
 
 fn visuals() -> egui::Visuals {
-    // TEMA CLARO: los widgets nativos (combos, sliders, tooltips) deben seguir
+    // TEMA OSCURO: los widgets nativos (combos, sliders, tooltips) deben seguir
     // la paleta de la app, no el gris de serie de egui.
-    let mut v = egui::Visuals::light();
+    let mut v = egui::Visuals::dark();
     v.panel_fill = G0;
     v.window_fill = G1;
-    // Receso (fondo de campos de texto): claro, no blanco, para que el campo
-    // se distinga del panel que lo contiene.
+    // Receso (fondo de campos de texto): un tono por debajo del panel.
     v.extreme_bg_color = G3;
     v.faint_bg_color = G1;
     v.window_stroke = egui::Stroke::new(1.0, G2);
     v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
     v.menu_corner_radius = egui::CornerRadius::same(RADIUS);
-    v.selection.bg_fill = BLU_BG;
-    v.selection.stroke = egui::Stroke::new(1.0, BLU);
-    v.hyperlink_color = BLU;
+    v.selection.bg_fill = ACCENT_BG;
+    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    v.hyperlink_color = ACCENT;
     v.override_text_color = Some(TXT);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = G1;
@@ -280,20 +306,20 @@ fn visuals() -> egui::Visuals {
     w.inactive.corner_radius = egui::CornerRadius::same(RADIUS);
     w.hovered.bg_fill = G4;
     w.hovered.weak_bg_fill = G4;
-    w.hovered.bg_stroke = egui::Stroke::new(1.0, BLU_LINE);
+    w.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT_LINE);
     w.hovered.fg_stroke = egui::Stroke::new(1.0, TXT);
     w.hovered.corner_radius = egui::CornerRadius::same(RADIUS);
-    w.active.bg_fill = BLU_BG;
-    w.active.weak_bg_fill = BLU_BG;
-    w.active.bg_stroke = egui::Stroke::new(1.0, BLU);
-    w.active.fg_stroke = egui::Stroke::new(1.0, BLU);
+    w.active.bg_fill = ACCENT_BG;
+    w.active.weak_bg_fill = ACCENT_BG;
+    w.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    w.active.fg_stroke = egui::Stroke::new(1.0, ACCENT);
     w.active.corner_radius = egui::CornerRadius::same(RADIUS);
     w.open.bg_fill = G1;
     w.open.bg_stroke = egui::Stroke::new(1.0, G2);
     w.open.fg_stroke = egui::Stroke::new(1.0, TXT);
     w.open.corner_radius = egui::CornerRadius::same(RADIUS);
-    // Hover de elementos de lista/selectable: azul tenue, no el gris de serie.
-    v.widgets.hovered.weak_bg_fill = BLU_BG;
+    // Hover de elementos de lista/selectable: relleno neutro, no el de serie.
+    v.widgets.hovered.weak_bg_fill = G4;
     v
 }
 
@@ -368,10 +394,17 @@ mod contrast {
             let (bg, _, fg) = tone.colors();
             pairs.push((format!("{tone:?}"), fg, bg));
         }
-        for (name, bg) in [("G0", G0), ("G1", G1), ("G2", G2), ("G3", G3), ("G4", G4)] {
-            pairs.push((format!("TXT/G0 on {name}"), TXT, bg));
-            pairs.push((format!("MUT on {name}"), MUT, bg));
-        }
+        // Botón primario: marfil de relleno con texto INK.
+        pairs.push(("primario".into(), INK, TXT));
+        // Emergencia: texto cálido sobre rojo profundo.
+        pairs.push(("emergencia".into(), ALARM_TXT, RED_DEEP));
+        // Foco/selección: champán sobre su relleno y sobre el fondo.
+        pairs.push(("acento/G0".into(), ACCENT, G0));
+        pairs.push(("acento/ACCENT_BG".into(), ACCENT, ACCENT_BG));
+        // Texto sobre los recesos donde de verdad se escribe.
+        pairs.push(("TXT/G3".into(), TXT, G3));
+        pairs.push(("TXT/G4".into(), TXT, G4));
+        pairs.push(("MUT/G3".into(), MUT, G3));
         let mut bad = Vec::new();
         for (name, fg, bg) in pairs {
             let r = ratio(fg, bg);
@@ -399,6 +432,24 @@ mod contrast {
             let r = ratio(LINE, bg);
             assert!(r >= 3.0, "borde LINE sobre {name} = {r:.2} (<3:1)");
         }
+        // Borde de selección sobre su propio relleno.
+        let r = ratio(ACCENT_LINE, ACCENT_BG);
+        assert!(r >= 3.0, "ACCENT_LINE sobre ACCENT_BG = {r:.2}");
+    }
+
+    /// Los bordes semánticos de cada tono deben separarse de su relleno, o el
+    /// chip de estado se lee como una mancha.
+    #[test]
+    fn semantic_borders_meet_3_to_1() {
+        for (name, line, bg) in [
+            ("Ok", GRN_LINE, GRN_BG),
+            ("Warn", AMB_LINE, AMB_BG),
+            ("Danger", RED_LINE, RED_BG),
+            ("Off", OFF_LINE, G0),
+        ] {
+            let r = ratio(line, bg);
+            assert!(r >= 3.0, "borde {name} sobre su fondo = {r:.2}");
+        }
     }
 
     /// Un control APAGADO no puede parecer un panel vacío: su borde tiene que
@@ -416,12 +467,45 @@ mod contrast {
         assert_ne!(off_bg, quiet_bg);
     }
 
-    /// La alarma es texto blanco sobre rojo profundo: antes era ilegible (3.5).
+    /// La alarma es texto cálido sobre rojo profundo. Con el tema oscuro INK es
+    /// casi negro y se quedaría en 2.2:1: por eso existe ALARM_TXT.
     #[test]
     fn alarm_is_legible() {
-        // Sobre el rojo profundo va texto BLANCO (INK): con el tema claro, TXT
-        // es negro y se quedaría en 2.5:1.
-        let r = ratio(INK, RED_DEEP);
-        assert!(r >= 4.5, "INK sobre RED_DEEP = {r:.2}");
+        let r = ratio(ALARM_TXT, RED_DEEP);
+        assert!(r >= 4.5, "ALARM_TXT sobre RED_DEEP = {r:.2}");
+        assert!(
+            ratio(INK, RED_DEEP) < 4.5,
+            "si INK pasara, el token ALARM_TXT sobraría"
+        );
+    }
+
+    /// El cromo es negro cálido, no azul: el canal rojo debe ir por delante del
+    /// azul en los neutros. Fue el defecto del oscuro anterior (#0C1217).
+    #[test]
+    fn neutrals_are_warm_not_blue() {
+        for (name, c) in [("G0", G0), ("G1", G1), ("G2", G2), ("G3", G3), ("G4", G4)] {
+            assert!(
+                c.r() >= c.b(),
+                "{name} tiene más azul que rojo: {:?}",
+                (c.r(), c.g(), c.b())
+            );
+        }
+    }
+
+    /// Selección y aviso no pueden parecer el mismo color. Con el primer marfil
+    /// saturado se confundían en FAUNA: un control elegido y uno en alerta.
+    #[test]
+    fn selection_and_warning_are_distinguishable() {
+        let d = |a: Color32, b: Color32| {
+            (a.r() as i32 - b.r() as i32).abs()
+                + (a.g() as i32 - b.g() as i32).abs()
+                + (a.b() as i32 - b.b() as i32).abs()
+        };
+        assert!(
+            d(ACCENT, AMB) >= 120,
+            "selección y aviso demasiado parecidos: {}",
+            d(ACCENT, AMB)
+        );
+        assert!(d(ACCENT_BG, AMB_BG) >= 10, "fondos de selección y aviso");
     }
 }

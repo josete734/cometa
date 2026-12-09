@@ -563,7 +563,11 @@ fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
         let px = cx + (sx.clamp(-1.0, 1.0) as f32) * (pw / 2.0 - 12.0 * k);
         let py = cy - (sy.clamp(-1.0, 1.0) as f32) * (ph / 2.0 - 12.0 * k);
         let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
-        painter.circle_filled(Pos2::new(px, py), knob, if moved { BLU } else { HUD_MUT });
+        painter.circle_filled(
+            Pos2::new(px, py),
+            knob,
+            if moved { ACCENT } else { HUD_MUT },
+        );
     }
 }
 

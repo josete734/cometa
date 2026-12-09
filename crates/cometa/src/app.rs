@@ -144,6 +144,7 @@ pub struct CometaApp {
     pub menu_open: bool,
     pub menu_tab: Tab,
     pub settings_query: String,
+    demo_toast: Option<String>,
     /// Perfiles de vuelo: lista cargada y nombre seleccionado en el desplegable.
     pub profiles: Vec<cometa_core::settings::FlightProfile>,
     pub profile_sel: usize,
@@ -306,6 +307,9 @@ impl CometaApp {
             // COMETA_QUERY permite abrir AJUSTES ya filtrado: sirve para
             // comprobar una sección concreta por captura sin tocar el teclado.
             settings_query: std::env::var("COMETA_QUERY").unwrap_or_default(),
+            // COMETA_TOAST=<texto>: fuerza un aviso al arrancar para poder
+            // comprobar por captura dónde se pinta y qué tapa.
+            demo_toast: std::env::var("COMETA_TOAST").ok(),
             profiles: cometa_core::settings::load_profiles(&opts.settings_path),
             profile_sel: 0,
             profile_name: String::new(),
@@ -886,6 +890,11 @@ impl CometaApp {
         while self.toasts.len() > 3 {
             self.toasts.pop_front();
         }
+    }
+
+    /// Texto del aviso visible (el menú lo usa para reservar su alto exacto).
+    pub fn toast_text(&self) -> Option<String> {
+        self.current_toast().map(|(t, _)| t)
     }
 
     fn current_toast(&self) -> Option<(String, Tone)> {
@@ -2775,12 +2784,23 @@ impl CometaApp {
             };
             hud::draw_flight_alerts(&ui.painter_at(rect), rect, &alert_info);
         }
+        // Avido forzado por entorno (solo para comprobar el layout por captura).
+        if let Some(t) = self.demo_toast.take() {
+            self.toast(t, Tone::Warn);
+        }
         // ASISTENTE: consolida el streaming del chat (no-op si no corre).
         self.chat.tick();
         self.draw_confirm(ui, rect);
         self.trim_toasts();
         if let Some((text, tone)) = self.current_toast() {
-            hud::draw_toast_overlay(&ui.painter_at(rect), rect, &text, tone, self.menu_open);
+            hud::draw_toast_overlay(
+                &ui.painter_at(rect),
+                rect,
+                &text,
+                tone,
+                self.menu_open,
+                TELE_H,
+            );
         }
     }
 

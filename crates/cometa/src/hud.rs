@@ -310,16 +310,43 @@ fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32
 
 /// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).
 /// Con el menú abierto va ABAJO: arriba taparía el título de la pestaña.
-pub fn draw_toast_overlay(painter: &Painter, rect: Rect, text: &str, tone: Tone, bottom: bool) {
+pub fn draw_toast_overlay(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    tone: Tone,
+    bottom: bool,
+    bottom_inset: f32,
+) {
     let k = (rect.height() / 600.0).clamp(0.6, 2.5);
-    draw_toast_at(painter, rect, text, tone, k, bottom);
+    draw_toast_at(painter, rect, text, tone, k, bottom.then_some(bottom_inset));
 }
 
 fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32) {
-    draw_toast_at(painter, rect, text, tone, k, false);
+    draw_toast_at(painter, rect, text, tone, k, None);
 }
 
-fn draw_toast_at(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32, bottom: bool) {
+/// Alto que ocupará el toast en esta ventana, medido con el mismo galley que
+/// lo dibuja. El menú reserva exactamente eso: así nunca queda corto.
+pub fn toast_height(ui: &egui::Ui, rect: Rect, text: &str) -> f32 {
+    let k = (rect.height() / 600.0).clamp(0.6, 2.5);
+    let galley = ui.painter().layout(
+        text.to_string(),
+        proportional(FONT_BODY * k),
+        TXT,
+        (rect.width() - 120.0 * k).max(120.0),
+    );
+    galley.size().y + 14.0 * k
+}
+
+fn draw_toast_at(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    tone: Tone,
+    k: f32,
+    bottom_inset: Option<f32>,
+) {
     let (fill, outline, fg) = tone.colors();
     let font = proportional(FONT_BODY * k);
     let galley = painter.layout(
@@ -329,13 +356,19 @@ fn draw_toast_at(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32, 
         (rect.width() - 120.0 * k).max(120.0),
     );
     let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
-    // Sin menú: arriba, donde no tapa los botones del bottom bar. Con el menú
-    // abierto: abajo del todo, porque arriba se comería el título de la pestaña.
-    // Arriba, el toast se comía el título de la pestaña; abajo del todo, el
-    // último control del panel (LIMPIAR CHAT, botones de REGISTRO). Se deja
-    // justo por ENCIMA del pie del contenido, sin tapar ninguno de los dos.
-    let cy = if bottom {
-        (rect.bottom() - size.y / 2.0 - 12.0 * k).max(rect.top() + 66.0 + size.y / 2.0)
+    // Con el menú cerrado va arriba (no tapa el bottom bar). Abierto se pone
+    // sobre la barra de telemetría: arriba se comía el título de la pestaña y
+    // al fondo, el último control del panel (LIMPIAR CHAT).
+    let cy = if let Some(inset) = bottom_inset {
+        // Justo encima de la barra de telemetría, fuera del panel del menú: sus
+        // últimos controles llegan al borde y ahí tapaba LIMPIAR CHAT.
+        // El menú ha cedido una franja de TOAST_BAND_H al pie: el toast se
+        // centra en ella, no encima de ningún control.
+        // `rect` ya excluye la telemetría y el menú le ha cedido una franja al
+        // pie: el toast se centra ahí y no tapa ningún control.
+        let _ = inset;
+        let sobre_tele = rect.bottom() - size.y / 2.0 - SPACE_3;
+        sobre_tele.max(rect.top() + 66.0 + size.y / 2.0)
     } else {
         (rect.top() + 56.0 * k).max(rect.top() + 66.0)
     };

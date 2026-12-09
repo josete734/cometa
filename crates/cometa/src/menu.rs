@@ -245,7 +245,20 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     // En ventanas muy estrechas nav.right()+12 puede pasar del área: el body
     // arrancaría a la izquierda del nav (rect invertido, pinta al revés).
     let body_x = (nav.right() + 12.0).min(area.right() - 1.0);
-    let body = Rect::from_min_max(Pos2::new(body_x, area.top()), area.max);
+    // Con un aviso en pantalla, el cuerpo cede una franja al pie para que el
+    // toast no tape ningún control (antes tapaba el título, el campo o LIMPIAR).
+    // Hueco real del toast + aire, no un token fijo.
+    let toast_h = app
+        .toast_text()
+        .map(|t| crate::hud::toast_height(ui, area, &t));
+    let body_bottom = match toast_h {
+        Some(h) => (area.bottom() - h - SPACE_3).max(area.top() + 80.0),
+        None => area.bottom(),
+    };
+    let body = Rect::from_min_max(
+        Pos2::new(body_x, area.top()),
+        Pos2::new(area.right(), body_bottom),
+    );
 
     // Tres franjas verticales, de arriba abajo y sin solaparse nunca:
     //   1) pestañas (con scroll), 2) aviso de scroll si no caben, 3) CERRAR.

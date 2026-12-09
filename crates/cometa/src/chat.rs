@@ -25,8 +25,10 @@ pub struct StreamState {
 /// que cualquier proveedor de la lista acepta con margen.
 const MAX_TURNS: usize = 40;
 const MAX_CHARS: usize = 24_000;
-/// Prefijo de error: texto ASCII/UTF-8 garantizado, nunca un glifo opcional.
-const ERROR_PREFIX: &str = "Aviso: ";
+/// Marcador interno de error del stream: un carácter de control que jamás
+/// aparece en una respuesta. Antes era «⚠» y, al cambiarlo por «Aviso: », una
+/// respuesta que empezara así se habría tomado por error y descartado.
+const ERROR_MARK: char = '\u{1}';
 
 /// Estado chat de la pestaña ASISTENTE.
 #[derive(Default)]
@@ -118,15 +120,14 @@ impl ChatState {
                 });
                 running.store(false, std::sync::atomic::Ordering::Relaxed);
                 if let Err(e) = res {
-                    *partial_t.lock().unwrap() = format!("{ERROR_PREFIX}{e}");
+                    *partial_t.lock().unwrap() = format!("{ERROR_MARK}{e}");
                 }
             })
             .map_err(|e| {
                 // Si el hilo no arranca, `running` quedaba true: ENVIAR
                 // deshabilitado y "Pensando…" eterno.
                 running_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *partial_err.lock().unwrap() =
-                    format!("{ERROR_PREFIX}no pude arrancar el chat: {e}");
+                *partial_err.lock().unwrap() = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
             })
             .ok();
     }
@@ -171,7 +172,7 @@ impl ChatState {
         // Consolidar lo recibido AQUÍ, no en el siguiente tick: así lo que el
         // hilo siga escribiendo después se descarta sin partir la respuesta.
         let p = self.partial();
-        if !p.is_empty() && !p.starts_with(ERROR_PREFIX) {
+        if !p.is_empty() && !p.starts_with(ERROR_MARK) {
             self.history.push(ChatLine {
                 role: ChatRole::Assistant,
                 text: p,
@@ -213,8 +214,8 @@ impl ChatState {
             // Consolidar: el hilo deja el texto final en partial.
             let p = self.partial();
             if !p.is_empty() {
-                if p.starts_with(ERROR_PREFIX) {
-                    self.last_error = Some(p.trim_start_matches(ERROR_PREFIX).trim().to_string());
+                if p.starts_with(ERROR_MARK) {
+                    self.last_error = Some(p.trim_start_matches(ERROR_MARK).trim().to_string());
                 } else {
                     // SIEMPRE un mensaje nuevo. Antes, si el último era del
                     // asistente, se SOBRESCRIBÍA: la respuesta anterior se
@@ -375,5 +376,21 @@ mod tests {
         );
         assert_eq!(st.history.len(), 1, "el user queda pegado");
         assert!(st.draft.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod error_mark_tests {
+    use super::ERROR_MARK;
+
+    /// El marcador de error no puede aparecer en una respuesta normal: si
+    /// fuera un prefijo legible, un modelo que empiece por esa palabra vería su
+    /// respuesta descartada como error.
+    #[test]
+    fn error_mark_is_not_printable_prose() {
+        assert!(ERROR_MARK.is_control(), "debe ser un carácter de control");
+        assert!(!ERROR_MARK.is_whitespace());
+        // Un texto que empieza por «Aviso:» NO debe confundirse con un error.
+        assert!(!"Aviso: el dron está en Atti".starts_with(ERROR_MARK));
     }
 }

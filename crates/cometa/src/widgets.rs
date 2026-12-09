@@ -25,10 +25,12 @@ fn look(kind: Kind, enabled: bool) -> (Color32, Color32, Color32, Color32) {
         return (G0, G2, DIM, DIM);
     }
     match kind {
-        Kind::Primary => (TXT, TXT, INK, Color32::from_rgb(0x4D, 0x4D, 0x4D)),
+        // subtítulo blanco al 85 %: se lee en pantalla; 4.65:1 con el gris azulado
+        // se veía débil aunque pasase AA
+        Kind::Primary => (BLU, BLU, INK, Color32::from_rgb(0xEE, 0xF4, 0xFC)),
         Kind::Danger => (RED_BG, RED, RED_HI, RED_HI),
         Kind::Warn => (AMB_BG, AMB, AMB, AMB),
-        Kind::Alarm => (RED_DEEP, RED_DEEP, TXT, TXT),
+        Kind::Alarm => (RED_DEEP, RED_DEEP, INK, INK),
         Kind::Ghost => (G0, LINE, TXT, MUT),
         Kind::Selected => (BLU_BG, BLU, BLU, BLU),
         Kind::Normal => (G3, LINE, TXT, MUT),
@@ -60,22 +62,22 @@ pub fn touch(
     // Hover: sin él el puntero no tiene ninguna respuesta en escritorio.
     if !pressed && enabled && resp.hovered() {
         fill = match fill {
-            TXT => Color32::from_rgb(0xE3, 0xE7, 0xEA),
-            BLU_BG => BLU_BG.gamma_multiply(1.35),
-            RED_BG => RED_BG.gamma_multiply(1.35),
+            BLU => Color32::from_rgb(0x16, 0x58, 0xBE),
+            BLU_BG => Color32::from_rgb(0xDA, 0xE9, 0xFD),
+            RED_BG => Color32::from_rgb(0xF9, 0xDF, 0xE1),
             RED_DEEP => RED_DEEP.gamma_multiply(1.18),
-            AMB_BG => AMB_BG.gamma_multiply(1.35),
+            AMB_BG => Color32::from_rgb(0xFA, 0xEA, 0xC9),
             G3 => G4,
             other => other,
         };
     }
     if pressed {
         fill = match fill {
-            TXT => Color32::from_rgb(0xC9, 0xC9, 0xC9),
-            BLU_BG => Color32::from_rgb(0x0F, 0x2A, 0x4D),
-            RED_BG => Color32::from_rgb(0x3A, 0x1A, 0x1D),
+            BLU => Color32::from_rgb(0x14, 0x4F, 0xAD),
+            BLU_BG => Color32::from_rgb(0xD2, 0xE3, 0xFB),
+            RED_BG => Color32::from_rgb(0xF7, 0xD8, 0xDA),
             RED | RED_DEEP => Color32::from_rgb(0x8E, 0x18, 0x1D),
-            AMB_BG => Color32::from_rgb(0x3B, 0x2A, 0x08),
+            AMB_BG => Color32::from_rgb(0xF8, 0xE5, 0xBE),
             other => {
                 if other == G3 {
                     G4
@@ -593,24 +595,26 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
     let bottom = c + Vec2::new(0.0, 1.0 * s);
     let left = c + Vec2::new(-s, -0.2 * s);
     let cross = c + Vec2::new(0.1 * s, -0.2 * s);
+    // Logo en la paleta del tema: azul de marca + grises que se leen sobre
+    // claro. Antes era blanco/gris oscuro, pensado para fondo negro.
     painter.add(Shape::convex_polygon(
         vec![top, left, cross],
-        Color32::WHITE,
+        BLU,
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![top, right, cross],
-        Color32::from_rgb(0xC9, 0xC9, 0xC9),
+        Color32::from_rgb(0x6F, 0xA6, 0xF2),
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![left, bottom, cross],
-        Color32::from_rgb(0x96, 0x96, 0x96),
+        Color32::from_rgb(0x3F, 0x5A, 0x78),
         Stroke::NONE,
     ));
     painter.add(Shape::convex_polygon(
         vec![right, bottom, cross],
-        Color32::from_rgb(0x64, 0x64, 0x64),
+        Color32::from_rgb(0x22, 0x35, 0x48),
         Stroke::NONE,
     ));
     let tail = vec![

@@ -8,36 +8,49 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-// ---- Neutros ----
-pub const G0: Color32 = Color32::from_rgb(0x0C, 0x12, 0x17); // fondo de la app
-pub const G1: Color32 = Color32::from_rgb(0x12, 0x1A, 0x20); // paneles y tarjetas
-pub const G2: Color32 = Color32::from_rgb(0x2E, 0x3C, 0x46); // bordes decorativos
-pub const G3: Color32 = Color32::from_rgb(0x20, 0x2B, 0x34); // botones en reposo
-pub const G4: Color32 = Color32::from_rgb(0x2E, 0x3D, 0x48); // pulsado / seleccionado
-pub const LINE: Color32 = Color32::from_rgb(0x66, 0x79, 0x8A); // borde de lo que se toca (≥3:1 sobre G3)
-pub const TXT: Color32 = Color32::from_rgb(0xF1, 0xF4, 0xF6); // texto principal
-pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xBC, 0xC2); // texto secundario
-pub const DIM: Color32 = Color32::from_rgb(0x8B, 0x97, 0x9E); // solo decorativo
-pub const INK: Color32 = Color32::from_rgb(0x09, 0x0F, 0x14); // texto sobre relleno claro
+// ---- Neutros · TEMA CLARO ----
+// Rediseño de diciembre: claro, cálido, no blanco puro (menos deslumbramiento
+// al sol que el FFFFFF puro). El HUD sobre vídeo NO usa estos grises: ver
+// `hud.rs`, que pinta texto claro con sombra porque sobre cielo o nieve
+// ningún texto oscuro se lee.
+pub const G0: Color32 = Color32::from_rgb(0xF4, 0xF6, 0xF8); // fondo de la app
+pub const G1: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // paneles y tarjetas
+pub const G2: Color32 = Color32::from_rgb(0xD2, 0xDA, 0xE3); // bordes decorativos
+pub const G3: Color32 = Color32::from_rgb(0xED, 0xF1, 0xF5); // botones en reposo
+pub const G4: Color32 = Color32::from_rgb(0xE3, 0xE9, 0xF0); // pulsado / seleccionado
+pub const LINE: Color32 = Color32::from_rgb(0x6B, 0x7B, 0x8B); // borde de lo que se toca (≥3:1)
+pub const TXT: Color32 = Color32::from_rgb(0x0F, 0x17, 0x20); // texto principal (16:1)
+pub const MUT: Color32 = Color32::from_rgb(0x4B, 0x59, 0x66); // secundario ≥4.7 sobre todos los fondos
+pub const DIM: Color32 = Color32::from_rgb(0x5C, 0x69, 0x75); // terciario ≥4.5 sobre todos los fondos
+pub const INK: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // texto sobre relleno oscuro
 
-// ---- Color con significado ----
-pub const BLU: Color32 = Color32::from_rgb(0x52, 0xA8, 0xFF);
-pub const BLU_BG: Color32 = Color32::from_rgb(0x0E, 0x24, 0x38);
-pub const BLU_LINE: Color32 = Color32::from_rgb(0x2F, 0x6F, 0xB8);
-pub const GRN: Color32 = Color32::from_rgb(0x4C, 0xC3, 0x8A);
-pub const GRN_BG: Color32 = Color32::from_rgb(0x0F, 0x2A, 0x1E);
-pub const GRN_LINE: Color32 = Color32::from_rgb(0x2A, 0x80, 0x54);
-pub const AMB: Color32 = Color32::from_rgb(0xF5, 0xA5, 0x24);
-pub const AMB_BG: Color32 = Color32::from_rgb(0x2B, 0x21, 0x09);
-pub const AMB_LINE: Color32 = Color32::from_rgb(0x96, 0x68, 0x1A);
-pub const RED: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
-pub const RED_HI: Color32 = Color32::from_rgb(0xFF, 0x61, 0x66);
-pub const RED_BG: Color32 = Color32::from_rgb(0x31, 0x15, 0x1A);
-pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
-/// Borde de un control APAGADO: ≥3:1 sobre G0 para que se lea como estado y no
-/// como un panel vacío (Off y Quiet se distinguían por 1.07:1, o sea nada).
-pub const OFF_LINE: Color32 = Color32::from_rgb(0x54, 0x64, 0x70);
-pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24); // relleno de alarma (TXT 6.6:1)
+// ---- Color con significado (oscurecido para leerse sobre claro) ----
+pub const BLU: Color32 = Color32::from_rgb(0x18, 0x5F, 0xCF); // ≥4.5 sobre blanco y sobre BLU_BG
+pub const BLU_BG: Color32 = Color32::from_rgb(0xE8, 0xF1, 0xFE);
+pub const BLU_LINE: Color32 = Color32::from_rgb(0x8F, 0xBC, 0xF8);
+pub const GRN: Color32 = Color32::from_rgb(0x0F, 0x7B, 0x4F); // 5.3:1
+pub const GRN_BG: Color32 = Color32::from_rgb(0xE6, 0xF6, 0xEE);
+pub const GRN_LINE: Color32 = Color32::from_rgb(0x8D, 0xCE, 0xB0);
+pub const AMB: Color32 = Color32::from_rgb(0x8A, 0x5A, 0x00); // 5.9:1
+pub const AMB_BG: Color32 = Color32::from_rgb(0xFD, 0xF3, 0xDC);
+pub const AMB_LINE: Color32 = Color32::from_rgb(0xE6, 0xC0, 0x74);
+pub const RED: Color32 = Color32::from_rgb(0xB4, 0x23, 0x2A); // 6.5:1
+pub const RED_HI: Color32 = Color32::from_rgb(0x8F, 0x1B, 0x21);
+pub const RED_BG: Color32 = Color32::from_rgb(0xFC, 0xE9, 0xEA);
+pub const RED_LINE: Color32 = Color32::from_rgb(0xEE, 0xA3, 0xA7);
+/// Borde de un control APAGADO: visible sobre claro sin gritar.
+pub const OFF_LINE: Color32 = Color32::from_rgb(0x7C, 0x8A, 0x99); // 3.3:1 sobre G0
+/// Relleno de alarma: rojo profundo con texto BLANCO encima.
+pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24);
+
+// ---- Paleta del HUD (sobre el vídeo) ----
+// El cromo de la app es claro, pero el HUD se dibuja ENCIMA del vídeo: sobre
+// cielo blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con
+// sombra dura, como un HUD de cámara.
+pub const HUD_TXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+pub const HUD_MUT: Color32 = Color32::from_rgb(0xD9, 0xE2, 0xEA);
+pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 14, 20, 190);
+pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 46);
 
 pub const RADIUS_SM: u8 = 2; // barras y progreso
 pub const RADIUS: u8 = 8; // controles: botones, celdas, chips
@@ -102,14 +115,14 @@ impl Tone {
     pub fn colors(self) -> (Color32, Color32, Color32) {
         match self {
             Tone::Neutral => (G1, G2, TXT),
-            Tone::Quiet => (G1, G2, MUT),
+            Tone::Quiet => (G3, G2, MUT),
             Tone::Off => (G0, OFF_LINE, DIM),
             Tone::Info => (BLU_BG, BLU_LINE, BLU),
             Tone::Ok => (GRN_BG, GRN_LINE, GRN),
             Tone::Warn => (AMB_BG, AMB_LINE, AMB),
             Tone::Danger => (RED_BG, RED_LINE, RED_HI),
-            Tone::Time => (BLU_BG, G2, TXT),
-            Tone::TimeIdle => (BLU_BG, G2, MUT),
+            Tone::Time => (BLU_BG, BLU_LINE, BLU),
+            Tone::TimeIdle => (G3, G2, MUT),
         }
     }
 
@@ -238,10 +251,14 @@ pub fn install(ctx: &egui::Context) {
 }
 
 fn visuals() -> egui::Visuals {
-    let mut v = egui::Visuals::dark();
+    // TEMA CLARO: los widgets nativos (combos, sliders, tooltips) deben seguir
+    // la paleta de la app, no el gris de serie de egui.
+    let mut v = egui::Visuals::light();
     v.panel_fill = G0;
     v.window_fill = G1;
-    v.extreme_bg_color = INK;
+    // Receso (fondo de campos de texto): claro, no blanco, para que el campo
+    // se distinga del panel que lo contiene.
+    v.extreme_bg_color = G3;
     v.faint_bg_color = G1;
     v.window_stroke = egui::Stroke::new(1.0, G2);
     v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
@@ -249,6 +266,7 @@ fn visuals() -> egui::Visuals {
     v.selection.bg_fill = BLU_BG;
     v.selection.stroke = egui::Stroke::new(1.0, BLU);
     v.hyperlink_color = BLU;
+    v.override_text_color = Some(TXT);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = G1;
     w.noninteractive.weak_bg_fill = G1;
@@ -401,7 +419,9 @@ mod contrast {
     /// La alarma es texto blanco sobre rojo profundo: antes era ilegible (3.5).
     #[test]
     fn alarm_is_legible() {
-        let r = ratio(TXT, RED_DEEP);
-        assert!(r >= 4.5, "TXT sobre RED_DEEP = {r:.2}");
+        // Sobre el rojo profundo va texto BLANCO (INK): con el tema claro, TXT
+        // es negro y se quedaría en 2.5:1.
+        let r = ratio(INK, RED_DEEP);
+        assert!(r >= 4.5, "INK sobre RED_DEEP = {r:.2}");
     }
 }

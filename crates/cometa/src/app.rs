@@ -2673,11 +2673,13 @@ impl CometaApp {
             [Pos2::new(cx, y0), Pos2::new(cx, yt)],
             Stroke::new(6.0, BLU),
         );
+        // Pomo: relleno claro y borde fuerte. Con TXT se pintaba NEGRO al pasar
+        // la app a tema claro.
         p.rect(
             Rect::from_center_size(Pos2::new(cx, yt), Vec2::new(44.0, 18.0)),
             CornerRadius::same(RADIUS),
-            TXT,
-            Stroke::new(1.0, G0),
+            G1,
+            Stroke::new(2.0, TXT),
             StrokeKind::Inside,
         );
         if let Some(g) = self.snapshot.gimbal {
@@ -2688,7 +2690,7 @@ impl CometaApp {
                     Pos2::new(cx + 34.0, ya - 6.0),
                     Pos2::new(cx + 34.0, ya + 6.0),
                 ],
-                TXT,
+                MUT,
                 Stroke::NONE,
             ));
         }

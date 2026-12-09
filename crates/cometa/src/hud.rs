@@ -82,7 +82,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         line(
             painter,
             &[Pos2::new(x, y + dy * arm), p0, Pos2::new(x + dx * arm, y)],
-            MUT,
+            HUD_MUT,
             2.0,
         );
     }
@@ -153,13 +153,13 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             );
         }
         let font = mono(FONT_LABEL * k);
-        let galley = painter.layout_no_wrap(label.clone(), font.clone(), TXT);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), HUD_TXT);
         let r = Rect::from_min_size(
             Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k),
             galley.size() + Vec2::new(16.0 * k, 12.0 * k),
         );
-        boxed(painter, r, G0, G2);
-        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, TXT);
+        boxed(painter, r, HUD_PANEL, HUD_LINE);
+        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, HUD_TXT);
     }
     if let Some(secs) = info.rec_secs {
         let label = format!("REC {}", fmt_secs(secs));
@@ -198,7 +198,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             ),
             galley.size() + Vec2::new(16.0 * k, 12.0 * k),
         );
-        boxed(painter, r, G0, G2);
+        boxed(painter, r, HUD_PANEL, HUD_LINE);
         painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, AMB);
     }
 
@@ -303,7 +303,7 @@ pub fn toast_height(ui: &egui::Ui, rect: Rect, text: &str) -> f32 {
     let galley = ui.painter().layout(
         text.to_string(),
         proportional(FONT_BODY * k),
-        TXT,
+        HUD_TXT,
         (rect.width() - 120.0 * k).max(120.0),
     );
     galley.size().y + 14.0 * k
@@ -383,7 +383,7 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
                 Pos2::new(x, cy + 15.0 * k),
                 Pos2::new(x, cy + if major { 5.0 } else { 10.0 } * k),
             ],
-            if major { TXT } else { MUT },
+            if major { HUD_TXT } else { HUD_MUT },
             1.0,
         );
         if deg % 30 == 0 {
@@ -406,7 +406,7 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
                 } else {
                     mono(FONT_LABEL * k)
                 },
-                if cardinal { TXT } else { MUT },
+                if cardinal { HUD_TXT } else { HUD_MUT },
             );
         }
     }
@@ -416,18 +416,18 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
             Pos2::new(cx + 7.0 * k, cy + 17.0 * k),
             Pos2::new(cx, cy + 7.0 * k),
         ],
-        TXT,
+        HUD_TXT,
         Stroke::new(1.0, Color32::BLACK),
     ));
     let label = format!("{heading:03.0}° {}", compass_label(Some(heading)));
     let font = mono_bold(FONT_LABEL * k);
-    let galley = painter.layout_no_wrap(label, font, TXT);
+    let galley = painter.layout_no_wrap(label, font, HUD_TXT);
     let r = Rect::from_center_size(
         Pos2::new(cx, cy + 31.0 * k),
         galley.size() + Vec2::new(20.0 * k, 12.0 * k),
     );
-    boxed(painter, r, G0, G2);
-    painter.galley(r.center() - galley.size() / 2.0, galley, TXT);
+    boxed(painter, r, HUD_PANEL, HUD_LINE);
+    painter.galley(r.center() - galley.size() / 2.0, galley, HUD_TXT);
 }
 
 fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
@@ -448,7 +448,7 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
                 let a = sgn * along;
                 pts.push(Pos2::new(cx + a * cos + dy * sin, cy + a * sin - dy * cos));
             }
-            line(painter, &pts, TXT, width);
+            line(painter, &pts, HUD_TXT, width);
         }
         if !label.is_empty() {
             let a = x_out + 16.0 * k;
@@ -458,7 +458,7 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
                 Align2::CENTER_CENTER,
                 label,
                 mono(FONT_LABEL * k),
-                TXT,
+                HUD_TXT,
             );
         }
     };
@@ -484,16 +484,16 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
         Pos2::new(cx + b, cy),
         Pos2::new(cx + a, cy),
     ];
-    line(painter, &wings, TXT, 2.0);
+    line(painter, &wings, HUD_TXT, 2.0);
     let label = format!("R {roll:+.0}°  P {pitch:+.0}°").replace('-', "−");
     let font = mono(FONT_LABEL * k);
-    let galley = painter.layout_no_wrap(label, font, TXT);
+    let galley = painter.layout_no_wrap(label, font, HUD_TXT);
     let r = Rect::from_center_size(
         Pos2::new(cx, cy + 28.0 * k),
         galley.size() + Vec2::new(20.0 * k, 10.0 * k),
     );
-    boxed(painter, r, G0, G2);
-    painter.galley(r.center() - galley.size() / 2.0, galley, TXT);
+    boxed(painter, r, HUD_PANEL, HUD_LINE);
+    painter.galley(r.center() - galley.size() / 2.0, galley, HUD_TXT);
 }
 
 fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
@@ -514,7 +514,7 @@ fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
             r,
             CornerRadius::same(RADIUS),
             Color32::from_black_alpha(120),
-            Stroke::new(1.0, G2),
+            Stroke::new(1.0, HUD_LINE),
             StrokeKind::Inside,
         );
         let cx = r.center().x;
@@ -524,19 +524,19 @@ fn draw_sticks(painter: &Painter, rect: Rect, vals: [f64; 4], k: f32) {
                 Pos2::new(r.left() + inset, cy),
                 Pos2::new(r.right() - inset, cy),
             ],
-            Stroke::new(1.0, G2),
+            Stroke::new(1.0, HUD_LINE),
         );
         painter.line_segment(
             [
                 Pos2::new(cx, r.top() + inset),
                 Pos2::new(cx, r.bottom() - inset),
             ],
-            Stroke::new(1.0, G2),
+            Stroke::new(1.0, HUD_LINE),
         );
         let px = cx + (sx.clamp(-1.0, 1.0) as f32) * (pw / 2.0 - 12.0 * k);
         let py = cy - (sy.clamp(-1.0, 1.0) as f32) * (ph / 2.0 - 12.0 * k);
         let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
-        painter.circle_filled(Pos2::new(px, py), knob, if moved { BLU } else { MUT });
+        painter.circle_filled(Pos2::new(px, py), knob, if moved { BLU } else { HUD_MUT });
     }
 }
 

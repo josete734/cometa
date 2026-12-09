@@ -254,11 +254,14 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
         ui.spacing_mut().item_spacing.y = 4.0;
         for (item, state) in items {
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(state.mark())
-                        .font(mono_bold(FONT_SMALL))
-                        .color(state.color()),
-                );
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 18.0), Sense::hover());
+                let name = match state {
+                    CheckState::Ok => "check",
+                    CheckState::Info => "info",
+                    CheckState::Warn => "alert",
+                    CheckState::Pending => "dot",
+                };
+                icon(ui.painter(), name, icon_rect.center(), 14.0, state.color());
                 ui.label(
                     egui::RichText::new(item)
                         .font(proportional(FONT_SMALL))

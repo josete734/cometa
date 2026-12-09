@@ -237,10 +237,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     // Opaco: con transparencia el degradado del vídeo se colaba entre las
     // columnas y ensuciaba el texto sin dejar ver nada útil. Los avisos de
     // vuelo siguen visibles porque `draw_flight_alerts` se pinta por encima.
-    painter.rect_filled(rect, CornerRadius::same(RADIUS_PANEL), G0);
+    painter.rect_filled(rect, CornerRadius::ZERO, G0);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(RADIUS_PANEL),
+        CornerRadius::ZERO,
         Stroke::new(1.0, G2),
         StrokeKind::Inside,
     );
@@ -1897,7 +1897,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         _ => MUT,
                     };
                     ui.label(
-                        egui::RichText::new(format!("■ {c}"))
+                        egui::RichText::new(format!("● {c}"))
                             .font(mono(FONT_LABEL))
                             .color(color),
                     );
@@ -2466,7 +2466,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                     }
                     if let Some(err) = &app.chat.last_error {
                         ui.label(
-                            egui::RichText::new(format!("⚠ {err}"))
+                            egui::RichText::new(format!("Aviso: {err}"))
                                 .font(mono(FONT_SMALL))
                                 .color(AMB),
                         );

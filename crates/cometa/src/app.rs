@@ -3118,7 +3118,7 @@ impl CometaApp {
                                             (bg, Stroke::new(1.0, li), c)
                                         };
                                         let mark = if *ok {
-                                            " ✔"
+                                            " OK"
                                         } else if i == last_ok + 1 {
                                             " …"
                                         } else {

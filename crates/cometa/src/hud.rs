@@ -66,6 +66,23 @@ fn boxed(painter: &Painter, rect: Rect, fill: Color32, outline: Color32) {
     );
 }
 
+fn rec_chip_rect(video: Rect, margin: f32, k: f32, galley: Vec2) -> Rect {
+    let dot_r = 3.5 * k;
+    let gap = 5.0 * k;
+    let size = Vec2::new(16.0 * k + 2.0 * dot_r + gap + galley.x, galley.y + 12.0 * k);
+    Rect::from_min_size(
+        Pos2::new(
+            video.right() - margin - 10.0 * k - size.x,
+            video.top() + margin + 8.0 * k,
+        ),
+        size,
+    )
+}
+
+fn chip_below(previous: Rect, gap: f32, size: Vec2) -> Rect {
+    Rect::from_min_size(Pos2::new(previous.left(), previous.bottom() + gap), size)
+}
+
 /// Dibuja todo el HUD dentro de `rect` (el área de vídeo).
 pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     let k = hud_k(rect);
@@ -89,6 +106,31 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
 
     if info.video_live {
         let h = info.video_res.1;
+        let (health_txt, _) = crate::format::link_health_line(
+            info.snap.and_then(|s| s.link_health.as_ref()),
+            info.fps,
+        );
+        let mut health_label = if h > 0 {
+            format!("{h}p · {health_txt}")
+        } else {
+            health_txt
+        };
+        if crate::format::video_unstable(info.snap.and_then(|s| s.link_health.as_ref())) {
+            health_label = format!("Aviso: {health_label}");
+        }
+        let health_font = mono(FONT_LABEL * k);
+        let health_galley = painter.layout_no_wrap(health_label, health_font.clone(), HUD_TXT);
+        let health_rect = Rect::from_min_size(
+            Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k),
+            health_galley.size() + Vec2::new(16.0 * k, 12.0 * k),
+        );
+        boxed(painter, health_rect, HUD_PANEL, HUD_LINE);
+        painter.galley(
+            health_rect.min + Vec2::new(8.0 * k, 6.0 * k),
+            health_galley,
+            HUD_TXT,
+        );
+
         if let Some(osd) = info.snap.and_then(|s| s.osd.as_ref()) {
             let label = mode_label(&osd.flyc_state_name(), 14);
             let warn = matches!(
@@ -102,8 +144,9 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             };
             let font = head(FONT_LABEL * k);
             let galley = painter.layout_no_wrap(label, font, fg);
-            let r = Rect::from_min_size(
-                Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 30.0 * k),
+            let r = chip_below(
+                health_rect,
+                4.0 * k,
                 galley.size() + Vec2::new(16.0 * k, 10.0 * k),
             );
             painter.rect(
@@ -114,18 +157,6 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
                 StrokeKind::Inside,
             );
             painter.galley(r.min + Vec2::new(8.0 * k, 5.0 * k), galley, fg);
-        }
-        let (health_txt, _) = crate::format::link_health_line(
-            info.snap.and_then(|s| s.link_health.as_ref()),
-            info.fps,
-        );
-        let mut label = if h > 0 {
-            format!("{h}p · {health_txt}")
-        } else {
-            health_txt
-        };
-        if crate::format::video_unstable(info.snap.and_then(|s| s.link_health.as_ref())) {
-            label = format!("⚠ {label}");
         }
         // F1.4: el sangrado crónico se confunde con «vídeo OK». El aviso va en
         // una BANDA (no un velo a pantalla completa: teñía todo de rojo y el
@@ -152,26 +183,16 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
                 fg,
             );
         }
-        let font = mono(FONT_LABEL * k);
-        let galley = painter.layout_no_wrap(label.clone(), font.clone(), HUD_TXT);
-        let r = Rect::from_min_size(
-            Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k),
-            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
-        );
-        boxed(painter, r, HUD_PANEL, HUD_LINE);
-        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, HUD_TXT);
     }
+    let mut rec_rect = None;
     if let Some(secs) = info.rec_secs {
         let label = format!("REC {}", fmt_secs(secs));
         let font = mono_bold(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), RED_HI);
         let dot_r = 3.5 * k;
         let gap = 5.0 * k;
-        let w = 16.0 * k + 2.0 * dot_r + gap + galley.size().x;
-        let r = Rect::from_min_size(
-            Pos2::new(rect.right() - m - 10.0 * k - w, rect.top() + m + 8.0 * k),
-            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
-        );
+        let r = rec_chip_rect(rect, m, k, galley.size());
+        rec_rect = Some(r);
         boxed(painter, r, RED_BG, RED_LINE);
         let alpha = rec_dot_alpha(secs);
         painter.circle_filled(
@@ -186,18 +207,24 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         );
     }
 
-    // Badge FAUNA: modelo activo bajo el REC (solo con la detección encendida).
+    // Badge FAUNA: bajo REC si existe, nunca solapado con él.
     if let Some(model) = info.fauna_model {
         let label = format!("FAUNA · {model}");
         let font = mono(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
-        let r = Rect::from_min_size(
-            Pos2::new(
-                rect.right() - m - 10.0 * k - galley.size().x - 16.0 * k,
-                rect.top() + m + 30.0 * k,
-            ),
-            galley.size() + Vec2::new(16.0 * k, 12.0 * k),
-        );
+        let size = galley.size() + Vec2::new(16.0 * k, 12.0 * k);
+        let r = if let Some(rec) = rec_rect {
+            let below = chip_below(rec, 4.0 * k, size);
+            Rect::from_min_size(Pos2::new(rec.right() - size.x, below.top()), size)
+        } else {
+            Rect::from_min_size(
+                Pos2::new(
+                    rect.right() - m - 10.0 * k - size.x,
+                    rect.top() + m + 8.0 * k,
+                ),
+                size,
+            )
+        };
         boxed(painter, r, HUD_PANEL, HUD_LINE);
         painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, AMB);
     }
@@ -556,6 +583,27 @@ fn rec_dot_alpha(secs: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rec_chip_contains_label_and_dot() {
+        let video = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(800.0, 600.0));
+        let k = 1.25;
+        let galley = Vec2::new(86.0, 13.0);
+        let chip = rec_chip_rect(video, 14.0 * k, k, galley);
+        let text_right = chip.left() + 20.0 * k + galley.x;
+        assert!(
+            chip.right() >= text_right + 8.0 * k,
+            "texto o dot fuera del chip: {chip:?}"
+        );
+    }
+
+    #[test]
+    fn stacked_chips_keep_a_visible_gap() {
+        let first = Rect::from_min_size(Pos2::new(20.0, 30.0), Vec2::new(90.0, 24.0));
+        let second = chip_below(first, 4.0, Vec2::new(50.0, 20.0));
+        assert_eq!(second.left(), first.left());
+        assert!(second.top() >= first.bottom() + 4.0);
+    }
 
     #[test]
     fn rec_dot_blinks_on_and_off() {

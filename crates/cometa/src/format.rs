@@ -40,16 +40,6 @@ pub enum CheckState {
 }
 
 impl CheckState {
-    /// Marca de una línea del checklist o de la tarjeta de conexión.
-    pub fn mark(self) -> &'static str {
-        match self {
-            CheckState::Ok => "✓",
-            CheckState::Info => "i",
-            CheckState::Warn => "!",
-            CheckState::Pending => "·",
-        }
-    }
-
     pub fn color(self) -> egui::Color32 {
         use crate::theme::*;
         match self {
@@ -884,12 +874,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn check_marks() {
-        assert_eq!(CheckState::Ok.mark(), "✓");
-        assert_eq!(CheckState::Warn.mark(), "!");
-        assert_eq!(CheckState::Pending.mark(), "·");
-    }
     #[test]
     fn preflight_blocks_without_essentials() {
         let mut s = demo_snapshot();

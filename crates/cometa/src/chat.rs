@@ -25,6 +25,8 @@ pub struct StreamState {
 /// que cualquier proveedor de la lista acepta con margen.
 const MAX_TURNS: usize = 40;
 const MAX_CHARS: usize = 24_000;
+/// Prefijo de error: texto ASCII/UTF-8 garantizado, nunca un glifo opcional.
+const ERROR_PREFIX: &str = "Aviso: ";
 
 /// Estado chat de la pestaña ASISTENTE.
 #[derive(Default)]
@@ -116,14 +118,15 @@ impl ChatState {
                 });
                 running.store(false, std::sync::atomic::Ordering::Relaxed);
                 if let Err(e) = res {
-                    *partial_t.lock().unwrap() = format!("⚠ {e}");
+                    *partial_t.lock().unwrap() = format!("{ERROR_PREFIX}{e}");
                 }
             })
             .map_err(|e| {
                 // Si el hilo no arranca, `running` quedaba true: ENVIAR
                 // deshabilitado y "Pensando…" eterno.
                 running_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *partial_err.lock().unwrap() = format!("⚠ no pude arrancar el chat: {e}");
+                *partial_err.lock().unwrap() =
+                    format!("{ERROR_PREFIX}no pude arrancar el chat: {e}");
             })
             .ok();
     }
@@ -168,7 +171,7 @@ impl ChatState {
         // Consolidar lo recibido AQUÍ, no en el siguiente tick: así lo que el
         // hilo siga escribiendo después se descarta sin partir la respuesta.
         let p = self.partial();
-        if !p.is_empty() && !p.starts_with('⚠') {
+        if !p.is_empty() && !p.starts_with(ERROR_PREFIX) {
             self.history.push(ChatLine {
                 role: ChatRole::Assistant,
                 text: p,
@@ -210,8 +213,8 @@ impl ChatState {
             // Consolidar: el hilo deja el texto final en partial.
             let p = self.partial();
             if !p.is_empty() {
-                if p.starts_with("⚠") {
-                    self.last_error = Some(p.trim_start_matches('⚠').trim().to_string());
+                if p.starts_with(ERROR_PREFIX) {
+                    self.last_error = Some(p.trim_start_matches(ERROR_PREFIX).trim().to_string());
                 } else {
                     // SIEMPRE un mensaje nuevo. Antes, si el último era del
                     // asistente, se SOBRESCRIBÍA: la respuesta anterior se

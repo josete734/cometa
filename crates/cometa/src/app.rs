@@ -303,7 +303,9 @@ impl CometaApp {
             },
             menu_open: false,
             menu_tab: Tab::Connection,
-            settings_query: String::new(),
+            // COMETA_QUERY permite abrir AJUSTES ya filtrado: sirve para
+            // comprobar una sección concreta por captura sin tocar el teclado.
+            settings_query: std::env::var("COMETA_QUERY").unwrap_or_default(),
             profiles: cometa_core::settings::load_profiles(&opts.settings_path),
             profile_sel: 0,
             profile_name: String::new(),

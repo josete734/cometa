@@ -623,8 +623,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_actions,
         ),
         (
-            "asistente llm proveedor openai anthropic ollama api key modelo copiloto",
-            settings_assistant,
+            "atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
+            settings_shortcuts,
         ),
     ];
     let mut shown = 0usize;
@@ -1004,6 +1004,73 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+/// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
+/// botones y en la tira del pie, así que había que memorizarlos. Una tabla
+/// consultable, buscable desde el buscador de AJUSTES.
+fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
+    let _ = app;
+    widgets::section(ui, "ATAJOS DE TECLADO", |ui| {
+        for (grupo, filas) in [
+            (
+                "Vuelo",
+                [
+                    ("T", "Despegar"),
+                    ("L", "Aterrizar"),
+                    ("F", "Aterrizar ya (mantener 1 s)"),
+                    ("R", "Grabar / parar"),
+                    ("P", "Foto"),
+                    ("K", "Pedir keyframe (vídeo viejo)"),
+                ]
+                .as_slice(),
+            ),
+            (
+                "Vista",
+                [
+                    ("H", "Mostrar / ocultar el HUD"),
+                    ("M", "Abrir / cerrar el menú"),
+                    ("Tab", "SPORT / NORMAL"),
+                    ("F11", "Pantalla completa"),
+                ]
+                .as_slice(),
+            ),
+            (
+                "Menú",
+                [
+                    ("F1…F7", "Abrir cada pestaña"),
+                    ("↑ ↓", "Pestaña anterior / siguiente"),
+                    ("←", "Cerrar el menú"),
+                    ("Esc", "Cerrar menú o diálogo"),
+                ]
+                .as_slice(),
+            ),
+        ] {
+            ui.label(
+                egui::RichText::new(grupo)
+                    .font(medium(FONT_CAPTION))
+                    .color(TXT),
+            );
+            for (tecla, accion) in filas {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        Vec2::new(88.0, 20.0),
+                        egui::Label::new(
+                            egui::RichText::new(*tecla)
+                                .font(mono_bold(FONT_SMALL))
+                                .color(BLU),
+                        ),
+                    );
+                    ui.label(
+                        egui::RichText::new(*accion)
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
+                });
+            }
+            ui.add_space(space(1));
+        }
+    });
+}
+
 fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "SESIÓN", |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -1092,7 +1159,7 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
 /// La clave nunca se escribe aquí: vive en el entorno o keychain del SO.
 fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "ASISTENTE", |ui| {
+    widgets::section(ui, "PROVEEDOR Y MODELO", |ui| {
         ui.label(
             egui::RichText::new(
                 "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
@@ -1111,7 +1178,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .map(|p| (p.label().to_string(), p))
                 .collect();
         if let Some(provider) =
-            widgets::segmented_sized(ui, &provs, s.llm_provider, 150.0, CONTROL_H)
+            widgets::segmented_sized(ui, &provs, s.llm_provider, 216.0, CONTROL_H)
         {
             if provider != s.llm_provider {
                 app.edit_settings(|st| {
@@ -1484,7 +1551,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     tab_title(
         ui,
         "REPLAY",
-        "Altitud, batería y enlace de un vuelo grabado",
+        "Gráficas de un vuelo grabado y avistamientos de la sesión",
     );
     ui.horizontal(|ui| {
         if widgets::touch(
@@ -1510,37 +1577,47 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.add_space(space(1));
-    let Some(view) = &app.replay else {
-        ui.label(
-            egui::RichText::new(
-                "Elige un CSV de telemetría (telemetria-*.csv) para ver altitud, batería y enlace.",
-            )
-            .font(proportional(FONT_CAPTION))
-            .color(MUT),
-        );
-        return;
-    };
-    let data = &view.data;
-    if data.is_empty() {
-        ui.label(
-            egui::RichText::new("El CSV está vacío o no tiene el formato esperado.").color(RED_HI),
-        );
-        return;
+    // Las gráficas son opcionales: sin CSV la pestaña NO puede quedar muda ni
+    // esconder los avistamientos (que no dependen de ningún fichero).
+    match app.replay.as_ref() {
+        None => {
+            ui.label(
+                egui::RichText::new(
+                    "Elige un CSV de telemetría (telemetria-*.csv) para ver altitud, \
+                     batería y enlace.",
+                )
+                .font(proportional(FONT_CAPTION))
+                .color(MUT),
+            );
+        }
+        Some(view) if view.data.is_empty() => {
+            ui.label(
+                egui::RichText::new("El CSV está vacío o no tiene el formato esperado.")
+                    .color(RED_HI),
+            );
+        }
+        Some(view) => {
+            let data = &view.data;
+            let xs = &data.ts;
+            plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
+            plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
+            plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
+            let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} · {} muestras",
+                    cometa_core::telemetry::fmt_clock(Some(duration)),
+                    xs.len()
+                ))
+                .font(mono(FONT_LABEL))
+                .color(MUT),
+            );
+        }
     }
-    let xs = &data.ts;
-    plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
-    plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
-    plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
-    let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
-    ui.label(
-        egui::RichText::new(format!(
-            "{} · {} muestras",
-            cometa_core::telemetry::fmt_clock(Some(duration)),
-            xs.len()
-        ))
-        .font(mono(FONT_LABEL))
-        .color(MUT),
-    );
+    ui.add_space(space(2));
+    // Avistamientos: se revisan aquí, con el vuelo. Antes colgaban de FAUNA,
+    // que es la pantalla de volar y marcar, no la de archivar.
+    sightings_panel(app, ui);
 }
 
 fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
@@ -2017,7 +2094,12 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             app.mark_sighting();
         }
     });
+}
 
+/// Avistamientos de la sesión: lista de lo marcado (foto, miniatura y JSON con
+/// GPS). Vive en REVISAR, no en FAUNA: FAUNA es volar y marcar; esto es
+/// revisar lo ya guardado.
+fn sightings_panel(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "AVISTAMIENTOS DE LA SESIÓN", |ui| {
         let Some(store) = &app.sightings else {
             ui.label(egui::RichText::new("sin almacén de avistamientos").color(MUT));
@@ -2062,39 +2144,22 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
 /// Restrictivo: solo informa y explica; nunca toca el vuelo.
 fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     let env = app.settings.llm_api_key_env.clone();
-    if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
-        widgets::section(ui, "ASISTENTE", |ui| {
-            ui.label(
-                egui::RichText::new("Sin configurar")
-                    .font(head(FONT_TITLE))
-                    .color(AMB),
-            );
+    let listo = crate::chat::ChatState::configured(app.settings.llm_provider, &env);
+    // La configuración vive AQUÍ, no en AJUSTES: era una pantalla partida en dos
+    // ("ve a AJUSTES → ASISTENTE"), con el estado en una pestaña y el ajuste en
+    // otra. Ahora todo el copiloto está en una casa.
+    if !listo {
+        widgets::section(ui, "CONFIGURAR EL ASISTENTE", |ui| {
             ui.label(
                 egui::RichText::new(
-                    "El copiloto aún no está listo. Ve a AJUSTES → ASISTENTE:\n\
-                     1) elige el proveedor (QDivZero, NaN, OpenAI…),\n\
-                     2) pega tu API KEY y pulsa GUARDAR,\n\
-                     3) elige el modelo de la lista.\n\n\
-                     Con eso esta pestaña se activa sola.",
+                    "Elige el proveedor, pega la API key y elige el modelo. \
+                     Con eso el chat se activa solo.",
                 )
                 .font(proportional(FONT_CAPTION))
                 .color(MUT),
             );
-            if widgets::touch(
-                ui,
-                Vec2::new(280.0, CONTROL_H_LG),
-                "IR A AJUSTES → ASISTENTE",
-                "",
-                Kind::Primary,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.settings_query = "asistente llm proveedor".into();
-                app.menu_tab = Tab::Settings;
-            }
+            ui.add_space(space(1));
+            settings_assistant(app, ui);
         });
         return;
     }
@@ -2118,6 +2183,10 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .font(proportional(FONT_LABEL))
         .color(MUT),
     );
+    // Cambiar de proveedor o de modelo sin salir del chat.
+    ui.collapsing("Cambiar proveedor, clave o modelo", |ui| {
+        settings_assistant(app, ui);
+    });
     ui.add_space(space(1));
     // Historial + parcial de streaming.
     // Alto reservado para lo que va DEBAJO del historial: entrada (44) +
@@ -2311,6 +2380,24 @@ mod tests {
         let mut sorted = seen.clone();
         sorted.dedup();
         assert_eq!(seen, sorted, "un grupo no puede reaparecer: {seen:?}");
+    }
+
+    /// Todo atajo que `handle_keys` implementa debe estar en la hoja ATAJOS:
+    /// si no, el piloto no tiene dónde consultarlo (era el hallazgo de IA).
+    #[test]
+    fn every_shortcut_is_documented() {
+        let hoja = include_str!("menu.rs");
+        // Teclas físicas que la app atiende de verdad.
+        // Las F1…F7 se documentan como rango («F1…F7»), no una por una.
+        let reales = [
+            "T", "L", "F", "R", "P", "K", "H", "M", "F1…F7", "F11", "Tab", "↑ ↓", "←", "Esc",
+        ];
+        for tecla in reales {
+            assert!(
+                hoja.contains(&format!("(\"{tecla}\",")),
+                "el atajo «{tecla}» no aparece en la hoja ATAJOS"
+            );
+        }
     }
 
     #[test]

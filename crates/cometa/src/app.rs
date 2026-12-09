@@ -63,6 +63,8 @@ pub enum ConfirmAction {
     Steam,
     /// Despegar sin GPS/home tras confirmación explícita del piloto.
     NoGpsTakeoff,
+    /// Activar VUELO SIN GPS y despegar en el mismo gesto (confirmado).
+    ArmNoGpsAndTakeoff,
 }
 
 #[derive(Debug, Clone)]
@@ -1053,17 +1055,28 @@ impl CometaApp {
         }
         if let Some(why) = self.preflight_block() {
             // Si lo ÚNICO que falta es GPS/home, no dejamos un callejón sin
-            // salida: se ofrece despegar sin GPS con confirmación explícita.
-            if self.only_gps_blocks() && !self.settings.allow_no_gps_flight {
+            // salida. La confirmación se pide SIEMPRE (también con el modo ya
+            // activo): es un vuelo sin RTH ni geocerca y no puede dispararse
+            // con un clic accidental.
+            if self.only_gps_blocks() {
+                let ya_activo = self.settings.allow_no_gps_flight;
                 self.open_confirm(
-                    "¿DESPEGAR SIN GPS?",
+                    if ya_activo {
+                        "¿DESPEGAR SIN GPS?"
+                    } else {
+                        "¿ACTIVAR VUELO SIN GPS Y DESPEGAR?"
+                    },
                     "No hay satélites suficientes ni home point.\n\
                      Sin GPS el dron NO vuelve solo (sin RTH) y la geocerca de \
                      distancia no protege. Aterrizarás tú.\n\n\
-                     Se puede activar «VUELO SIN GPS» en AJUSTES → SEGURIDAD.",
+                     Se activa «VUELO SIN GPS» (AJUSTES → SEGURIDAD lo desactiva).",
                     "DESPEGAR SIN GPS",
                     true,
-                    ConfirmAction::NoGpsTakeoff,
+                    if ya_activo {
+                        ConfirmAction::NoGpsTakeoff
+                    } else {
+                        ConfirmAction::ArmNoGpsAndTakeoff
+                    },
                 );
                 return;
             }
@@ -1465,6 +1478,10 @@ impl CometaApp {
         match action {
             ConfirmAction::GoHome => self.controller.request_go_home(),
             ConfirmAction::NoGpsTakeoff => self.do_takeoff(),
+            ConfirmAction::ArmNoGpsAndTakeoff => {
+                self.edit_settings(|st| st.allow_no_gps_flight = true);
+                self.do_takeoff();
+            }
             ConfirmAction::ArmInFlight => self.set_dry(true),
             ConfirmAction::DisconnectInFlight => {
                 self.controller.disconnect(true);

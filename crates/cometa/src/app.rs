@@ -1653,8 +1653,8 @@ impl CometaApp {
         } else {
             Arc::new(cometa_core::detect::DetectionService::new(
                 frames,
-                Some(Arc::new(cometa_core::detect::load_detector(
-                    self.settings.fauna_model,
+                Some(Arc::new(cometa_core::detect::SafeDetector::new(
+                    cometa_core::detect::load_detector(self.settings.fauna_model),
                 ))),
             ))
         };
@@ -1696,8 +1696,8 @@ impl CometaApp {
             // antes de crear la nueva (DirectML no admite dos a la vez).
             det.apply(false, 0.0);
         }
-        det.set_detector(Arc::new(cometa_core::detect::OnnxDetector::from_spec(
-            &spec, path,
+        det.set_detector(Arc::new(cometa_core::detect::SafeDetector::new(
+            cometa_core::detect::OnnxDetector::from_spec(&spec, path),
         )));
         if was_on {
             det.apply(true, self.settings.detect_conf);

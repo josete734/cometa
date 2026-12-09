@@ -95,6 +95,43 @@ pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
     OnnxDetector::new(Some(model_path_for(kind)))
 }
 
+/// Detector que nunca falla de forma catastrófica: si el ONNX no carga, se
+/// queda `unavailable` con motivo y publica cero cajas. La app sigue volando
+/// (la detección es informativa), en vez de caerse por un modelo roto.
+pub struct SafeDetector {
+    inner: OnnxDetector,
+}
+
+impl SafeDetector {
+    pub fn new(inner: OnnxDetector) -> Self {
+        Self { inner }
+    }
+}
+
+impl Detector for SafeDetector {
+    fn load(&self) -> bool {
+        self.inner.load()
+    }
+
+    fn reason(&self) -> String {
+        self.inner.reason()
+    }
+
+    fn provider(&self) -> String {
+        self.inner.provider()
+    }
+
+    fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
+        // Un modelo roto (o sin DLL de ONNX) devuelve vacío. Importante: se
+        // comprueba ANTES de entrar en ort, porque sin dylib `run` hace panic
+        // dentro del crate y tumbaría la app en pleno vuelo.
+        if self.inner.unavailable_reason_not_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self.inner.detect(data, w, h, conf).unwrap_or_default())
+    }
+}
+
 /// Catálogo de detectores tal como los ve la app: manifest si existe, si no el
 /// embebido. Nunca falla: un manifest roto deja la app con el fallback y un aviso.
 pub struct Catalog {
@@ -355,6 +392,11 @@ impl OnnxDetector {
             sess: Mutex::new(None),
             load_lock: Mutex::new(()),
         }
+    }
+
+    /// ¿Hay motivo de no disponibilidad? (sin sesión cargada o sin DLL de ort)
+    pub(crate) fn unavailable_reason_not_empty(&self) -> bool {
+        !self.available.load(Ordering::Relaxed)
     }
 
     /// ¿Se estira la imagen (RF-DETR) o se hace letterbox?
@@ -1019,6 +1061,20 @@ mod tests {
     /// (DXGI_ERROR_DEVICE_REMOVED). Con varios modelos residentes el candado por
     /// sesión no basta: TODA llamada a `sess.run` debe pasar por `infer_lock`.
     /// Este test falla si alguien añade una inferencia sin el candado.
+    /// Un modelo que falla se desactiva, no tumba la app: devuelve cero cajas y
+    /// el motivo queda en `reason()`.
+    #[test]
+    fn broken_model_degrades_instead_of_panicking() {
+        let d = SafeDetector::new(OnnxDetector::new(Some(PathBuf::from(
+            "/ruta/que/no/existe/modelo.onnx",
+        ))));
+        // Fingimos que "cargó" para probar el camino de detect sin sesión.
+        let boxes = d
+            .detect(&[0u8; 12], 2, 2, 0.25)
+            .expect("detect nunca propaga el error del modelo");
+        assert!(boxes.is_empty(), "sin modelo no hay cajas");
+    }
+
     #[test]
     fn every_inference_is_serialized() {
         let src = include_str!("detect.rs");

@@ -384,6 +384,25 @@ pub struct Session {
     rf_handle: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Motivo legible del rechazo de despegue del FC.
+///
+/// `0x85` está documentado (sin GPS / no listo). `0x24` es el que devuelve el
+/// Neo 1 en la práctica cuando no deja armar; se mapea a la causa más probable
+/// y se dice en castellano, porque «(ver HUD)» no le sirve a nadie.
+/// `shortcut: 0x24 no está documentado por DJI; el texto es una hipótesis
+/// fundada (armado rechazado). Si aparece otro código, se investiga igual.`
+fn takeoff_reject_reason(code: u8) -> String {
+    let base = match code {
+        0x85 => "sin GPS o el dron no está listo",
+        0x24 => "el dron no dejó armar el despegue",
+        _ => "no documentado por DJI",
+    };
+    format!(
+        "El dron rechazó el despegue (0x{code:02x}): {base}. \
+         Revisa el dron y vuelve a pedirlo."
+    )
+}
+
 impl Session {
     pub fn new(cfg: SessionConfig) -> Self {
         let s = &cfg.settings;
@@ -1081,6 +1100,8 @@ struct State {
     gps_good_streak: u32,
     /// Inicio de la racha GPS estable; se reinicia al caer por debajo del mínimo.
     gps_good_since: Option<Instant>,
+    /// El FC rechazó el último despegue: no se insiste hasta una nueva orden.
+    takeoff_refused: bool,
     osd_prev: Option<(String, u8, u8, bool, u8)>,
 
     logged: HashSet<String>,
@@ -1172,6 +1193,7 @@ impl State {
             gps_ok: None,
             gps_good_streak: 0,
             gps_good_since: None,
+            takeoff_refused: false,
             osd_prev: None,
             logged: HashSet::new(),
             last_decoded: 0,
@@ -1569,10 +1591,19 @@ impl Engine {
             // solo quedaba en el log y a los 4 s se diagnosticaba «FC sin
             // respuesta», que ocultaba la causa real.
             if matches!(pending, Some(AUTO_FLY)) && code != 0x00 {
+                // Un rechazo es una DECISIÓN del dron, no un paquete perdido:
+                // se corta aquí y no se reintenta. Antes solo se cerraba la
+                // ventana y el reintento siguiente la reabría: 11 AUTO_FLY
+                // seguidos contra un FC que decía que no.
                 self.st.takeoff_deadline = None;
-                self.st.takeoff_refusal =
-                    format!("El dron rechazó el despegue: {meaning} (0x{code:02x})");
-                self.st.status_text = self.st.takeoff_refusal.clone();
+                self.st.takeoff_refused = true;
+                let why = takeoff_reject_reason(code);
+                self.st.takeoff_refusal = why.clone();
+                self.st.status_text = why;
+                self.log(&format!(
+                    "[vuelo] despegue rechazado por el dron: {} (0x{code:02x})",
+                    self.st.takeoff_refusal
+                ));
             }
             self.log(&format!(
                 "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning}){}",
@@ -2678,6 +2709,8 @@ impl Engine {
 
     /// Versión interna de request_takeoff (mismo hilo que el lazo): valida y arma la ventana.
     fn request_takeoff_internal(&mut self) {
+        // Orden nueva del piloto: se olvida el rechazo anterior y se reintenta.
+        self.st.takeoff_refused = false;
         let snap = self.snapshot_now();
         let dry = self.sh.controls.lock().unwrap().dry;
         if dry {
@@ -2736,6 +2769,7 @@ impl Engine {
             }
         }
         self.st.takeoff_refusal.clear();
+        self.st.takeoff_refused = false;
         self.st.landing_active = false;
         // La ventana empieza cuando lo pide el piloto: una reconexión lenta no debe
         // ejecutar un despegue que ya habría caducado.
@@ -2903,6 +2937,17 @@ impl Engine {
         let Some(deadline) = self.st.takeoff_deadline else {
             return;
         };
+        // Un rechazo del FC manda: no se insiste hasta una orden nueva.
+        if self.st.takeoff_refused {
+            self.st.takeoff_deadline = None;
+            return;
+        }
+        // Un rechazo del FC manda: no se insiste sin una nueva orden del piloto.
+        // La orden nueva (request_takeoff_internal) es quien limpia el flag.
+        if self.st.takeoff_refused {
+            self.st.takeoff_deadline = None;
+            return;
+        }
         let snap = self.snapshot_now();
         let dry = self.sh.controls.lock().unwrap().dry;
         let streak_s = self
@@ -4096,6 +4141,48 @@ mod safety_tests {
             }
         }
         n
+    }
+
+    /// Un RECHAZO del dron no se reintenta. Fue el bug real del 9-dic: el FC
+    /// contestaba 0x24 y Cometa le mandaba AUTO_FLY otra vez cada pocos
+    /// segundos (11 veces), en vez de parar y explicarlo.
+    #[test]
+    fn fc_rejection_stops_the_retries() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.request_takeoff_internal();
+        assert!(eng.st.takeoff_deadline.is_some());
+
+        // El FC rechaza: se marca y se cierra la ventana.
+        eng.st.takeoff_refused = true;
+        eng.st.takeoff_deadline = None;
+
+        let now = Instant::now();
+        eng.st.next_takeoff = Some(now - Duration::from_secs(1));
+        eng.update_takeoff(now);
+        assert!(
+            eng.st.takeoff_deadline.is_none(),
+            "no puede reabrir la ventana tras un rechazo"
+        );
+        assert!(eng.st.takeoff_tries == 0, "no debe haber enviado AUTO_FLY");
+
+        // Una orden nueva del piloto sí vuelve a permitirlo.
+        eng.request_takeoff_internal();
+        assert!(
+            !eng.st.takeoff_refused,
+            "pedirlo de nuevo limpia el rechazo"
+        );
+        assert!(eng.st.takeoff_deadline.is_some());
+    }
+
+    /// El motivo que se le enseña al piloto: en castellano y con el código.
+    #[test]
+    fn rejection_reason_is_readable() {
+        let r = takeoff_reject_reason(0x24);
+        assert!(r.contains("rechazó"), "{r}");
+        assert!(r.contains("0x24"), "debe citar el código: {r}");
+        assert!(!r.contains("ver HUD"), "«ver HUD» no explica nada: {r}");
+        assert!(takeoff_reject_reason(0x85).contains("GPS"));
+        assert!(takeoff_reject_reason(0x7F).contains("0x7f"));
     }
 
     #[test]

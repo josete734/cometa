@@ -2455,6 +2455,25 @@ impl CometaApp {
         if resp.clicked() {
             self.takeoff();
         }
+        // RECHAZO DEL DRON: el prevuelo puede estar limpio y el dron negarse
+        // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
+        // estado: va aquí, fijo, en rojo, bajo el botón que se acaba de pulsar.
+        let rechazo = self.snapshot.takeoff_refusal.clone();
+        if !rechazo.is_empty() && !flying && block.is_none() {
+            ui.add_space(space(1));
+            egui::Frame::new()
+                .fill(crate::theme::RED_BG)
+                .stroke(egui::Stroke::new(1.0, crate::theme::RED))
+                .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS))
+                .inner_margin(egui::Margin::same(6))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(&rechazo)
+                            .font(proportional(FONT_LABEL))
+                            .color(crate::theme::RED_HI),
+                    );
+                });
+        }
         if let Some(why) = &block {
             ui.add_space(2.0);
             if no_gps_out

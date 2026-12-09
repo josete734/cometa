@@ -625,7 +625,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_sticks,
         ),
         (
-            "seguridad batería geocerca seguro descenso aterrizar gps despegar sin gps",
+            "seguridad batería geocerca seguro descenso aterrizar gps despegar sin gps \
+             vuelo sin gps rth volver casa satélites",
             settings_safety,
         ),
         (

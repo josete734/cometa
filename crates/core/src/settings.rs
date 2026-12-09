@@ -326,6 +326,8 @@ impl Settings {
         data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 20.0) as u8;
         data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 120.0);
         data.allow_no_gps_flight = getb("allow_no_gps_flight", false);
+        // El switch de SEGURIDAD debe poder desactivarlo aunque quede activo en
+        // un settings.json viejo: no hay migración ni valor forzado.
         data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
         data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
         data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
@@ -524,6 +526,27 @@ pub fn save_custom_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VUELO SIN GPS tiene que sobrevivir a guardar/recargar: si se perdiera,
+    /// el piloto despegaría sin RTH sin saberlo, o no podría despegar.
+    #[test]
+    fn allow_no_gps_flight_round_trips() {
+        let dir = std::env::temp_dir().join(format!("cometa-nogps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        let mut s = Settings::default();
+        assert!(!s.allow_no_gps_flight, "apagado por defecto");
+        s.allow_no_gps_flight = true;
+        s.save(&p).unwrap();
+        assert!(Settings::load(&p).allow_no_gps_flight, "se guarda activo");
+        s.allow_no_gps_flight = false;
+        s.save(&p).unwrap();
+        assert!(
+            !Settings::load(&p).allow_no_gps_flight,
+            "se puede desactivar"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn defaults_and_clamps() {

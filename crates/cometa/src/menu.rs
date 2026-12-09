@@ -251,8 +251,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let toast_h = app
         .toast_text()
         .map(|t| crate::hud::toast_height(ui, area, &t));
+    // Holgura doble del margen interno del Frame (16) para que ni el borde de
+    // la tarjeta ni su último control queden debajo del aviso.
     let body_bottom = match toast_h {
-        Some(h) => (area.bottom() - h - SPACE_3).max(area.top() + 80.0),
+        Some(h) => (area.bottom() - h - SPACE_4 * 2.0).max(area.top() + 80.0),
         None => area.bottom(),
     };
     let body = Rect::from_min_max(

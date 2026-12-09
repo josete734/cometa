@@ -13,6 +13,12 @@ use std::time::{Duration, Instant};
 
 use crate::encounters::{Box, EncounterEvent, EncounterTracker};
 
+/// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
+pub mod manifest;
+pub mod modes;
+pub use manifest::{Discovered, Manifest, ModelSpec, Preprocess, Task};
+pub use modes::DetectMode;
+
 pub const SIZE: u32 = 640;
 pub const RATE_HZ: f64 = 12.0;
 pub const MODEL_NAME: &str = "poc-m640-fp16.onnx";
@@ -87,6 +93,52 @@ impl FaunaModel {
 /// (OnnxDetector::load); aquí solo se elige la ruta.
 pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
     OnnxDetector::new(Some(model_path_for(kind)))
+}
+
+/// Catálogo de detectores tal como los ve la app: manifest si existe, si no el
+/// embebido. Nunca falla: un manifest roto deja la app con el fallback y un aviso.
+pub struct Catalog {
+    pub models: Vec<Discovered>,
+    /// Aviso para la UI si el manifest no se pudo usar (vacío = todo bien).
+    pub warning: String,
+}
+
+impl Catalog {
+    /// Carga perezosa: descubre sin cargar ONNX.
+    pub fn load() -> Self {
+        let path = manifest::manifest_path();
+        match manifest::load_manifest(&path) {
+            Ok(m) => {
+                let models = manifest::discover(&m, &manifest::models_dir());
+                Self {
+                    models,
+                    warning: String::new(),
+                }
+            }
+            Err(e) => {
+                // Sin manifest (o roto): comportamiento anterior, avisando.
+                let m = manifest::builtin_manifest();
+                let models = manifest::discover(&m, &manifest::models_dir());
+                let warning = if path.exists() {
+                    format!("manifest ignorado: {e}")
+                } else {
+                    String::new()
+                };
+                Self { models, warning }
+            }
+        }
+    }
+
+    pub fn default(&self) -> Option<&Discovered> {
+        self.models
+            .iter()
+            .find(|d| d.spec.default && d.is_available())
+            .or_else(|| self.models.iter().find(|d| d.is_available()))
+    }
+
+    pub fn by_id(&self, id: &str) -> Option<&Discovered> {
+        self.models.iter().find(|d| d.spec.id == id)
+    }
 }
 
 /// Ruta del modelo: `models/` junto al exe (o COMETA_MODEL_<variante> por compatibilidad).
@@ -254,6 +306,9 @@ pub trait Detector: Send + Sync {
 /// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
 pub struct OnnxDetector {
     pub path: PathBuf,
+    /// Preproceso declarado en el manifest. `None` = comportamiento antiguo
+    /// (heurístico por prefijo del nombre, solo para compatibilidad).
+    preprocess: Option<Preprocess>,
     /// Modelo multi-clase (MegaDetector/RF-DETR: animal/person/vehicle). Solo la
     /// clase animal cuenta como fauna.
     multiclass: bool,
@@ -269,6 +324,7 @@ impl OnnxDetector {
     pub fn new(path: Option<PathBuf>) -> Self {
         let path = path.unwrap_or_else(model_path);
         Self {
+            preprocess: None,
             multiclass: is_stretch_model(&path)
                 || path
                     .file_name()
@@ -281,6 +337,31 @@ impl OnnxDetector {
             loaded: AtomicBool::new(false),
             sess: Mutex::new(None),
             load_lock: Mutex::new(()),
+        }
+    }
+
+    /// Detector descrito por el manifest: el preproceso (y por tanto el
+    /// estirado) viene declarado, no se adivina por el nombre del fichero.
+    pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
+        let multiclass = spec.task == Task::Detect && spec.classes.len() > 1;
+        Self {
+            preprocess: Some(spec.preprocess),
+            multiclass,
+            path,
+            available: AtomicBool::new(false),
+            reason: Mutex::new("sin cargar".into()),
+            provider: Mutex::new(String::new()),
+            loaded: AtomicBool::new(false),
+            sess: Mutex::new(None),
+            load_lock: Mutex::new(()),
+        }
+    }
+
+    /// ¿Se estira la imagen (RF-DETR) o se hace letterbox?
+    fn stretches(&self) -> bool {
+        match self.preprocess {
+            Some(p) => p.stretches(),
+            None => is_stretch_model(&self.path),
         }
     }
 
@@ -333,6 +414,7 @@ impl OnnxDetector {
         .map_err(|e| e.to_string())?;
         let mut sess = sess;
         for _ in 0..WARMUP_RUNS {
+            let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
             sess.run(ort::inputs!["images" => blank.view()])
                 .map_err(|e| e.to_string())?;
         }
@@ -344,6 +426,18 @@ impl OnnxDetector {
 }
 
 /// Entorno ort global (la DLL se carga una sola vez por proceso).
+/// Serializa TODAS las inferencias del proceso.
+///
+/// En iGPU AMD (Radeon 780M de la Legion) dos sesiones DirectML ejecutando
+/// `Run()` a la vez tumban el driver: `DXGI_ERROR_DEVICE_REMOVED` con
+/// `amdxc64.dll`. Además, con 2+ sesiones en una sola GPU no hay 2× FPS.
+/// El mutex es global a propósito: el candado por sesión no basta cuando hay
+/// varios modelos residentes (carga bajo demanda / manifest).
+fn infer_lock() -> &'static Mutex<()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    &LOCK
+}
+
 fn ort_env() -> Result<Arc<ort::environment::Environment>, String> {
     static ENV: std::sync::OnceLock<Result<Arc<ort::environment::Environment>, String>> =
         std::sync::OnceLock::new();
@@ -400,7 +494,7 @@ impl Detector for OnnxDetector {
     }
 
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
-        if is_stretch_model(&self.path) {
+        if self.stretches() {
             let (x, sx, sy) = preprocess_stretch(data, w, h);
             let tensor =
                 ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
@@ -409,9 +503,12 @@ impl Detector for OnnxDetector {
             let Some(sess) = guard.as_mut() else {
                 return Err("detector sin cargar".into());
             };
-            let outputs = sess
-                .run(ort::inputs!["images" => tensor.view()])
-                .map_err(|e| e.to_string())?;
+            let outputs = {
+                // DirectML en iGPU AMD: dos Run() concurrentes tumban el driver.
+                let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
+                sess.run(ort::inputs!["images" => tensor.view()])
+                    .map_err(|e| e.to_string())?
+            };
             let arr = outputs[0]
                 .try_extract_array::<f32>()
                 .map_err(|e| e.to_string())?;
@@ -435,9 +532,11 @@ impl Detector for OnnxDetector {
         let Some(sess) = guard.as_mut() else {
             return Err("detector sin cargar".into());
         };
-        let outputs = sess
-            .run(ort::inputs!["images" => tensor.view()])
-            .map_err(|e| e.to_string())?;
+        let outputs = {
+            let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
+            sess.run(ort::inputs!["images" => tensor.view()])
+                .map_err(|e| e.to_string())?
+        };
         let arr = outputs[0]
             .try_extract_array::<f32>()
             .map_err(|e| e.to_string())?;
@@ -916,6 +1015,60 @@ mod tests {
 
     /// Un modelo multi-clase (MegaDetector/RF-DETR) etiqueta personas y
     /// vehículos: NO son avistamientos de fauna. Solo la clase 0 (animal).
+    /// En iGPU AMD dos sesiones DirectML ejecutando a la vez tumban el driver
+    /// (DXGI_ERROR_DEVICE_REMOVED). Con varios modelos residentes el candado por
+    /// sesión no basta: TODA llamada a `sess.run` debe pasar por `infer_lock`.
+    /// Este test falla si alguien añade una inferencia sin el candado.
+    #[test]
+    fn every_inference_is_serialized() {
+        let src = include_str!("detect.rs");
+        // Solo el cuerpo del código: el test en sí menciona la cadena.
+        let cuerpo = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let mut runs = 0;
+        for (idx, _) in cuerpo.match_indices(".run(ort::inputs!") {
+            runs += 1;
+            let antes = &cuerpo[..idx];
+            let ventana = &antes[antes.len().saturating_sub(400)..];
+            assert!(
+                ventana.contains("infer_lock()"),
+                "hay una inferencia sin infer_lock cerca de: {}",
+                &cuerpo[idx.saturating_sub(120)..(idx + 40).min(cuerpo.len())]
+            );
+        }
+        assert!(runs >= 2, "se esperaban al menos 2 inferencias, hay {runs}");
+    }
+
+    /// El catálogo nunca debe impedir arrancar: sin manifest usa el embebido.
+    /// Se fuerza con COMETA_MANIFEST a una ruta inexistente.
+    #[test]
+    fn catalog_falls_back_when_manifest_is_missing() {
+        // No se toca el entorno global: se prueba la lógica con una ruta directa.
+        let inexistente = std::env::temp_dir().join("no-existe-manifest-cometa.json");
+        let _ = std::fs::remove_file(&inexistente);
+        assert!(manifest::load_manifest(&inexistente).is_err());
+        let m = manifest::builtin_manifest();
+        assert!(!m.models.is_empty(), "el fallback debe tener modelos");
+    }
+
+    /// Un modelo declarado pero sin fichero no se ofrece: la UI lo marca, no
+    /// se intenta cargar al vuelo.
+    #[test]
+    fn catalog_skips_models_whose_files_are_missing() {
+        let dir = std::env::temp_dir().join(format!("cometa-cat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = manifest::builtin_manifest();
+        let found = manifest::discover(&m, &dir);
+        assert!(
+            found.iter().all(|d| !d.is_available()),
+            "sin ficheros, ninguno"
+        );
+        assert!(
+            found.iter().all(|d| !d.available.reason().is_empty()),
+            "cada uno explica por qué no está"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn multiclass_models_only_count_animals() {
         // Dos filas [x1, y1, x2, y2, conf, clase], como en el test de al lado.

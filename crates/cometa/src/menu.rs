@@ -2011,7 +2011,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         if let Some(on) = widgets::switch(
             ui,
             "Detección en vivo",
-            "Analiza cada frame del vídeo con el modelo elegido abajo",
+            "Analiza cada frame del vídeo con el motor de «Avanzado»",
             app.settings.detect,
         ) {
             app.edit_settings(|s| s.detect = on);
@@ -2022,21 +2022,8 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 app.toast("YOLO experimental: revisa cada aviso", Tone::Warn);
             }
         }
-        if let Some(conf) = widgets::stepper(
-            ui,
-            "Umbral",
-            "Confianza mínima para contar una detección",
-            app.settings.detect_conf,
-            0.05,
-            0.95,
-            0.05,
-            &|v| format!("{v:.2}"),
-        ) {
-            app.edit_settings(|s| s.detect_conf = conf);
-            if let Some(det) = &app.detection {
-                det.apply(app.settings.detect, conf);
-            }
-        }
+        // El umbral vive en «Avanzado» con el motor: es un ajuste del motor, no
+        // del modo, y tenerlo dos veces confundía.
         if let Some(v) = widgets::switch(
             ui,
             "Vibración al avistar",
@@ -2045,44 +2032,119 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.detect_vibration = v);
         }
-        // Multi-modelo: varias variantes solo existen si su ONNX está en models/
-        // (la exportación es manual, ver docs/MODELO-REGISTRO.md).
+        // MODO primero (qué busca), motor detrás y plegado. Ningún producto de
+        // referencia (Frigate, Blue Iris, Axis) pone "modelo ONNX" delante.
         ui.label(
-            egui::RichText::new("Modelo de detección")
+            egui::RichText::new("Qué debe detectar")
                 .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
-        ui.horizontal(|ui| {
-            for m in cometa_core::detect::FaunaModel::ALL {
-                let have = cometa_core::detect::model_path_for(m).is_file();
-                let sel = app.settings.fauna_model == m;
-                let kind = if sel { Kind::Selected } else { Kind::Normal };
-                let resp = widgets::touch(
-                    ui,
-                    Vec2::new(150.0, CONTROL_H),
-                    m.label(),
-                    if have {
-                        m.full_label()
-                    } else {
-                        "modelo no descargado"
-                    },
-                    kind,
-                    11.0,
-                    0.0,
-                    // Un modelo que no puede cargar no debe poder elegirse.
-                    have,
-                );
-                if resp.clicked() && !sel {
-                    app.set_fauna_model(m);
-                }
-                if !have {
-                    resp.on_hover_text(format!(
-                        "{} falta en models/: descárgalo o expórtalo (docs/MODELO-REGISTRO.md)",
-                        m.file_name()
-                    ));
-                }
+        let modos: Vec<(String, cometa_core::detect::DetectMode)> =
+            cometa_core::detect::DetectMode::ALL
+                .into_iter()
+                .map(|m| (m.label().to_string(), m))
+                .collect();
+        if let Some(m) =
+            widgets::segmented_sized(ui, &modos, app.settings.detect_mode, 150.0, CONTROL_H)
+        {
+            app.edit_settings(|st| st.detect_mode = m);
+            // El modo elige el motor por defecto, pero solo si el suyo está.
+            let cat = cometa_core::detect::Catalog::load();
+            if let Some(d) = cat.by_id(m.default_model()).filter(|d| d.is_available()) {
+                app.set_detector_spec(d.spec.clone(), d.path.clone());
             }
-        });
+            app.toast(m.hint(), Tone::Quiet);
+        }
+        ui.label(
+            egui::RichText::new(app.settings.detect_mode.hint())
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
+        );
+        ui.add_space(space(1));
+
+        // Motor: en Avanzado, colapsado. El badge de estado sigue visible.
+        egui::CollapsingHeader::new("Avanzado · motor y umbral")
+            .default_open(false)
+            .show(ui, |ui| {
+                let cat = cometa_core::detect::Catalog::load();
+                if !cat.warning.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&cat.warning)
+                            .font(proportional(FONT_LABEL))
+                            .color(AMB),
+                    );
+                }
+                ui.label(
+                    egui::RichText::new("Motor de detección")
+                        .font(medium(FONT_CAPTION))
+                        .color(TXT),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for d in &cat.models {
+                        let sel = app.settings.fauna_model.full_label() == d.spec.id
+                            || app.settings.fauna_model.label() == d.spec.display_name;
+                        let kind = if sel { Kind::Selected } else { Kind::Normal };
+                        let sub = if d.is_available() {
+                            format!("{} · {} clases", d.spec.task.label(), d.spec.classes.len())
+                        } else {
+                            d.available.reason()
+                        };
+                        let resp = widgets::touch(
+                            ui,
+                            Vec2::new(170.0, CONTROL_H),
+                            &d.spec.display_name,
+                            &sub,
+                            kind,
+                            FONT_SMALL,
+                            0.0,
+                            d.is_available(),
+                        );
+                        if resp.clicked() && !sel {
+                            app.set_detector_spec(d.spec.clone(), d.path.clone());
+                        }
+                        if d.is_available() {
+                            let lic = d
+                                .spec
+                                .license
+                                .clone()
+                                .unwrap_or_else(|| "sin licencia".into());
+                            resp.on_hover_text(format!(
+                                "{}\nClases: {}\nLicencia: {lic}\nArchivo: {}",
+                                d.spec.display_name,
+                                d.spec.classes.join(", "),
+                                d.spec.file
+                            ));
+                        }
+                    }
+                });
+                // Coste explícito: dos motores en una GPU no suman FPS.
+                let activos = cat.models.iter().filter(|d| d.is_available()).count();
+                if activos > 1 {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Con {activos} motores el análisis se reparte: en esta GPU no \
+                             hay más análisis por segundo, solo menos de cada uno."
+                        ))
+                        .font(proportional(FONT_LABEL))
+                        .color(MUT),
+                    );
+                }
+                if let Some(conf) = widgets::stepper(
+                    ui,
+                    "Umbral",
+                    "Confianza mínima para contar una detección",
+                    app.settings.detect_conf,
+                    0.05,
+                    0.95,
+                    0.05,
+                    &|v| format!("{v:.2}"),
+                ) {
+                    app.edit_settings(|s| s.detect_conf = conf);
+                    if let Some(det) = &app.detection {
+                        det.apply(app.settings.detect, conf);
+                    }
+                }
+            });
         if let Some(det) = &app.detection {
             let reason = det.unavailable_reason();
             let status = if !app.settings.detect {

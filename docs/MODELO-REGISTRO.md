@@ -86,9 +86,9 @@ top-k 300 dentro del grafo y escala a píxeles del canvas 640.
 
 OJO: el preprocesado del checkpoint NO es letterbox sino resize directo
 (estira el frame a 640×640, verificado contra el `predict()` oficial del repo
-DMD y su resolución nativa leída del checkpoint, 1280). `detect.rs` detecta
-el modo por prefijo `rfdetr` del nombre de fichero y usa
-`preprocess_stretch`+`postprocess_stretch` para esta variante.
+DMD y su resolución nativa leída del checkpoint, 1280). Desde el manifest se
+declara como `"preprocess": "stretch_imagenet_in_graph"`; el prefijo `rfdetr`
+del nombre ya solo se usa como compatibilidad cuando no hay manifest.
 
 ## Comprobación en Cometa
 
@@ -104,3 +104,79 @@ Tras colocar el ONNX en `models/`:
 Las rutas se pueden sobreescribir con las env vars `COMETA_MODEL`
 (YOLO propio), `COMETA_MODEL_MDV6_MIT_YOLOV9_C` (MegaDetector MIT) y
 `COMETA_MODEL_RFDETR_MEDIUM` (RF-DETR).
+
+
+---
+
+# Añade tu modelo
+
+Desde el 9-dic-2026 el catálogo vive en **`models/manifest.json`** (fuente de
+verdad). Añadir un modelo **no requiere recompilar**: se copia el `.onnx` a
+`models/`, se añade su entrada y se reinicia la app.
+
+## Campos
+
+| Campo | Obligatorio | Qué es |
+|---|---|---|
+| `id` | sí | Identificador estable. Es el que se guarda en ajustes y en el JSON del avistamiento: **no lo cambies** si ya hay datos. |
+| `display_name` | sí | Lo que ve el piloto. |
+| `file` | sí | Nombre del `.onnx` dentro de `models/`. |
+| `sha256` | recomendado | Integridad. Si no coincide, el modelo se marca **no disponible** con motivo, no se intenta volar con él. |
+| `size_bytes` | opcional | Comprobación rápida antes del hash. |
+| `task` | sí | `detect` (cajas), `point-detect` (puntos), `classify` (recorte). |
+| `classes` | sí en `detect` | **En el orden de salida del modelo**: el índice es el class id. Reordenarlas cambia lo que detecta. |
+| `imgsz` | sí | Tamaño de entrada del ONNX. |
+| `conf_threshold` | no (0.25) | Umbral por defecto del modelo. |
+| `preprocess` | sí | `letterbox114` o `stretch_imagenet_in_graph`. Enum cerrado: no se adivina por el nombre. |
+| `output_format` | no | Informativo para el post-proceso (`yolo-end2end`, `rfdetr`, `point`, `logits`). |
+| `providers` | no | Precedencia: el primero que cargue gana. Por defecto `["directml","cpu"]`. |
+| `default` | no | El que se precarga al arrancar. **Uno solo.** |
+| `license` | recomendado | Licencia **de los pesos** (ver abajo). |
+
+Un campo desconocido o mal escrito es **error al parsear**: mejor fallar que
+cargar con el preproceso equivocado.
+
+## Calcular el sha256
+
+```bash
+# macOS
+shasum -a 256 models/mi-modelo.onnx | cut -d' ' -f1
+# Linux
+sha256sum models/mi-modelo.onnx | cut -d' ' -f1
+# Windows (PowerShell)
+Get-FileHash models\mi-modelo.onnx -Algorithm SHA256 | Select -Expand Hash
+```
+
+Cópialo en `"sha256"` (minúsculas; la comparación ignora mayúsculas).
+
+## Comprobar que quedó bien
+
+1. Abre FAUNA (F6): el modelo aparece con su `display_name`.
+2. Si el fichero falta o el hash no cuadra, el selector lo marca con el motivo
+   (`falta el fichero`, `sha256 no coincide…`) y **la app sigue funcionando**.
+3. Con el modelo seleccionado, el badge del HUD y el JSON del avistamiento
+   deben llevar el `id`.
+
+## Licencia de los pesos — IMPORTANTE
+
+La licencia del **código** no basta: los pesos heredan la de su origen.
+
+| Origen | Licencia | Consecuencia |
+|---|---|---|
+| YOLO26 / Ultralytics | **AGPL-3.0** (Ultralytics lo dice explícitamente: cubre también los modelos producidos por su entrenamiento) | Si un peso así viaja con el repo, **todo el proyecto debe ser AGPL-3.0** |
+| RF-DETR / RT-DETR / D-FINE | Apache-2.0 | Permite cerrar código |
+| MegaDetector (V6 MIT) | MIT | Permite cerrar código |
+
+El patrón que usan Frigate y Viseron para no arrastrar la AGPL: **código con
+licencia permisiva y pesos descargados en runtime** (no embebidos en el repo),
+cada uno con la licencia de su origen.
+
+Decisión pendiente de José. El manifest ya lleva `license` por modelo para que
+sea un cambio de dato, no de código.
+
+## Variables de entorno
+
+- `COMETA_MODELS_DIR` — carpeta de modelos (por defecto `models/` junto al exe).
+- `COMETA_MANIFEST` — ruta alternativa del manifest.
+- `COMETA_MODEL` / `COMETA_MODEL_<ID>` — compatibilidad: fuerzan el fichero de
+  un modelo concreto aunque el manifest diga otra cosa.

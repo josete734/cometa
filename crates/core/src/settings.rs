@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::detect::FaunaModel;
+use crate::detect::{DetectMode, FaunaModel};
 
 /// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,8 @@ pub struct Settings {
     pub detect_vibration: bool,
     /// FAUNA: modelo de detección activo (YOLO propio, MegaDetector V6 MIT, RF-DETR).
     pub fauna_model: FaunaModel,
+    /// FAUNA: modo de detección (qué busca el piloto). Va delante del motor.
+    pub detect_mode: DetectMode,
     /// ASISTENTE LLM: proveedor (none por defecto).
     pub llm_provider: LlmProvider,
     /// ASISTENTE LLM: identificador del modelo ("gpt-5.5", "claude-sonnet-4-5", "llama4"…).
@@ -163,6 +165,7 @@ impl Default for Settings {
             detect_sound: true,
             detect_vibration: true,
             fauna_model: FaunaModel::default(),
+            detect_mode: DetectMode::default(),
             llm_provider: LlmProvider::default(),
             llm_model: String::new(),
             llm_api_key_env: String::new(),
@@ -262,6 +265,14 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     v.clamp(lo, hi)
 }
 
+/// Parse tolerante del modo de detección.
+fn parse_detect_mode(s: &str) -> Option<DetectMode> {
+    let s = s.trim().to_lowercase();
+    DetectMode::ALL
+        .into_iter()
+        .find(|m| m.label().to_lowercase() == s || format!("{m:?}").to_lowercase() == s)
+}
+
 /// Parse tolerante del modelo FAUNA (acepta el label corto y el id completo).
 fn parse_fauna_model(s: &str) -> Option<FaunaModel> {
     let s = s.trim().to_lowercase();
@@ -335,6 +346,11 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.detect_mode = obj
+            .get("detect_mode")
+            .and_then(|x| x.as_str())
+            .and_then(parse_detect_mode)
+            .unwrap_or_default();
         data.fauna_model = obj
             .get("fauna_model")
             .and_then(|x| x.as_str())

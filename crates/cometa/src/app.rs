@@ -1674,23 +1674,37 @@ impl CometaApp {
         self.detection = Some(svc);
     }
 
-    /// FAUNA multi-modelo: cambia el detector en vivo. Recarga perezosa del ONNX
-    /// (`load_detector` crea otro OnnxDetector; `preload` carga en su hilo). El
-    /// tracker de avistamientos y el post-proceso se conservan.
-    pub fn set_fauna_model(&mut self, model: cometa_core::detect::FaunaModel) {
-        self.edit_settings(|s| s.fauna_model = model);
+    /// Cambia el detector desde el manifest: el preproceso y las clases vienen
+    /// del spec, no del nombre del fichero. Una sola sesión viva: se para el
+    /// hilo, se suelta el anterior y se carga el nuevo.
+    pub fn set_detector_spec(
+        &mut self,
+        spec: cometa_core::detect::ModelSpec,
+        path: std::path::PathBuf,
+    ) {
+        // Mantener el enum en sincronía para lo que aún lo usa (JSON, ajustes).
+        if let Some(kind) = cometa_core::detect::FaunaModel::ALL
+            .into_iter()
+            .find(|k| k.full_label() == spec.id)
+        {
+            self.edit_settings(|s| s.fauna_model = kind);
+        }
         let Some(det) = &self.detection else { return };
         let was_on = self.settings.detect;
         if was_on {
-            det.apply(false, 0.0); // para el hilo antes de cambiar el detector
+            // apply(false) hace join: el motor anterior libera la sesión ort
+            // antes de crear la nueva (DirectML no admite dos a la vez).
+            det.apply(false, 0.0);
         }
-        det.set_detector(Arc::new(cometa_core::detect::load_detector(model)));
+        det.set_detector(Arc::new(cometa_core::detect::OnnxDetector::from_spec(
+            &spec, path,
+        )));
         if was_on {
             det.apply(true, self.settings.detect_conf);
         }
         det.preload();
         self.toast(
-            format!("FAUNA: modelo {} (recarga en segundo plano)", model.label()),
+            format!("FAUNA: {} (recarga en segundo plano)", spec.display_name),
             Tone::Info,
         );
     }

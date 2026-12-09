@@ -21,6 +21,11 @@ pub struct StreamState {
     pub running: Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// Tope de contexto del chat: 40 mensajes o ~24k caracteres (~6k tokens), lo
+/// que cualquier proveedor de la lista acepta con margen.
+const MAX_TURNS: usize = 40;
+const MAX_CHARS: usize = 24_000;
+
 /// Estado chat de la pestaña ASISTENTE.
 #[derive(Default)]
 pub struct ChatState {
@@ -73,6 +78,10 @@ impl ChatState {
             text,
         });
         self.scroll_to_bottom = true;
+        // Tope de contexto: sin él una sesión larga acaba en 400 del proveedor
+        // y el piloto no sabe por qué. Se recortan los turnos MÁS ANTIGUOS
+        // (los recientes dan el contexto que importa) y se avisa en el chat.
+        self.trim_history();
         let history: Vec<cometa_core::llm::ChatTurn> = self
             .history
             .iter()
@@ -112,6 +121,40 @@ impl ChatState {
                 *partial_err.lock().unwrap() = format!("⚠ no pude arrancar el chat: {e}");
             })
             .ok();
+    }
+
+    /// Recorta el historial para no pasarse del contexto del proveedor:
+    /// máximo `MAX_TURNS` mensajes y `MAX_CHARS` caracteres en total. Se tira de
+    /// lo más antiguo, que es lo que menos aporta a la siguiente respuesta.
+    fn trim_history(&mut self) {
+        let mut chars: usize = self.history.iter().map(|l| l.text.len()).sum();
+        let mut quitados = 0usize;
+        while self.history.len() > MAX_TURNS || (chars > MAX_CHARS && self.history.len() > 2) {
+            let viejo = self.history.remove(0);
+            chars = chars.saturating_sub(viejo.text.len());
+            quitados += 1;
+        }
+        // Si se ha recortado, el hilo no puede empezar por una respuesta del
+        // asistente: el proveedor exige que el primero sea del usuario.
+        if quitados > 0 {
+            while self
+                .history
+                .first()
+                .is_some_and(|l| l.role == ChatRole::Assistant)
+            {
+                self.history.remove(0);
+            }
+            self.history.insert(
+                0,
+                ChatLine {
+                    role: ChatRole::Assistant,
+                    text: format!(
+                        "(se han olvidado {} mensajes antiguos para no pasarme de contexto)",
+                        quitados
+                    ),
+                },
+            );
+        }
     }
 
     /// Corta el stream en curso (botón PARAR). El hilo terminará solo; lo que
@@ -217,6 +260,44 @@ async fn run_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sin tope, una sesión larga acaba en 400 del proveedor. El recorte debe
+    /// dejar el historial bajo los límites Y empezar por el usuario (un hilo que
+    /// arranca con respuesta del asistente lo rechazan varios proveedores).
+    #[test]
+    fn trim_history_respects_limits_and_starts_with_user() {
+        let mut st = ChatState::default();
+        for i in 0..80 {
+            st.history.push(ChatLine {
+                role: if i % 2 == 0 {
+                    ChatRole::User
+                } else {
+                    ChatRole::Assistant
+                },
+                text: format!("mensaje {i} con relleno suficiente"),
+            });
+        }
+        st.trim_history();
+        assert!(
+            st.history.len() <= MAX_TURNS + 1,
+            "quedan {}",
+            st.history.len()
+        );
+        let chars: usize = st.history.iter().map(|l| l.text.len()).sum();
+        assert!(chars <= MAX_CHARS, "quedan {chars} caracteres");
+        // El aviso de recorte va primero y el primer turno real es del usuario.
+        assert!(st.history[0].text.contains("olvidado"));
+        assert_eq!(st.history[1].role, ChatRole::User);
+
+        // Un historial pequeño no se toca.
+        let mut corto = ChatState::default();
+        corto.history.push(ChatLine {
+            role: ChatRole::User,
+            text: "hola".into(),
+        });
+        corto.trim_history();
+        assert_eq!(corto.history.len(), 1);
+    }
 
     #[test]
     fn tick_consolidates_finished_stream() {

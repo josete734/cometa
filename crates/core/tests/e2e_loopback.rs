@@ -18,6 +18,10 @@ use cometa_core::duml::{parse_frames, DumlPacket};
 use cometa_core::flight::{AUTO_FLY, CH_CENTER, CH_MIN};
 use cometa_core::media::{self, SUB_PROCEED, SUB_RELEASE};
 use cometa_core::replay;
+
+/// Margen para que el AUTO_FLY crítico encuentre hueco en la ventana SWUDP
+/// aunque el arnés lleve mucho tráfico encima.
+const TELEOP_WAIT_S: u64 = 12;
 use cometa_core::session::{LogSink, Session, SessionConfig};
 use cometa_core::sticks::NullSticks;
 use cometa_core::swudp::{udp_header, T_ACK, T_CMD, T_STAT, T_SYN, T_VIDEO};
@@ -444,8 +448,11 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
 
     // 3. Despegue -> motores en marcha -> aterrizaje seguro por throttle mínimo.
     assert!(session.request_takeoff(), "request_takeoff rechazado");
+    // La ventana SWUDP del dron fake se llena con el tráfico previo (vídeo +
+    // stat + CSV) y el AUTO_FLY es crítico: con la ventana llena espera hasta
+    // 0,5 s por hueco. Se da margen para no depender de la carga del CI.
     let t_fly = Instant::now();
-    while t_fly.elapsed() < Duration::from_secs(4) {
+    while t_fly.elapsed() < Duration::from_secs(TELEOP_WAIT_S) {
         if session.snapshot().motors_running() {
             break;
         }

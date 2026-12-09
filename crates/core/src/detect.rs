@@ -35,6 +35,10 @@ pub struct DetectionResult {
 /// Modelo FAUNA activo. `Own` = YOLO26m afinado (poc-m640-fp16.onnx).
 /// Los alternativos (MegaDetector V6 MIT, RF-DETR Medium de DroneMegaDetector)
 /// comparten post-proceso y clases (animal/person/vehicle), solo cambia el ONNX.
+///
+/// Clase `animal` en esos modelos multi-clase (COCO/MegaDetector).
+pub const ANIMAL_CLASS: usize = 0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum FaunaModel {
     #[default]
@@ -250,6 +254,9 @@ pub trait Detector: Send + Sync {
 /// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
 pub struct OnnxDetector {
     pub path: PathBuf,
+    /// Modelo multi-clase (MegaDetector/RF-DETR: animal/person/vehicle). Solo la
+    /// clase animal cuenta como fauna.
+    multiclass: bool,
     available: AtomicBool,
     reason: Mutex<String>,
     provider: Mutex<String>,
@@ -260,8 +267,14 @@ pub struct OnnxDetector {
 
 impl OnnxDetector {
     pub fn new(path: Option<PathBuf>) -> Self {
+        let path = path.unwrap_or_else(model_path);
         Self {
-            path: path.unwrap_or_else(model_path),
+            multiclass: is_stretch_model(&path)
+                || path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase().contains("rfdetr"))
+                    .unwrap_or(false),
+            path,
             available: AtomicBool::new(false),
             reason: Mutex::new("sin cargar".into()),
             provider: Mutex::new(String::new()),
@@ -403,7 +416,17 @@ impl Detector for OnnxDetector {
                 .try_extract_array::<f32>()
                 .map_err(|e| e.to_string())?;
             let flat: Vec<f32> = arr.iter().copied().collect();
-            return Ok(postprocess_stretch(&flat, sx, sy, w, h, conf, None));
+            // RF-DETR/MegaDetector son multi-clase (animal/person/vehicle):
+            // solo la clase animal (0) cuenta como avistamiento de fauna.
+            return Ok(postprocess_stretch(
+                &flat,
+                sx,
+                sy,
+                w,
+                h,
+                conf,
+                Some(ANIMAL_CLASS),
+            ));
         }
         let (x, r, dw, dh) = preprocess(data, w, h);
         let tensor = ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
@@ -419,7 +442,13 @@ impl Detector for OnnxDetector {
             .try_extract_array::<f32>()
             .map_err(|e| e.to_string())?;
         let flat: Vec<f32> = arr.iter().copied().collect();
-        Ok(postprocess(&flat, r, dw, dh, w, h, conf, None))
+        // Ídem para el camino estándar cuando el modelo es multi-clase.
+        let only = if self.multiclass {
+            Some(ANIMAL_CLASS)
+        } else {
+            None
+        };
+        Ok(postprocess(&flat, r, dw, dh, w, h, conf, only))
     }
 }
 
@@ -542,6 +571,14 @@ impl DetectionWorker {
                 .spawn(move || w.run(base))
                 .expect("hilo de detección"),
         );
+    }
+
+    /// Espera a que el hilo de inferencia termine (evita acumular hilos).
+    pub fn join(&self) {
+        let t = self.thread.lock().unwrap().take();
+        if let Some(t) = t {
+            let _ = t.join();
+        }
     }
 
     pub fn latest(&self) -> (Vec<Box>, f64, f64) {
@@ -667,7 +704,8 @@ pub struct DetectionService {
     detector: Mutex<Arc<dyn Detector>>,
     hz: f64,
     worker: Mutex<Option<Arc<DetectionWorker>>>,
-    stop_flag: Arc<AtomicBool>,
+    /// Flag del worker actual (uno nuevo por arranque).
+    stop_flag: Mutex<Option<Arc<AtomicBool>>>,
     pub tracker: Arc<Mutex<EncounterTracker>>,
     events_tx: std::sync::mpsc::Sender<EncounterEvent>,
     pub events_rx: Mutex<std::sync::mpsc::Receiver<EncounterEvent>>,
@@ -685,7 +723,7 @@ impl DetectionService {
             ),
             hz: RATE_HZ,
             worker: Mutex::new(None),
-            stop_flag: Arc::new(AtomicBool::new(false)),
+            stop_flag: Mutex::new(None),
             tracker: Arc::new(Mutex::new(EncounterTracker::new())),
             events_tx,
             events_rx: Mutex::new(events_rx),
@@ -719,7 +757,11 @@ impl DetectionService {
         let mut guard = self.worker.lock().unwrap();
         match (on, guard.is_some()) {
             (true, false) => {
-                self.stop_flag.store(false, Ordering::Relaxed);
+                // Flag NUEVO por worker: con uno compartido, un stop seguido de
+                // start dejaba al hilo viejo girando para siempre (apply(false)
+                // + apply(true) al cambiar de modelo acumulaba inferencias).
+                let flag = Arc::new(AtomicBool::new(false));
+                *self.stop_flag.lock().unwrap() = Some(flag.clone());
                 let position = self.position_provider.lock().unwrap().clone();
                 let w = DetectionWorker::new(
                     self.detector.lock().unwrap().clone(),
@@ -729,14 +771,20 @@ impl DetectionService {
                     self.tracker.clone(),
                     self.events_tx.clone(),
                     position,
-                    self.stop_flag.clone(),
+                    flag,
                 );
                 w.start(self.base);
                 *guard = Some(w);
             }
             (false, true) => {
-                self.stop_flag.store(true, Ordering::Relaxed);
-                *guard = None;
+                // Parar: primero el flag del worker actual, luego esperar a que
+                // el hilo suelte el detector antes de crear otro.
+                if let Some(f) = self.stop_flag.lock().unwrap().as_ref() {
+                    f.store(true, Ordering::Relaxed);
+                }
+                if let Some(w) = guard.take() {
+                    w.join();
+                }
             }
             _ => {}
         }
@@ -779,8 +827,13 @@ impl DetectionService {
     }
 
     pub fn stop(&self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
-        *self.worker.lock().unwrap() = None;
+        if let Some(f) = self.stop_flag.lock().unwrap().as_ref() {
+            f.store(true, Ordering::Relaxed);
+        }
+        let w = self.worker.lock().unwrap().take();
+        if let Some(w) = w {
+            w.join(); // el hilo termina antes de que otro toque el detector
+        }
     }
 
     pub fn drain_events(&self) -> Vec<EncounterEvent> {
@@ -859,6 +912,25 @@ mod tests {
         // Caja degenerada fuera del frame: recortada y descartada si queda vacía.
         let outside = [-50.0f32, -50.0, -10.0, -10.0, 0.9, 0.0];
         assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25, None).is_empty());
+    }
+
+    /// Un modelo multi-clase (MegaDetector/RF-DETR) etiqueta personas y
+    /// vehículos: NO son avistamientos de fauna. Solo la clase 0 (animal).
+    #[test]
+    fn multiclass_models_only_count_animals() {
+        // Dos filas [x1, y1, x2, y2, conf, clase], como en el test de al lado.
+        let out = [
+            10.0f32, 10.0, 110.0, 60.0, 0.9, 1.0, // clase 1 = persona/vehículo
+            200.0, 200.0, 300.0, 260.0, 0.88, 0.0, // clase 0 = animal
+        ];
+        let all = postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, None);
+        assert_eq!(all.len(), 2, "sin filtro salen las dos");
+        let fauna = postprocess(&out, 1.0, 0, 0, 400, 300, 0.25, Some(ANIMAL_CLASS));
+        assert_eq!(fauna.len(), 1, "solo el animal cuenta como fauna");
+        assert!(
+            fauna[0][0] > 100.0,
+            "la caja que sobrevive es la del animal"
+        );
     }
 
     #[test]

@@ -242,7 +242,7 @@ async fn run_stream(
         .map_err(|e| e.to_string())?;
     let context = ai::Context {
         system_prompt: Some(system_prompt),
-        messages: cometa_core::llm::to_ai_messages(&history),
+        messages: cometa_core::llm::to_ai_messages(&history, &model),
         ..Default::default()
     };
     let mut events = ai::stream_simple(model, context, None).map_err(|e| e.to_string())?;

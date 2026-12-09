@@ -1782,11 +1782,17 @@ impl Engine {
             }
             self.st.gps_ok = Some(ok);
         }
-        // Estabilidad para el gate de despegue (F1.9): segundos reales por
-        // encima del mínimo. Contar frames mentía si el OSD llega a >1 Hz.
+        // Estabilidad para el gate de despegue (F1.9): segundos REALES por encima
+        // del mínimo. Contar frames mentía si el OSD llega a más de 1 Hz.
         if osd.sats >= min_sats {
-            if self.st.gps_good_since.is_none() {
+            let arrancando = self.st.gps_good_since.is_none();
+            if arrancando {
                 self.st.gps_good_since = Some(Instant::now());
+                // Un único aviso al EMPEZAR la racha: con el contador en segundos,
+                // `streak == 1` se repite en cada frame y llenaba el log.
+                self.log(&format!(
+                    "[gps] esperando {window_s:.0} s estables con >= {min_sats} sat antes de despegar"
+                ));
             }
             self.st.gps_good_streak = self
                 .st
@@ -1794,23 +1800,15 @@ impl Engine {
                 .map(|t| t.elapsed().as_secs() as u32)
                 .unwrap_or(0);
         } else {
-            self.st.gps_good_since = None;
-            self.st.gps_good_streak = 0;
-        }
-        let streak = self.st.gps_good_streak;
-        if streak == 1 {
-            if osd.sats < min_sats {
+            if self.st.gps_good_since.is_some() && osd.sats < min_sats {
                 // Muestras por debajo del mínimo: aviso suave, no bloquea.
                 self.log(&format!(
                     "[gps] {}/{} sat: aviso de GPS débil, sin bloqueo de despegue",
                     osd.sats, min_sats
                 ));
-            } else {
-                self.log(&format!(
-                    "[gps] esperando {:.0} s estables con >= {} sat antes de despegar",
-                    window_s, min_sats
-                ));
             }
+            self.st.gps_good_since = None;
+            self.st.gps_good_streak = 0;
         }
     }
 
@@ -2951,8 +2949,12 @@ impl Engine {
         } else if self.st.next_takeoff.map(|t| now >= t).unwrap_or(true) {
             // Sin espera de ventana: con la ventana llena no sale y se reintenta a los 50 ms.
             let dseq = self.next_dseq();
+            // `critical = true`: con la ventana SWUDP llena, un envío no crítico
+            // se DESCARTA en silencio y el despegue no salía hasta agotar los 4 s
+            // (visto en el e2e con tráfico de vídeo). Un despegue no puede
+            // perderse por saturación del enlace.
             if self
-                .send_wrapped(&funcctrl_frame(dseq, AUTO_FLY), 0xFFFF_FFFF, false)
+                .send_wrapped(&funcctrl_frame(dseq, AUTO_FLY), 0xFFFF_FFFF, true)
                 .is_none()
             {
                 self.st.next_takeoff = Some(now + Duration::from_millis(50));

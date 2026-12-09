@@ -183,6 +183,9 @@ impl ChatState {
 
     /// Borra historial y error.
     pub fn clear(&mut self) {
+        // Un stream en curso seguiría escribiendo: al vaciar el historial la
+        // respuesta tardía aparecía sola en un chat recién limpiado.
+        self.stop();
         self.history.clear();
         self.last_error = None;
         *self.stream.partial.lock().unwrap() = String::new();

@@ -1173,7 +1173,9 @@ fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
             )
             .clicked()
             {
-                app.open_user_dir();
+                // La unidad extraíble, no Documentos: con tarjeta montada los
+                // vuelos viven en <unidad>\cometa y la otra carpeta está vacía.
+                app.open_flights_dir();
             }
         });
     });
@@ -2481,7 +2483,10 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             Kind::Ghost,
             11.0,
             0.0,
-            !app.chat.history.is_empty() || app.chat.last_error.is_some(),
+            // Mientras el asistente escribe, limpiar dejaría la respuesta
+            // huérfana: se deshabilita (y `clear` también corta el stream).
+            !app.chat.streaming()
+                && (!app.chat.history.is_empty() || app.chat.last_error.is_some()),
         )
         .clicked()
         {

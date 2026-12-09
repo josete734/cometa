@@ -491,10 +491,22 @@ pub fn save_custom_profile(
         ));
     }
     let path = settings_path.as_ref().with_file_name("perfiles.json");
-    let mut custom: Vec<FlightProfile> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Vec<FlightProfile>>(&raw).ok())
-        .unwrap_or_default();
+    // Si el fichero existe pero no se puede leer entero, ABORTAR: antes se
+    // reescribía solo con el perfil nuevo y borraba todos los personalizados.
+    let mut custom: Vec<FlightProfile> = match std::fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str::<Vec<FlightProfile>>(&raw).unwrap_or_else(|e| {
+            // Entrada inválida (p. ej. perfil viejo sin campos nuevos): se
+            // descarta SOLO esa, no el fichero entero.
+            let salvados: Vec<FlightProfile> = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|v| serde_json::from_value(v).ok())
+                .collect();
+            let _ = e;
+            salvados
+        }),
+        Err(_) => Vec::new(),
+    };
     custom.retain(|p| p.name != name);
     let mut profile = settings.flight_profile();
     profile.name = name.to_string();

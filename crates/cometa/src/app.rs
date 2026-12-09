@@ -1388,10 +1388,6 @@ impl CometaApp {
             .info("[ui] registro en pantalla vaciado (el fichero se conserva)");
     }
 
-    pub fn open_user_dir(&mut self) {
-        open_path(&cred::user_dir());
-    }
-
     pub fn open_config_dir(&mut self) {
         open_path(&cred::config_dir());
     }
@@ -1404,7 +1400,7 @@ impl CometaApp {
     pub fn pick_replay(&mut self) {
         let file = rfd::FileDialog::new()
             .set_title("Abrir telemetría CSV")
-            .set_directory(cred::user_dir())
+            .set_directory(cred::flights_dir())
             .add_filter("CSV de telemetría", &["csv"])
             .add_filter("Todos", &["*"])
             .pick_file();

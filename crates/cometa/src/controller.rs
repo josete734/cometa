@@ -514,6 +514,7 @@ impl Controller {
             Some(settings.geofence_land),
         );
         s.set_gps_gate(settings.gps_takeoff_min, settings.gps_stable_s);
+        s.set_allow_no_gps_flight(settings.allow_no_gps_flight);
         s.set_control_profile(
             settings.expo,
             [

@@ -625,7 +625,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_sticks,
         ),
         (
-            "seguridad batería geocerca seguro descenso aterrizar",
+            "seguridad batería geocerca seguro descenso aterrizar gps despegar sin gps",
             settings_safety,
         ),
         (
@@ -951,6 +951,15 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
             s.geofence_land,
         ) {
             app.edit_settings(|s| s.geofence_land = v);
+        }
+        if let Some(v) = widgets::switch(
+            ui,
+            "VUELO SIN GPS",
+            "Permite despegar sin satélites ni home point. Desactiva RTH y geocerca: \
+             el dron no volverá solo",
+            s.allow_no_gps_flight,
+        ) {
+            app.edit_settings(|st| st.allow_no_gps_flight = v);
         }
         if let Some(v) = widgets::switch(
             ui,

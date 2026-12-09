@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use cometa_core::flight::CH_CENTER;
 use cometa_core::session::{Snapshot, Stage};
+use cometa_core::settings::Settings;
 use cometa_core::sticks::GamepadReading;
 use egui::Key;
 
@@ -586,7 +587,20 @@ pub fn mode_chip(snap: Option<&Snapshot>) -> String {
 
 /// Motivo por el que NO se debe despegar (None = prevuelo OK).
 /// Solo información disponible: si falta un dato, no se inventa un OK.
+/// Prevuelo con los ajustes por defecto (tests y llamantes sin Settings).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn preflight_block(snap: &Snapshot) -> Option<String> {
+    preflight_block_with_options(snap, false, &Settings::default())
+}
+
+/// Variante con el modo explícito VUELO SIN GPS. Solo se saltan los requisitos
+/// de posición: batería, enlace, neutral, SEGURO y mando siguen bloqueando.
+/// Los umbrales salen de Settings, igual que en el driver (no constantes locales).
+pub fn preflight_block_with_options(
+    snap: &Snapshot,
+    allow_no_gps: bool,
+    settings: &Settings,
+) -> Option<String> {
     if snap.dry {
         return Some("SEGURO activo: quítalo para despegar".into());
     }
@@ -597,16 +611,17 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
         return Some("Falta enlace Wi-Fi del dron o telemetría reciente".into());
     }
     let osd = snap.osd.as_ref()?;
-    let need = 12; // checklist F1.9: el exacto de settings lo aplica la sesión
+    let need = settings.gps_takeoff_min;
+    let stable_s = settings.gps_stable_s.ceil() as u32;
     if let Some(b) = &snap.batt {
-        if b.soc <= 20 {
+        if b.soc <= settings.batt_land_soc {
             return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
         }
     }
     // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
     // vuela en acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para
     // siempre.
-    let gps_dron = !matches!(snap.method.as_str(), "msp" | "mavlink");
+    let gps_dron = !allow_no_gps && !matches!(snap.method.as_str(), "msp" | "mavlink");
     if gps_dron {
         if let Some(home) = &snap.home {
             if !home.homepoint_set {
@@ -629,9 +644,9 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
             osd.sats
         ));
     }
-    if gps_dron && snap.gps_streak_s < 10 {
+    if gps_dron && snap.gps_streak_s < stable_s {
         return Some(format!(
-            "GPS inestable: {} s racha (necesarios 10 s estables)",
+            "GPS inestable: {} s racha (necesarios {stable_s} s estables)",
             snap.gps_streak_s
         ));
     }
@@ -644,6 +659,13 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
         return Some("Sin mando: conecta un mando XInput o usa el teclado".into());
     }
     None
+}
+
+/// `true` si lo único que impide despegar es GPS/home, de modo que la UI pueda
+/// ofrecer activar VUELO SIN GPS en vez de un callejón sin salida.
+pub fn needs_no_gps_mode(snap: &Snapshot, settings: &Settings) -> bool {
+    preflight_block_with_options(snap, false, settings).is_some()
+        && preflight_block_with_options(snap, true, settings).is_none()
 }
 
 /// Salud del enlace en lenguaje de piloto, para chip/panel.
@@ -899,11 +921,40 @@ mod tests {
             "F1.9: 14 sats con racha corta también avisan en el prevuelo"
         );
         s.gps_streak_s = 12;
-        s.batt.as_mut().unwrap().soc = 15;
+        s.batt.as_mut().unwrap().soc = 11; // por debajo del batt_land_soc por defecto (12)
         assert!(preflight_block(&s).unwrap().contains("Batería"));
         s.batt.as_mut().unwrap().soc = 62;
         s.pad_connected = false;
         assert!(preflight_block(&s).unwrap().contains("mando"));
+    }
+
+    #[test]
+    fn no_gps_mode_skips_only_position_gates() {
+        let mut s = demo_snapshot();
+        s.home = None;
+        s.osd.as_mut().unwrap().sats = 0;
+        s.gps_streak_s = 0;
+        assert!(
+            preflight_block(&s).is_some(),
+            "sin GPS debe bloquear por defecto"
+        );
+        assert_eq!(
+            preflight_block_with_options(&s, true, &Settings::default()),
+            None,
+            "el modo explícito sí permite despegar"
+        );
+        assert!(needs_no_gps_mode(&s, &Settings::default()));
+        s.batt.as_mut().unwrap().soc = 12;
+        assert!(
+            preflight_block_with_options(&s, true, &Settings::default())
+                .unwrap()
+                .contains("Batería"),
+            "la batería NO se puede saltar"
+        );
+        assert!(
+            !needs_no_gps_mode(&s, &Settings::default()),
+            "no es solo GPS: no ofrecer el bypass"
+        );
     }
 
     #[test]

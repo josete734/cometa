@@ -374,6 +374,7 @@ impl BetaflightSession {
             geofence_land: s.geofence_land,
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
+            allow_no_gps_flight: s.allow_no_gps_flight,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,

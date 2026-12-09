@@ -23,7 +23,6 @@ pub struct HudInfo<'a> {
     pub toast: Option<(&'a str, Tone)>,
     /// Última orden de despegue rechazada por la sesión.
     pub takeoff_refusal: &'a str,
-    pub dry: bool,
 }
 
 fn hud_k(rect: Rect) -> f32 {
@@ -128,25 +127,29 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         if crate::format::video_unstable(info.snap.and_then(|s| s.link_health.as_ref())) {
             label = format!("⚠ {label}");
         }
-        // F1.4: el sangrado crónico se confunde con «vídeo OK» — un banner
-        // explícito es más barato e infalible que tocar la política de keyframes.
-        if info
+        // F1.4: el sangrado crónico se confunde con «vídeo OK». El aviso va en
+        // una BANDA (no un velo a pantalla completa: teñía todo de rojo y el
+        // propio texto quedaba cruzado por el horizonte y los sticks).
+        // `queue_drops` es acumulado de sesión: solo cuenta si el vídeo sigue
+        // parado, o 9 cuadros tirados una vez dejarían el aviso para siempre.
+        let stalled = info
             .snap
             .and_then(|s| s.link_health.as_ref())
-            .map(|h| h.video_stall_s.map(|s| s > 1.5).unwrap_or(false) || h.queue_drops > 8)
-            .unwrap_or(false)
-        {
-            painter.rect_filled(
-                rect,
-                CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(120, 30, 0, 200),
+            .map(|h| h.video_stall_s.map(|s| s > 1.5).unwrap_or(false))
+            .unwrap_or(false);
+        if stalled {
+            let band = Rect::from_center_size(
+                Pos2::new(rect.center().x, rect.center().y),
+                Vec2::new((rect.width() - 32.0 * k).max(120.0), 48.0 * k),
             );
+            let (fill, outline, fg) = Tone::Danger.colors();
+            boxed(painter, band, fill, outline);
             painter.text(
-                rect.center(),
+                band.center(),
                 Align2::CENTER_CENTER,
                 "VÍDEO VIEJO — pulsa K (pedir keyframe)",
                 FontId::proportional(FONT_SUB * k),
-                Color32::WHITE,
+                fg,
             );
         }
         let font = mono(FONT_LABEL * k);
@@ -229,21 +232,8 @@ pub fn draw_flight_alerts(painter: &Painter, rect: Rect, info: &HudInfo) {
     } else if !info.takeoff_refusal.is_empty() {
         draw_warning(painter, rect, info.takeoff_refusal, Tone::Warn, false, k);
     }
-    if snap.awaiting_neutral && !info.dry {
-        let culprit = if snap.neutral_culprit.is_empty() {
-            "CENTRA STICKS Y SUELTA BOTONES".to_string()
-        } else {
-            snap.neutral_culprit.to_uppercase()
-        };
-        draw_band(
-            painter,
-            rect,
-            &format!("{culprit} — 0,25 s en neutro para activar los controles"),
-            Tone::Warn,
-            k,
-            rect.top() + 148.0 * k,
-        );
-    }
+    // El neutro requerido ya lo pinta `warning_message` dentro de
+    // `draw_warning`: repetirlo aquí lo mostraba dos veces en pantalla.
 }
 
 fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool, k: f32) {
@@ -270,26 +260,6 @@ fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool
     let band = Rect::from_center_size(
         Pos2::new(rect.center().x, y),
         Vec2::new(half * 2.0, 36.0 * k),
-    );
-    boxed(painter, band, fill, outline);
-    painter.galley(
-        Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            y - galley.size().y / 2.0,
-        ),
-        galley,
-        fg,
-    );
-}
-
-fn draw_band(painter: &Painter, rect: Rect, msg: &str, tone: Tone, k: f32, y: f32) {
-    let (fill, outline, fg) = tone.colors();
-    let font = head(FONT_CAPTION * k);
-    let galley = painter.layout_no_wrap(msg.to_string(), font, fg);
-    let half = (galley.size().x / 2.0 + 16.0 * k).min(rect.width() / 2.0 - 8.0 * k);
-    let band = Rect::from_center_size(
-        Pos2::new(rect.center().x, y),
-        Vec2::new(half * 2.0, 32.0 * k),
     );
     boxed(painter, band, fill, outline);
     painter.galley(

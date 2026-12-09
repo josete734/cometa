@@ -235,6 +235,8 @@ pub enum Action {
     ForceLand,
     GoHome,
     Keyframe,
+    /// Aviso para el piloto que debe sobrevivir al repintado del snapshot.
+    Notice(String),
     GimbalAbs(f64),
     MediaList {
         seq: u16,
@@ -259,6 +261,8 @@ pub struct Controls {
     /// Gate F1.9: sats mínimos y ventana de estabilidad para despegar.
     pub gps_takeoff_min: u8,
     pub gps_stable_s: f64,
+    /// Permite despegar sin GPS/home tras confirmación del piloto.
+    pub allow_no_gps_flight: bool,
     pub pending: Vec<Action>,
     pub csv_request: Option<Option<PathBuf>>,
     pub capture_request: Option<Option<PathBuf>>,
@@ -399,6 +403,7 @@ impl Session {
             geofence_land: s.geofence_land,
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
+            allow_no_gps_flight: s.allow_no_gps_flight,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,
@@ -601,6 +606,24 @@ impl Session {
         ));
     }
 
+    /// Gate GPS único para UI, hilo de sesión y reintentos. Con el modo explícito
+    /// solo se omite esto; batería, enlace, neutral y SEGURO no entran aquí.
+    pub(crate) fn gps_takeoff_refusal(c: &Controls, sats: u8, streak_s: u32) -> Option<String> {
+        if c.allow_no_gps_flight {
+            return None;
+        }
+        let min_sats = c.gps_takeoff_min;
+        let window_s = c.gps_stable_s;
+        let need = window_s.ceil() as u32;
+        if sats < 6 || (sats >= min_sats && streak_s < need) {
+            Some(format!(
+                "GPS débil: {sats} sats (necesarios {min_sats} estables {window_s:.0} s)"
+            ))
+        } else {
+            None
+        }
+    }
+
     /// Despegue: valida contra el snapshot (feedback inmediato) y encola la acción;
     /// el hilo revalida y reintenta AUTO_FLY hasta que el FC actúe (ventana 4 s).
     pub fn request_takeoff(&self) -> bool {
@@ -630,24 +653,7 @@ impl Session {
         if refusal.is_none() {
             if let Some(osd) = &snap.osd {
                 let c = self.shared.controls.lock().unwrap();
-                let (min_sats, window_s) = (c.gps_takeoff_min, c.gps_stable_s);
-                drop(c);
-                // <min: bloqueo duro. <6: bloqueo duro heredado. Entre ambos: WARN sin bloqueo.
-                if osd.sats >= min_sats {
-                    let streak = self.shared.snapshot.lock().unwrap().gps_streak_s;
-                    let need = window_s.ceil() as u32;
-                    if streak < need {
-                        refusal = Some(format!(
-                            "GPS débil: {} sats (necesarios {min_sats} estables {window_s:.0} s)",
-                            osd.sats
-                        ));
-                    }
-                } else if osd.sats < 6 {
-                    refusal = Some(format!(
-                        "GPS débil: {} sats (necesarios {min_sats} estables {window_s:.0} s)",
-                        osd.sats
-                    ));
-                }
+                refusal = Self::gps_takeoff_refusal(&c, osd.sats, snap.gps_streak_s);
             }
         }
         if let Some(why) = refusal {
@@ -711,10 +717,21 @@ impl Session {
             return;
         }
         if !snap.home.map(|h| h.homepoint_set).unwrap_or(false) {
-            self.set_status("RTH: no hay home point fijado (sin GPS)");
+            let why = if self.shared.controls.lock().unwrap().allow_no_gps_flight {
+                "RTH no disponible: vuelo sin GPS (no hay home point al que volver)"
+            } else {
+                "RTH no disponible: no hay home point fijado (sin GPS)"
+            };
+            self.set_status(why);
+            self.shared
+                .controls
+                .lock()
+                .unwrap()
+                .pending
+                .push(Action::Notice(why.to_string()));
             self.shared
                 .log
-                .info("[vuelo] RTH rechazado: no hay home point (sin GPS)");
+                .info("[vuelo] RTH rechazado: sin home point");
             return;
         }
         self.push(Action::GoHome);
@@ -770,6 +787,12 @@ impl Session {
         let mut c = self.shared.controls.lock().unwrap();
         c.gps_takeoff_min = min_sats;
         c.gps_stable_s = stable_s;
+    }
+
+    /// VUELO SIN GPS en caliente: el gate de posición se salta (RTH y geocerca
+    /// quedan inoperativos sin home point).
+    pub fn set_allow_no_gps_flight(&self, allow: bool) {
+        self.shared.controls.lock().unwrap().allow_no_gps_flight = allow;
     }
 
     pub fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
@@ -1044,8 +1067,10 @@ struct State {
     session_t0: Instant,
     soc_step: Option<i32>,
     gps_ok: Option<bool>,
-    /// Muestras consecutivas (~1 Hz) con sats >= gps_takeoff_min: base del gate F1.9.
+    /// Segundos estables con sats >= gps_takeoff_min (medidos con reloj, no por frame).
     gps_good_streak: u32,
+    /// Inicio de la racha GPS estable; se reinicia al caer por debajo del mínimo.
+    gps_good_since: Option<Instant>,
     osd_prev: Option<(String, u8, u8, bool, u8)>,
 
     logged: HashSet<String>,
@@ -1136,6 +1161,7 @@ impl State {
             soc_step: None,
             gps_ok: None,
             gps_good_streak: 0,
+            gps_good_since: None,
             osd_prev: None,
             logged: HashSet::new(),
             last_decoded: 0,
@@ -1529,6 +1555,15 @@ impl Engine {
                 0x85 => "rechazado (sin GPS / no listo)",
                 _ => "ver HUD",
             };
+            // Si el FC rechaza el AUTO_FLY, el piloto tiene que verlo: antes
+            // solo quedaba en el log y a los 4 s se diagnosticaba «FC sin
+            // respuesta», que ocultaba la causa real.
+            if matches!(pending, Some(AUTO_FLY)) && code != 0x00 {
+                self.st.takeoff_deadline = None;
+                self.st.takeoff_refusal =
+                    format!("El dron rechazó el despegue: {meaning} (0x{code:02x})");
+                self.st.status_text = self.st.takeoff_refusal.clone();
+            }
             self.log(&format!(
                 "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning}){}",
                 if pending.is_none() {
@@ -1747,11 +1782,19 @@ impl Engine {
             }
             self.st.gps_ok = Some(ok);
         }
-        // Estabilidad para el gate de despegue (F1.9): racha de muestras OSD
-        // consecutivas (~1 Hz) por encima del mínimo; una baja la reinicia.
+        // Estabilidad para el gate de despegue (F1.9): segundos reales por
+        // encima del mínimo. Contar frames mentía si el OSD llega a >1 Hz.
         if osd.sats >= min_sats {
-            self.st.gps_good_streak = self.st.gps_good_streak.saturating_add(1);
+            if self.st.gps_good_since.is_none() {
+                self.st.gps_good_since = Some(Instant::now());
+            }
+            self.st.gps_good_streak = self
+                .st
+                .gps_good_since
+                .map(|t| t.elapsed().as_secs() as u32)
+                .unwrap_or(0);
         } else {
+            self.st.gps_good_since = None;
             self.st.gps_good_streak = 0;
         }
         let streak = self.st.gps_good_streak;
@@ -2658,23 +2701,21 @@ impl Engine {
             }
         }
         if let Some(osd) = &self.st.osd {
-            let c = self.sh.controls.lock().unwrap();
-            let (min_sats, window_s) = (c.gps_takeoff_min, c.gps_stable_s);
-            drop(c);
-            // Gate F1.9: racha estable (~1 Hz) con sats >= min. Con racha corta
-            // o sats < 6 (bloqueo duro heredado) corta; entre 6 y min-1 avisa sin bloquear.
-            let n = self.st.gps_good_streak;
-            let need = window_s.ceil() as u32;
-            if osd.sats < 6 || (osd.sats >= min_sats && n < need) {
-                self.st.status_text = format!(
-                    "GPS débil: {} sats (necesarios {min_sats} estables {window_s:.0} s)",
-                    osd.sats
-                );
+            let streak_s = self
+                .st
+                .gps_good_since
+                .map(|t| t.elapsed().as_secs() as u32)
+                .unwrap_or(0);
+            let why = {
+                let c = self.sh.controls.lock().unwrap();
+                Session::gps_takeoff_refusal(&c, osd.sats, streak_s)
+            };
+            if let Some(why) = why {
+                self.st.status_text = why;
                 self.st.takeoff_refusal = self.st.status_text.clone();
                 self.log(&format!(
-                    "[vuelo] despegue bloqueado: GPS débil: {} sats estables {:.0}/{:.0} s \
-                     (necesarios {min_sats} en {window_s:.0} s)",
-                    osd.sats, n, window_s
+                    "[vuelo] despegue bloqueado: {} (racha {streak_s} s)",
+                    self.st.status_text
                 ));
                 return;
             }
@@ -2763,6 +2804,13 @@ impl Engine {
                     }
                 }
                 Action::Keyframe => self.request_keyframe(now, "manual", true),
+                Action::Notice(msg) => {
+                    // El snapshot se reconstruye entero cada tick: un aviso
+                    // escrito solo en `shared.snapshot` se pierde antes de que
+                    // la UI lo pinte. Se guarda en el estado del hilo.
+                    self.st.status_text = msg.clone();
+                    self.st.takeoff_refusal = msg;
+                }
                 Action::Takeoff => self.request_takeoff_internal(),
                 Action::MediaList { reply, .. } => {
                     // apply_control_requests (mismo tick, después de las acciones) envía
@@ -2842,21 +2890,40 @@ impl Engine {
         };
         let snap = self.snapshot_now();
         let dry = self.sh.controls.lock().unwrap().dry;
-        let why = if dry {
-            "SEGURO activo"
-        } else if self.st.awaiting_neutral {
-            "neutral pendiente (centra sticks 0,25 s)"
-        } else if self.st.landing_active {
-            "aterrizaje en curso"
-        } else if !snap.control_ready() {
-            "sin enlace Wi-Fi del dron u OSD reciente"
-        } else if snap.osd.as_ref().map(|o| o.sats).unwrap_or(0) < 6 {
-            "GPS débil (<6 sats)"
-        } else {
-            ""
-        };
-        if !why.is_empty() {
+        let streak_s = self
+            .st
+            .gps_good_since
+            .map(|t| t.elapsed().as_secs() as u32)
+            .unwrap_or(0);
+        // Revalida con la MISMA regla que el inicio: si el piloto sube el mínimo
+        // o los sats caen, los reintentos se cortan igual que al principio.
+        let gps_why = snap.osd.as_ref().and_then(|o| {
+            let c = self.sh.controls.lock().unwrap();
+            Session::gps_takeoff_refusal(&c, o.sats, streak_s)
+        });
+        if dry {
             self.st.takeoff_deadline = None;
+            self.log("[vuelo] reintentos de despegue cancelados: SEGURO activo");
+            return;
+        }
+        if self.st.awaiting_neutral {
+            self.st.takeoff_deadline = None;
+            self.log("[vuelo] reintentos de despegue cancelados: neutral pendiente");
+            return;
+        }
+        if self.st.landing_active {
+            self.st.takeoff_deadline = None;
+            self.log("[vuelo] reintentos de despegue cancelados: aterrizaje en curso");
+            return;
+        }
+        if !snap.control_ready() {
+            self.st.takeoff_deadline = None;
+            self.log("[vuelo] reintentos de despegue cancelados: sin enlace u OSD viejo");
+            return;
+        }
+        if let Some(why) = gps_why {
+            self.st.takeoff_deadline = None;
+            self.st.takeoff_refusal = why.clone();
             self.log(&format!("[vuelo] reintentos de despegue cancelados: {why}"));
             return;
         }
@@ -3727,6 +3794,7 @@ mod tests {
                 geofence_land: false,
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
+                allow_no_gps_flight: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3802,6 +3870,7 @@ mod tests {
                 geofence_land: false,
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
+                allow_no_gps_flight: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3886,12 +3955,16 @@ mod safety_tests {
     /// Alimenta la racha GPS del State con `n` muestras de `sats` satélites, con la
     /// misma lógica de track_gps (sin engine: solo contador, ~1 Hz como la telemetría real).
     fn feed_gps(st: &mut State, sats: u8, n: u32, min: u8) {
-        for _ in 0..n {
-            st.gps_good_streak = if sats >= min {
-                st.gps_good_streak.saturating_add(1)
-            } else {
-                0
-            };
+        // Fixture de tiempo: `n` equivale a `n` segundos estables ACUMULADOS,
+        // no a `n` frames (el bug original confundía ambos).
+        if sats < min || n == 0 {
+            st.gps_good_since = None;
+            st.gps_good_streak = 0;
+        } else {
+            let prev = st.gps_good_streak;
+            st.gps_good_streak = prev.saturating_add(n);
+            st.gps_good_since =
+                Some(Instant::now() - Duration::from_secs(st.gps_good_streak as u64));
         }
     }
 
@@ -3911,6 +3984,7 @@ mod safety_tests {
                 geofence_land: false,
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
+                allow_no_gps_flight: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -4078,6 +4152,7 @@ mod safety_tests {
         eng.sh.controls.lock().unwrap().gps_takeoff_min = 6;
         eng.sh.controls.lock().unwrap().gps_stable_s = 2.0;
         eng.st.gps_good_streak = 0; // el fixture trae racha 11: medimos el gate desde cero
+        eng.st.gps_good_since = None;
         eng.st.osd = Some(osd_with(false, 0, 7));
         eng.request_takeoff_internal();
         assert!(eng.st.takeoff_deadline.is_none(), "racha 0 < ventana 2");
@@ -4137,6 +4212,46 @@ mod safety_tests {
     }
 
     #[test]
+    fn no_gps_mode_allows_takeoff_but_keeps_other_gates() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.osd = Some(osd_with(false, 0, 0));
+        eng.st.gps_good_streak = 0;
+        eng.request_takeoff_internal();
+        assert!(
+            eng.st.takeoff_deadline.is_none(),
+            "por defecto 0 sats bloquea"
+        );
+
+        eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
+        eng.request_takeoff_internal();
+        assert!(
+            eng.st.takeoff_deadline.is_some(),
+            "el modo explícito permite el despegue sin GPS"
+        );
+        assert!(eng.st.takeoff_refusal.is_empty());
+
+        // El modo solo quita GPS/home: SEGURO y batería siguen siendo duros.
+        eng.st.takeoff_deadline = None;
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.request_takeoff_internal();
+        assert!(eng.st.takeoff_deadline.is_none());
+        assert!(eng.st.takeoff_refusal.contains("SEGURO"));
+        eng.sh.controls.lock().unwrap().dry = false;
+        eng.st.batt = Some(Battery {
+            soc: 5,
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 0,
+            remain_mah: 0,
+            temp_raw: 0,
+            cells: 1,
+        });
+        eng.request_takeoff_internal();
+        assert!(eng.st.takeoff_deadline.is_none());
+        assert!(eng.st.takeoff_refusal.contains("batería"));
+    }
+
+    #[test]
     fn takeoff_allowed_with_six_to_eleven_sats() {
         // 6-11 sats: aviso (log) pero sin bloqueo.
         let mut eng = ready_engine(Arc::new(NullSticks));
@@ -4150,16 +4265,18 @@ mod safety_tests {
     fn gps_stability_streak_tracks_sats() {
         let mut eng = ready_engine(Arc::new(NullSticks));
         // (ready_engine ya trae OSD 12 sats; la racha puede venir alimentada)
-        let before = eng.st.gps_good_streak;
+        let before = eng.st.gps_good_since;
         eng.track_gps(&osd_with(false, 0, 12));
         assert!(
-            eng.st.gps_good_streak >= before,
-            "sats buenos incrementan la racha"
+            eng.st.gps_good_since.is_some() || before.is_some(),
+            "sats buenos mantienen la racha viva"
         );
         eng.track_gps(&osd_with(false, 0, 5)); // caída por debajo de 6: resetea la racha
         assert_eq!(eng.st.gps_good_streak, 0);
+        assert!(eng.st.gps_good_since.is_none());
         eng.track_gps(&osd_with(false, 0, 12)); // vuelve a contar desde cero
-        assert_eq!(eng.st.gps_good_streak, 1);
+        assert_eq!(eng.st.gps_good_streak, 0, "0 s todavía: se mide con reloj");
+        assert!(eng.st.gps_good_since.is_some());
     }
 
     #[test]

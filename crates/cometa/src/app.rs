@@ -61,6 +61,8 @@ pub enum ConfirmAction {
     RepairBle,
     ExitInFlight,
     Steam,
+    /// Despegar sin GPS/home tras confirmación explícita del piloto.
+    NoGpsTakeoff,
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +243,23 @@ impl CometaApp {
             worker.start();
             let worker = Arc::new(worker);
             let mut snap = cometa_core::demo::demo_snapshot();
+            // COMETA_DEMO_NOGPS: reproduce el caso real sin satélites ni home
+            // para poder verificar por captura el modo VUELO SIN GPS.
+            if std::env::var_os("COMETA_DEMO_NOGPS").is_some() {
+                snap.home = None;
+                snap.gps_streak_s = 0;
+                if let Some(osd) = snap.osd.as_mut() {
+                    osd.sats = 0;
+                }
+                // En tierra: así el raíl muestra el despegue, no el vuelo.
+                snap.osd = snap.osd.take().map(|mut o| {
+                    o.motor_on = false;
+                    o
+                });
+                if let Some(b) = snap.batt.as_mut() {
+                    b.soc = 62;
+                }
+            }
             snap.dry = dry;
             snapshot = snap.clone();
             Some(DemoState {
@@ -861,11 +880,25 @@ impl CometaApp {
     }
 
     /// Primer motivo por el que no se debe despegar (None = prevuelo OK).
+    /// Usa los ajustes reales, no los umbrales por defecto: si el piloto baja
+    /// el gate de GPS, la UI debe reflejarlo igual que el driver.
     fn preflight_block(&self) -> Option<String> {
         if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
             return Some("Conecta primero con el dron".into());
         }
-        format::preflight_block(&self.snapshot)
+        format::preflight_block_with_options(
+            &self.snapshot,
+            self.settings.allow_no_gps_flight,
+            &self.settings,
+        )
+    }
+
+    /// `true` si lo único que bloquea el despegue es GPS/home.
+    fn only_gps_blocks(&self) -> bool {
+        if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
+            return false;
+        }
+        format::needs_no_gps_mode(&self.snapshot, &self.settings)
     }
 
     fn can_land(&self) -> bool {
@@ -1019,9 +1052,29 @@ impl CometaApp {
             return;
         }
         if let Some(why) = self.preflight_block() {
+            // Si lo ÚNICO que falta es GPS/home, no dejamos un callejón sin
+            // salida: se ofrece despegar sin GPS con confirmación explícita.
+            if self.only_gps_blocks() && !self.settings.allow_no_gps_flight {
+                self.open_confirm(
+                    "¿DESPEGAR SIN GPS?",
+                    "No hay satélites suficientes ni home point.\n\
+                     Sin GPS el dron NO vuelve solo (sin RTH) y la geocerca de \
+                     distancia no protege. Aterrizarás tú.\n\n\
+                     Se puede activar «VUELO SIN GPS» en AJUSTES → SEGURIDAD.",
+                    "DESPEGAR SIN GPS",
+                    true,
+                    ConfirmAction::NoGpsTakeoff,
+                );
+                return;
+            }
             self.toast(why, Tone::Warn);
             return;
         }
+        self.do_takeoff();
+    }
+
+    /// Despegue ya validado: lo usa el botón y la confirmación sin GPS.
+    fn do_takeoff(&mut self) {
         if let Some(false) = self.controller.request_takeoff() {
             let why = self
                 .controller
@@ -1067,12 +1120,20 @@ impl CometaApp {
             );
             return;
         }
+        // Sin enlace no hay a quién mandar el RTH: antes se abría la
+        // confirmación y el OK no hacía absolutamente nada.
+        if !self.link_up() {
+            self.toast("Sin enlace con el dron: no puedo ordenar RTH", Tone::Warn);
+            return;
+        }
         let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
         if !home {
-            self.toast(
-                "RTH no disponible: el dron no tiene home point (necesita GPS)",
-                Tone::Warn,
-            );
+            let why = if self.settings.allow_no_gps_flight {
+                "RTH no disponible: vuelo sin GPS, no hay home point al que volver"
+            } else {
+                "RTH no disponible: el dron no tiene home point (necesita GPS)"
+            };
+            self.toast(why, Tone::Warn);
             return;
         }
         let dist = self
@@ -1407,6 +1468,7 @@ impl CometaApp {
     fn run_confirm(&mut self, action: ConfirmAction) {
         match action {
             ConfirmAction::GoHome => self.controller.request_go_home(),
+            ConfirmAction::NoGpsTakeoff => self.do_takeoff(),
             ConfirmAction::ArmInFlight => self.set_dry(true),
             ConfirmAction::DisconnectInFlight => {
                 self.controller.disconnect(true);
@@ -2275,20 +2337,31 @@ impl CometaApp {
         ui.add_space(space(1));
         let flying = self.flying();
         let block = self.preflight_block();
+        // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
+        // sí envuelve. El subtítulo solo indica el estado.
+        let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
         let takeoff_sub = if flying {
             "en vuelo".to_string()
-        } else if let Some(why) = &block {
-            why.clone()
+        } else if no_gps_out {
+            "confirmar".into()
+        } else if block.is_some() {
+            "BLOQUEADO".into()
         } else {
             "Y · T".into()
         };
         let resp = widgets::touch(
             ui,
             Vec2::new(w, 76.0),
-            "DESPEGAR",
+            if no_gps_out {
+                "DESPEGAR\nSIN GPS"
+            } else {
+                "DESPEGAR"
+            },
             &takeoff_sub,
             if !flying && block.is_none() {
                 Kind::Primary
+            } else if no_gps_out {
+                Kind::Warn
             } else {
                 Kind::Normal
             },
@@ -2301,8 +2374,27 @@ impl CometaApp {
         }
         if let Some(why) = &block {
             ui.add_space(2.0);
+            if no_gps_out
+                && widgets::touch(
+                    ui,
+                    Vec2::new(w, CONTROL_H_SM),
+                    "SIN GPS: ACTIVAR",
+                    "sin RTH",
+                    Kind::Warn,
+                    FONT_CAPTION,
+                    0.0,
+                    true,
+                )
+                .clicked()
+            {
+                self.edit_settings(|st| st.allow_no_gps_flight = true);
+                self.toast(
+                    "VUELO SIN GPS activo: sin RTH ni geocerca (AJUSTES → SEGURIDAD lo desactiva)",
+                    Tone::Warn,
+                );
+            }
             ui.label(
-                egui::RichText::new(format!("Bloqueado: {why}"))
+                egui::RichText::new(why)
                     .font(proportional(FONT_LABEL))
                     .color(crate::theme::MUT),
             );
@@ -2752,7 +2844,6 @@ impl CometaApp {
             .0,
             toast: None,
             takeoff_refusal: &self.snapshot.takeoff_refusal,
-            dry: self.dry,
         };
         hud::draw(&ui.painter_at(rect), rect, &hud_info);
         // Lo que el HUD necesita para repintar los avisos tras el menú (el
@@ -2780,7 +2871,6 @@ impl CometaApp {
                 sticks: [0.0; 4],
                 toast: None,
                 takeoff_refusal: &alerts.0.takeoff_refusal,
-                dry: alerts.1,
             };
             hud::draw_flight_alerts(&ui.painter_at(rect), rect, &alert_info);
         }

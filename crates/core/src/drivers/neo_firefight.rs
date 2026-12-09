@@ -99,6 +99,7 @@ fn shared_with(pad: Arc<dyn GamepadProvider>, log: Arc<LogSink>) -> Arc<Shared> 
             geofence_land: false,
             gps_takeoff_min: 12,
             gps_stable_s: 10.0,
+            allow_no_gps_flight: false,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,

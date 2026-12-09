@@ -25,6 +25,7 @@ mod flight_report_tests {
                 geofence_land: false,
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
+                allow_no_gps_flight: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,

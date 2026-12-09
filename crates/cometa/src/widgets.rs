@@ -275,10 +275,13 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
 /// mono pequeño y con el gris secundario (legible sobre cualquier fondo).
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let title = title.to_uppercase();
+    // Jerarquía: la sección debe PESAR MÁS que su contenido. Antes iba en
+    // mono 11 gris (MUT) mientras el campo iba en 13 blanco (TXT): el ojo se
+    // iba al primer control y no se veían los bloques.
     ui.label(
         egui::RichText::new(&title)
-            .font(mono_bold(FONT_SMALL))
-            .color(MUT),
+            .font(mono_bold(FONT_CAPTION))
+            .color(TXT),
     );
     ui.painter().hline(
         ui.max_rect().x_range(),
@@ -286,7 +289,13 @@ pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R
         Stroke::new(1.0, G2),
     );
     ui.add_space(SPACE_2);
-    add(ui)
+    // Dentro de una sección, los controles van más juntos que dos secciones
+    // entre sí: así se lee como grupo y no como una lista continua.
+    let prev = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = SPACE_2;
+    let out = add(ui);
+    ui.spacing_mut().item_spacing.y = prev;
+    out
 }
 
 /// Etiqueta + explicación + valor numérico con − / +.

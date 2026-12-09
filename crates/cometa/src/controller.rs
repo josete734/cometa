@@ -465,6 +465,13 @@ impl Controller {
         }
     }
 
+    /// Avisa al driver de que hay un diálogo/menú abierto (bloquea Y/B del mando).
+    pub fn set_ui_modal(&self, modal: bool) {
+        if let Some(s) = &self.session {
+            s.set_ui_modal(modal);
+        }
+    }
+
     pub fn request_takeoff(&self) -> Option<bool> {
         self.session.as_ref().map(|s| s.request_takeoff())
     }

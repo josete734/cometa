@@ -100,27 +100,36 @@ pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
 /// cambiar de motor (un OnceLock no permitiría reescribir).
 pub struct DetectorClasses;
 
-static CLASSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static CLASSES: Mutex<Option<Arc<Vec<String>>>> = Mutex::new(None);
 
 impl DetectorClasses {
     /// Reemplaza las clases del modelo activo.
     pub fn set(classes: Vec<String>) {
-        *CLASSES.lock().unwrap_or_else(|e| e.into_inner()) = classes;
+        *CLASSES.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(classes));
+    }
+
+    /// Clases vigentes como Arc: `current()` se llama por frame y clonar el Vec
+    /// cada vez era basura innecesaria (es O(1) con Arc).
+    pub fn shared() -> Arc<Vec<String>> {
+        CLASSES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| Arc::new(Vec::new()))
     }
 
     /// Clases vigentes (vacío = modelo sin clases declaradas).
     pub fn current() -> Vec<String> {
-        CLASSES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        (*Self::shared()).clone()
     }
 
     /// Nombre de clase por índice, con respaldo neutro.
     pub fn name_of(idx: usize) -> String {
-        CLASSES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(idx)
-            .cloned()
-            .unwrap_or_else(|| format!("clase {idx}"))
+        let g = CLASSES.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref().and_then(|v| v.get(idx)) {
+            Some(n) => n.clone(),
+            None => format!("clase {idx}"),
+        }
     }
 }
 
@@ -170,6 +179,16 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// Catálogo cacheado del proceso. `Catalog::load` hace read_to_string +
+    /// serde + **sha256 de cada .onnx**: llamarlo desde el dibujado significaba
+    /// leer y hashear cientos de MB 60 veces por segundo.
+    pub fn cached() -> std::sync::Arc<Catalog> {
+        static CACHE: std::sync::OnceLock<std::sync::Arc<Catalog>> = std::sync::OnceLock::new();
+        CACHE
+            .get_or_init(|| std::sync::Arc::new(Catalog::load()))
+            .clone()
+    }
+
     /// Carga perezosa: descubre sin cargar ONNX.
     pub fn load() -> Self {
         let path = manifest::manifest_path();

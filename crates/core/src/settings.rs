@@ -48,6 +48,9 @@ pub struct Settings {
     pub gps_takeoff_min: u8,
     /// Ventana de estabilidad GPS en segundos antes del despegue.
     pub gps_stable_s: f64,
+    /// SEGURO activo al arrancar (el switch de AJUSTES se guarda: antes se
+    /// perdía al reiniciar y el piloto creía tener el dron asegurado).
+    pub dry_on_start: bool,
     /// Permite despegar sin GPS ni home point tras una confirmación explícita.
     /// RTH y geocerca se desactivan cuando no hay home point.
     pub allow_no_gps_flight: bool,
@@ -65,6 +68,10 @@ pub struct Settings {
     pub fauna_model: FaunaModel,
     /// FAUNA: modo de detección (qué busca el piloto). Va delante del motor.
     pub detect_mode: DetectMode,
+    /// FAUNA: id del motor del manifest (`m1-vigilancia`, `megadetector-mit`…).
+    /// Es la fuente de verdad de la selección: el enum `fauna_model` no puede
+    /// representar los ids nuevos y la elección se perdía.
+    pub fauna_model_id: String,
     /// ASISTENTE LLM: proveedor (none por defecto).
     pub llm_provider: LlmProvider,
     /// ASISTENTE LLM: identificador del modelo ("gpt-5.5", "claude-sonnet-4-5", "llama4"…).
@@ -154,6 +161,7 @@ impl Default for Settings {
             geofence_land: false,
             gps_takeoff_min: 12,
             gps_stable_s: 10.0,
+            dry_on_start: false,
             allow_no_gps_flight: false,
             fast_render: false,
             deadzone: 0.08,
@@ -166,6 +174,7 @@ impl Default for Settings {
             detect_vibration: true,
             fauna_model: FaunaModel::default(),
             detect_mode: DetectMode::default(),
+            fauna_model_id: String::new(),
             llm_provider: LlmProvider::default(),
             llm_model: String::new(),
             llm_api_key_env: String::new(),
@@ -336,6 +345,7 @@ impl Settings {
         data.batt_land_soc = clamp(getf("batt_land_soc", 12.0), 5.0, 40.0) as u8;
         data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 20.0) as u8;
         data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 120.0);
+        data.dry_on_start = getb("dry_on_start", false);
         data.allow_no_gps_flight = getb("allow_no_gps_flight", false);
         // El switch de SEGURIDAD debe poder desactivarlo aunque quede activo en
         // un settings.json viejo: no hay migración ni valor forzado.
@@ -346,6 +356,12 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.fauna_model_id = obj
+            .get("fauna_model_id")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         data.detect_mode = obj
             .get("detect_mode")
             .and_then(|x| x.as_str())

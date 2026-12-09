@@ -214,7 +214,8 @@ enum AutoConnect {
 impl CometaApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Self {
         install(&cc.egui_ctx);
-        let dry = opts.args.dry;
+        // CLI manda; si no se pasa --dry, respeta lo guardado en SEGURIDAD.
+        let dry = opts.args.dry || opts.settings.dry_on_start;
         let mut snapshot = Snapshot {
             dry,
             ..Default::default()
@@ -1030,6 +1031,16 @@ impl CometaApp {
     fn set_dry(&mut self, dry: bool) {
         self.dry = dry;
         self.controller.set_dry(dry);
+        // Fuente única: el snapshot DEBE reflejarlo en el mismo frame. Antes en
+        // demo el raíl decía SEGURO mientras `preflight_block` leía dry=false y
+        // dejaba despegar.
+        self.snapshot.dry = dry;
+        if let Some(d) = &mut self.demo {
+            d.snapshot.dry = dry;
+        }
+        // Y que sobreviva al reinicio: el switch está bajo el aviso de que los
+        // cambios se guardan, así que no puede perderse.
+        self.edit_settings(|s| s.dry_on_start = dry);
         self.controller.log.info(if dry {
             "[ui] SEGURO activado (solo vídeo)"
         } else {
@@ -1573,19 +1584,24 @@ impl CometaApp {
                         self.takeoff();
                     }
                 }
-                egui::Key::L => self.land(),
-                egui::Key::R => self.toggle_record(),
-                egui::Key::P => self.take_photo(),
-                egui::Key::K => self.request_keyframe(),
-                egui::Key::H => self.edit_settings(|s| s.hud = !s.hud),
-                egui::Key::M => self.menu_open = !self.menu_open,
+                // Con un diálogo de confirmación abierto NINGUNA tecla de vuelo
+                // actúa: antes L aterrizaba «detrás» del modal y el piloto
+                // respondía a una pregunta sin ver lo que estaba pasando.
+                egui::Key::L if self.confirm.is_none() => self.land(),
+                egui::Key::R if self.confirm.is_none() => self.toggle_record(),
+                egui::Key::P if self.confirm.is_none() => self.take_photo(),
+                egui::Key::K if self.confirm.is_none() => self.request_keyframe(),
+                egui::Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
+                egui::Key::M if self.confirm.is_none() => self.menu_open = !self.menu_open,
                 egui::Key::F1
                 | egui::Key::F2
                 | egui::Key::F3
                 | egui::Key::F4
                 | egui::Key::F5
                 | egui::Key::F6
-                | egui::Key::F7 => {
+                | egui::Key::F7
+                    if self.confirm.is_none() =>
+                {
                     let idx = match key {
                         egui::Key::F1 => 1,
                         egui::Key::F2 => 2,
@@ -1701,13 +1717,18 @@ impl CometaApp {
         spec: cometa_core::detect::ModelSpec,
         path: std::path::PathBuf,
     ) {
-        // Mantener el enum en sincronía para lo que aún lo usa (JSON, ajustes).
-        if let Some(kind) = cometa_core::detect::FaunaModel::ALL
+        // El id del manifest es la fuente de verdad de la selección. El enum
+        // solo se sincroniza cuando coincide (JSON histórico de avistamientos).
+        let id = spec.id.clone();
+        let kind = cometa_core::detect::FaunaModel::ALL
             .into_iter()
-            .find(|k| k.full_label() == spec.id)
-        {
-            self.edit_settings(|s| s.fauna_model = kind);
-        }
+            .find(|k| k.full_label() == id);
+        self.edit_settings(|s| {
+            s.fauna_model_id = id.clone();
+            if let Some(k) = kind {
+                s.fauna_model = k;
+            }
+        });
         let Some(det) = &self.detection else { return };
         let was_on = self.settings.detect;
         if was_on {
@@ -1952,9 +1973,16 @@ impl CometaApp {
         // La clase viaja en la caja: se filtra por MODO y se colorea por CLASE
         // (no por modelo), con leyenda. Multi-modelo = cajas en el mismo lienzo.
         let mode = self.settings.detect_mode;
+        // Una sola lectura de clases para todas las cajas (antes: lock por caja
+        // y por frame, a 60 Hz).
+        let classes = cometa_core::detect::DetectorClasses::shared();
         for (i, b) in boxes.iter().enumerate() {
             let class_idx = b[5].max(0.0) as usize;
-            let class_name = cometa_core::detect::DetectorClasses::name_of(class_idx);
+            let class_name = classes
+                .get(class_idx)
+                .map(String::as_str)
+                .unwrap_or("objeto")
+                .to_string();
             if !mode.shows(&class_name) {
                 continue;
             }
@@ -2799,7 +2827,8 @@ impl CometaApp {
             self.key_axes,
             self.pad_mute,
         );
-        let hint = Tab::ALL
+        // Mismo orden que la nav: si el pie dice F2-FAUNA, F2 es FAUNA.
+        let hint = Tab::NAV
             .iter()
             .map(|t| t.hint())
             .collect::<Vec<_>>()
@@ -3118,7 +3147,7 @@ impl CometaApp {
                                     action = Some(CardAction::Connect);
                                 }
                                 ui.horizontal(|ui| {
-                                    let w = (inner_w - 6.0) / 2.0;
+                                    let w = (inner_w - SPACE_2) / 2.0;
                                     if widgets::touch(
                                         ui,
                                         Vec2::new(w, 44.0),
@@ -3167,7 +3196,7 @@ impl CometaApp {
                             }
                             "video" => {
                                 ui.horizontal(|ui| {
-                                    let w = (inner_w - 6.0) / 2.0;
+                                    let w = (inner_w - SPACE_2) / 2.0;
                                     if widgets::touch(
                                         ui,
                                         Vec2::new(w, 52.0),
@@ -3200,7 +3229,7 @@ impl CometaApp {
                             }
                             _ => {
                                 ui.horizontal(|ui| {
-                                    let w = (inner_w - 6.0) / 2.0;
+                                    let w = (inner_w - SPACE_2) / 2.0;
                                     if widgets::touch(
                                         ui,
                                         Vec2::new(w, 52.0),
@@ -3316,7 +3345,7 @@ impl CometaApp {
                         ui.horizontal(|ui| {
                             if widgets::touch(
                                 ui,
-                                Vec2::new(150.0, 56.0),
+                                Vec2::new(150.0, CONTROL_H_LG),
                                 "CANCELAR",
                                 "Esc",
                                 Kind::Ghost,
@@ -3331,7 +3360,7 @@ impl CometaApp {
                             let w = ui.available_width().min(240.0);
                             if widgets::touch(
                                 ui,
-                                Vec2::new(w, 56.0),
+                                Vec2::new(w, CONTROL_H_LG),
                                 &c.ok,
                                 "",
                                 if c.danger {
@@ -3403,6 +3432,10 @@ impl eframe::App for CometaApp {
         let ctx = ui.ctx().clone();
         self.pending_ctx = Some(ctx.clone());
         self.pre_frame(&ctx);
+        // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
+        // menú abierto: el piloto está respondiendo a algo.
+        self.controller
+            .set_ui_modal(self.confirm.is_some() || self.menu_open);
         self.handle_keys(&ctx);
         self.write_keyboard(&ctx);
         egui::Panel::top("topbar")
@@ -3574,7 +3607,7 @@ mod tests {
             egui::Key::F6,
             egui::Key::F7,
         ];
-        for (n, tab) in Tab::ALL.iter().enumerate() {
+        for (n, tab) in Tab::NAV.iter().enumerate() {
             let expected = match n + 1 {
                 1 => egui::Key::F1,
                 2 => egui::Key::F2,
@@ -3608,16 +3641,16 @@ mod tests {
         assert_eq!(dpad_edge_dir(XINPUT_DPAD_RIGHT), Some("right"));
         assert_eq!(dpad_edge_dir(XINPUT_A), None);
 
-        // La cruceta recorre el orden AGRUPADO de la nav (OPERAR → REVISAR →
-        // SISTEMA), no el orden histórico de las F-keys.
-        assert_eq!(Tab::Connection.next(), Tab::Pad);
-        assert_eq!(Tab::Pad.next(), Tab::Fauna);
+        // La cruceta recorre el MISMO orden que la nav (CONEXIÓN, FAUNA,
+        // REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE) para que pulsar no
+        // descoloque respecto a lo que se ve.
+        assert_eq!(Tab::Connection.next(), Tab::Fauna);
         assert_eq!(Tab::Fauna.next(), Tab::Log); // OPERAR → REVISAR
-        assert_eq!(Tab::Replay.next(), Tab::Settings); // REVISAR → SISTEMA
+        assert_eq!(Tab::Replay.next(), Tab::Pad); // REVISAR → SISTEMA
         assert_eq!(Tab::Assistant.next(), Tab::Connection);
         assert_eq!(Tab::Connection.prev(), Tab::Assistant);
-        assert_eq!(Tab::Settings.prev(), Tab::Replay);
-        // Y las F-keys NO se movieron: F1 conexión, F3 registro, F7 asistente.
+        assert_eq!(Tab::Pad.prev(), Tab::Replay);
+        // Las F-keys siguen el orden VISUAL de la nav (era el bug: nav=NAV, teclas=ALL).
         assert_eq!(Tab::from_fkey(1), Tab::Connection);
         assert_eq!(Tab::from_fkey(3), Tab::Log);
         assert_eq!(Tab::from_fkey(7), Tab::Assistant);

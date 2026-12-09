@@ -103,6 +103,7 @@ pub enum Tab {
 }
 
 impl Tab {
+    #[allow(dead_code)] // la UI y las teclas usan NAV; ALL sobrevive por compatibilidad
     pub(crate) const ALL: [Tab; 7] = [
         Tab::Connection,
         Tab::Settings,
@@ -118,10 +119,10 @@ impl Tab {
     /// de grupo se repetían, porque `ALL` intercala los grupos.
     pub(crate) const NAV: [Tab; 7] = [
         Tab::Connection,
-        Tab::Pad,
         Tab::Fauna,
         Tab::Log,
         Tab::Replay,
+        Tab::Pad,
         Tab::Settings,
         Tab::Assistant,
     ];
@@ -142,9 +143,11 @@ impl Tab {
     /// enum NO cambia (las F1-F7 son memoria muscular), solo se rotula.
     pub fn group(self) -> &'static str {
         match self {
-            Tab::Connection | Tab::Pad | Tab::Fauna => "OPERAR",
+            // OPERAR = lo que se toca EN VUELO. MANDO (ejes, inversiones) y
+            // AJUSTES se configuran una vez: van a SISTEMA.
+            Tab::Connection | Tab::Fauna => "OPERAR",
             Tab::Log | Tab::Replay => "REVISAR",
-            Tab::Settings | Tab::Assistant => "SISTEMA",
+            Tab::Pad | Tab::Settings | Tab::Assistant => "SISTEMA",
         }
     }
 
@@ -159,14 +162,17 @@ impl Tab {
     }
 
     /// Tecla de función que abre esta pestaña (1..7); None = pestaña sin F-key.
+    /// Tecla F de la pestaña = su POSICIÓN EN LA NAV VISUAL (`NAV`), no el
+    /// orden del enum. Antes la nav se pintaba con `NAV` y las teclas salían
+    /// de `ALL`: F5 abría REPLAY pero el botón de F5 era MANDO.
     pub fn fkey(self) -> Option<u8> {
-        let i = Self::ALL.iter().position(|&t| t == self)?;
+        let i = Self::NAV.iter().position(|&t| t == self)?;
         Some((i + 1) as u8)
     }
 
-    /// Pestaña que abre la tecla Fn (1..7). El orden es el del enum.
+    /// Pestaña que abre la tecla Fn (1..7), en el orden de la nav.
     pub fn from_fkey(n: u8) -> Self {
-        Self::ALL
+        Self::NAV
             .get((n.clamp(1, 7) - 1) as usize)
             .copied()
             .unwrap_or_default()
@@ -413,6 +419,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
 // ---------------------------------------------------------------------------
 
 fn connection(app: &mut CometaApp, ui: &mut Ui) {
+    // Todas las pestañas abren igual; CONEXIÓN era la única sin cabecera y lo
+    // primero que se veía era el estado a 16 px.
+    tab_title(ui, "CONEXIÓN", "Enlace con el dron y puesta a punto");
     let (title, tone, text) = format::connection_summary(
         Some(&app.snapshot),
         &app.banner_stage,
@@ -455,7 +464,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "CONECTAR", |ui| {
         if widgets::touch(
             ui,
-            Vec2::new(ui.available_width(), 56.0),
+            Vec2::new(ui.available_width(), CONTROL_H_LG),
             "CONECTAR POR BLUETOOTH",
             "empareja y lee la Wi-Fi del dron",
             Kind::Primary,
@@ -615,7 +624,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 7] = [
+    let groups: [SettingsGroup; 5] = [
         (
             "perfil presets primeros vuelos fauna bosque guardar perfil",
             settings_profiles,
@@ -633,13 +642,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             "vídeo captura hud pcap telemetría csv grabar render",
             settings_video,
         ),
-        ("sesión salir logs carpeta", settings_session),
         (
-            "acciones foto recuperar keyframe vuelos cámara",
-            settings_actions,
-        ),
-        (
-            "atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
+            "sesión administrar salir logs carpeta atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
             settings_shortcuts,
         ),
     ];
@@ -1033,7 +1037,6 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// botones y en la tira del pie, así que había que memorizarlos. Una tabla
 /// consultable, buscable desde el buscador de AJUSTES.
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
-    let _ = app;
     widgets::section(ui, "ATAJOS DE TECLADO", |ui| {
         for (grupo, filas) in [
             (
@@ -1094,9 +1097,8 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
             ui.add_space(space(1));
         }
     });
-}
-
-fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
+    // Sesión fusionada aquí: antes era otra sección con dos botones que
+    // alargaba el scroll de AJUSTES sin aportar.
     widgets::section(ui, "SESIÓN", |ui| {
         ui.horizontal_wrapped(|ui| {
             if widgets::touch(
@@ -1131,305 +1133,6 @@ fn settings_session(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
-fn settings_actions(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "ACCIONES", |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if widgets::touch(
-                ui,
-                Vec2::new(150.0, CONTROL_H_LG),
-                "FOTO",
-                "A · P",
-                Kind::Normal,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.take_photo();
-            }
-            if widgets::touch(
-                ui,
-                Vec2::new(170.0, CONTROL_H_LG),
-                "RECUPERAR VÍDEO",
-                "pide un keyframe · K",
-                Kind::Normal,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.request_keyframe();
-            }
-            if widgets::touch(
-                ui,
-                Vec2::new(170.0, CONTROL_H_LG),
-                "CARPETA DE VUELOS",
-                "fotos, CSV y diagnósticos",
-                Kind::Normal,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                // La unidad extraíble, no Documentos: con tarjeta montada los
-                // vuelos viven en <unidad>\cometa y la otra carpeta está vacía.
-                app.open_flights_dir();
-            }
-        });
-    });
-}
-
-/// ASISTENTE: proveedor LLM, modelo y NOMBRE de la env var de la API key.
-/// La clave nunca se escribe aquí: vive en el entorno o keychain del SO.
-fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
-    let s = app.settings.clone();
-    widgets::section(ui, "PROVEEDOR Y MODELO", |ui| {
-        ui.label(
-            egui::RichText::new(
-                "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
-            )
-            .font(proportional(FONT_SMALL))
-            .color(MUT),
-        );
-        ui.label(
-            egui::RichText::new("Proveedor")
-                .font(medium(FONT_CAPTION))
-                .color(TXT),
-        );
-        let provs: Vec<(String, cometa_core::settings::LlmProvider)> =
-            cometa_core::settings::LlmProvider::ALL
-                .into_iter()
-                .map(|p| (p.label().to_string(), p))
-                .collect();
-        if let Some(provider) =
-            widgets::segmented_sized(ui, &provs, s.llm_provider, 216.0, CONTROL_H)
-        {
-            if provider != s.llm_provider {
-                app.edit_settings(|st| {
-                    st.llm_provider = provider;
-                    st.llm_model.clear(); // modelo de otro proveedor no vale
-                });
-                app.llm_model_input.clear();
-                app.llm_model_synced_for = Some(provider);
-                app.llm_key_input.clear();
-                app.llm_key_saved_flash = None;
-                *app.llm_models.error.lock().unwrap() = None;
-                // La lista del proveedor anterior no puede seguir ofreciéndose.
-                app.llm_models.models.lock().unwrap().clear();
-                *app.llm_models.fetched_for.lock().unwrap() = None;
-            }
-        }
-        if let cometa_core::settings::LlmProvider::None = s.llm_provider {
-            ui.label(
-                egui::RichText::new(
-                    "Elige Ollama para uso local sin clave, o cualquier proveedor de \
-                     la nube pegando la API key más abajo.",
-                )
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
-            return;
-        }
-        // Modelo: dropdown con el listado remoto (GET /models) + fallback
-        // manual. Si el listado falla, el input libre sigue funcionando.
-        let models = app.llm_models.models.lock().unwrap().clone();
-        let models_err = app.llm_models.error.lock().unwrap().clone();
-        let models_loading = app
-            .llm_models
-            .loading
-            .load(std::sync::atomic::Ordering::Relaxed);
-        // Al entrar a la pestaña o cambiar de proveedor: listar en un hilo.
-        app.llm_models
-            .ensure_fetched(s.llm_provider, &s.llm_api_key_env);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new("MODELO")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            if models_loading {
-                ui.label(
-                    egui::RichText::new("· listando modelos…")
-                        .font(mono(FONT_SMALL))
-                        .color(MUT),
-                );
-            } else if !models.is_empty() {
-                let current = s.llm_model.clone();
-                let mut sel = models.iter().position(|m| *m == current);
-                egui::ComboBox::from_id_salt("llm_model_remote")
-                    .selected_text(if current.is_empty() {
-                        "elige un modelo…"
-                    } else {
-                        &current
-                    })
-                    .width(260.0)
-                    .show_ui(ui, |ui| {
-                        for m in &models {
-                            ui.selectable_value(&mut sel, models.iter().position(|x| x == m), m);
-                        }
-                    });
-                if let Some(i) = sel {
-                    if let Some(m) = models.get(i) {
-                        if *m != s.llm_model {
-                            let m = m.clone();
-                            app.edit_settings(|st| st.llm_model = m);
-                        }
-                    }
-                }
-            }
-            if widgets::touch(
-                ui,
-                Vec2::new(120.0, CONTROL_H_SM),
-                "RECARGAR",
-                "",
-                Kind::Ghost,
-                10.0,
-                0.0,
-                !models_loading,
-            )
-            .clicked()
-            {
-                app.llm_models.refetch(s.llm_provider, &s.llm_api_key_env);
-            }
-        });
-        if let Some(e) = &models_err {
-            ui.label(
-                egui::RichText::new(format!(
-                    "No se pudo listar ({e}). Escribe el modelo a mano."
-                ))
-                .font(mono(FONT_SMALL))
-                .color(AMB),
-            );
-        }
-        // Fallback manual: sigue operativo siempre (p. ej. modelo nuevo aún
-        // no listado, o listado caído).
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("MANUAL")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            // Buffer en app state: un `settings.clone()` por frame reseteaba el
-            // texto en cada frame y el usuario no podía escribir (bug raíz).
-            // Sincroniza el buffer SOLO al entrar o cambiar de proveedor: con
-            // `if is_empty()` el texto viejo reaparecía en cada frame al borrar.
-            if app.llm_model_synced_for != Some(s.llm_provider) {
-                app.llm_model_input = s.llm_model.clone();
-                app.llm_model_synced_for = Some(s.llm_provider);
-            }
-            let hint = match s.llm_provider {
-                cometa_core::settings::LlmProvider::Openai => "gpt-5.5",
-                cometa_core::settings::LlmProvider::Anthropic => "claude-sonnet-4-5",
-                cometa_core::settings::LlmProvider::Ollama => "llama4",
-                _ => "escribe el id del modelo",
-            };
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut app.llm_model_input)
-                    .hint_text(hint)
-                    .font(mono(FONT_MONO_DATA))
-                    .desired_width(260.0),
-            );
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (resp.lost_focus() || (enter && resp.has_focus()))
-                && app.llm_model_input.trim() != s.llm_model
-            {
-                let m = app.llm_model_input.trim().to_string();
-                app.edit_settings(|st| st.llm_model = m);
-            }
-        });
-        // API KEY del proveedor: campo password → fichero 0600 en la carpeta
-        // local (pegas una vez; la app la usa desde ahí). La env var queda como
-        // override para scripting. Nada de la clave va a settings.json ni al repo.
-        if cometa_core::llm::provider_needs_key(s.llm_provider) {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("API KEY")
-                        .font(proportional(FONT_LABEL))
-                        .color(MUT),
-                );
-                // El buffer vive en el App state: escribir el TextEdit sobre una
-                // copia local lo reseteaba cada frame (misma clase de bug que el
-                // modelo). Aquí se edita app.llm_key_input directamente.
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut app.llm_key_input)
-                        .password(true)
-                        .hint_text(match s.llm_provider {
-                            cometa_core::settings::LlmProvider::Qdiv0 => {
-                                "pega tu API key de QDivZero"
-                            }
-                            cometa_core::settings::LlmProvider::Nan => {
-                                "pega tu API key de NaN builders"
-                            }
-                            _ => "pega tu API key",
-                        })
-                        .font(mono(FONT_MONO_DATA))
-                        .desired_width(300.0),
-                );
-                // NUNCA guardar en `changed()`: eso borraba el campo en cada
-                // tecla y el usuario no podía escribir (bug real 8-dic). Se
-                // guarda al pulsar Enter, al salir del campo con texto, o con
-                // el botón GUARDAR.
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let quiere_guardar = (!app.llm_key_input.trim().is_empty())
-                    && (resp.lost_focus() || (enter && resp.has_focus()));
-                let boton = widgets::touch(
-                    ui,
-                    Vec2::new(110.0, CONTROL_H_SM),
-                    "GUARDAR",
-                    "",
-                    Kind::Primary,
-                    10.0,
-                    0.0,
-                    !app.llm_key_input.trim().is_empty(),
-                )
-                .clicked();
-                if quiere_guardar || boton {
-                    let provider = s.llm_provider;
-                    let k = app.llm_key_input.trim().to_string();
-                    match cometa_core::llm::save_key_file(provider, &k) {
-                        Ok(()) => {
-                            app.llm_key_input.clear();
-                            app.llm_key_saved_flash = Some(true);
-                            app.llm_models.refetch(provider, &s.llm_api_key_env);
-                        }
-                        Err(e) => {
-                            app.llm_key_saved_flash = Some(false);
-                            app.toast(
-                                format!("no se pudo guardar la clave: {e}"),
-                                crate::theme::Tone::Danger,
-                            );
-                        }
-                    }
-                }
-            });
-            let ok = cometa_core::llm::has_key_file(s.llm_provider)
-                || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
-            ui.label(
-                egui::RichText::new(match (app.llm_key_saved_flash, ok) {
-                    (Some(true), _) => "Clave guardada. Ya puedes elegir modelo.",
-                    (Some(false), _) => "No se pudo guardar la clave.",
-                    (_, true) => "Clave lista (fichero local o variable de entorno).",
-                    (_, false) => "Pega la clave y pulsa GUARDAR.",
-                })
-                .font(mono(FONT_SMALL))
-                .color(if ok || app.llm_key_saved_flash == Some(true) {
-                    GRN
-                } else {
-                    AMB
-                }),
-            );
-        } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
-            ui.label(
-                egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-        }
-    });
-}
 // ---------------------------------------------------------------------------
 // REGISTRO
 // ---------------------------------------------------------------------------
@@ -2049,7 +1752,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         {
             app.edit_settings(|st| st.detect_mode = m);
             // El modo elige el motor por defecto, pero solo si el suyo está.
-            let cat = cometa_core::detect::Catalog::load();
+            let cat = cometa_core::detect::Catalog::cached();
             if let Some(d) = cat.by_id(m.default_model()).filter(|d| d.is_available()) {
                 app.set_detector_spec(d.spec.clone(), d.path.clone());
             }
@@ -2066,7 +1769,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         egui::CollapsingHeader::new("Avanzado · motor y umbral")
             .default_open(false)
             .show(ui, |ui| {
-                let cat = cometa_core::detect::Catalog::load();
+                let cat = cometa_core::detect::Catalog::cached();
                 if !cat.warning.is_empty() {
                     ui.label(
                         egui::RichText::new(&cat.warning)
@@ -2234,6 +1937,253 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         .clicked()
         {
             app.mark_sighting();
+        }
+    });
+}
+
+fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
+    let s = app.settings.clone();
+    widgets::section(ui, "PROVEEDOR Y MODELO", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "El copiloto lee la sesión y responde preguntas; nunca toca el vuelo.",
+            )
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        ui.label(
+            egui::RichText::new("Proveedor")
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        let provs: Vec<(String, cometa_core::settings::LlmProvider)> =
+            cometa_core::settings::LlmProvider::ALL
+                .into_iter()
+                .map(|p| (p.label().to_string(), p))
+                .collect();
+        if let Some(provider) =
+            widgets::segmented_sized(ui, &provs, s.llm_provider, 216.0, CONTROL_H)
+        {
+            if provider != s.llm_provider {
+                app.edit_settings(|st| {
+                    st.llm_provider = provider;
+                    st.llm_model.clear(); // modelo de otro proveedor no vale
+                });
+                app.llm_model_input.clear();
+                app.llm_model_synced_for = Some(provider);
+                app.llm_key_input.clear();
+                app.llm_key_saved_flash = None;
+                *app.llm_models.error.lock().unwrap() = None;
+                // La lista del proveedor anterior no puede seguir ofreciéndose.
+                app.llm_models.models.lock().unwrap().clear();
+                *app.llm_models.fetched_for.lock().unwrap() = None;
+            }
+        }
+        if let cometa_core::settings::LlmProvider::None = s.llm_provider {
+            ui.label(
+                egui::RichText::new(
+                    "Elige Ollama para uso local sin clave, o cualquier proveedor de \
+                     la nube pegando la API key más abajo.",
+                )
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+            return;
+        }
+        // Modelo: dropdown con el listado remoto (GET /models) + fallback
+        // manual. Si el listado falla, el input libre sigue funcionando.
+        let models = app.llm_models.models.lock().unwrap().clone();
+        let models_err = app.llm_models.error.lock().unwrap().clone();
+        let models_loading = app
+            .llm_models
+            .loading
+            .load(std::sync::atomic::Ordering::Relaxed);
+        // Al entrar a la pestaña o cambiar de proveedor: listar en un hilo.
+        app.llm_models
+            .ensure_fetched(s.llm_provider, &s.llm_api_key_env);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                egui::RichText::new("MODELO")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
+            if models_loading {
+                ui.label(
+                    egui::RichText::new("· listando modelos…")
+                        .font(mono(FONT_SMALL))
+                        .color(MUT),
+                );
+            } else if !models.is_empty() {
+                let current = s.llm_model.clone();
+                let mut sel = models.iter().position(|m| *m == current);
+                egui::ComboBox::from_id_salt("llm_model_remote")
+                    .selected_text(if current.is_empty() {
+                        "elige un modelo…"
+                    } else {
+                        &current
+                    })
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for m in &models {
+                            ui.selectable_value(&mut sel, models.iter().position(|x| x == m), m);
+                        }
+                    });
+                if let Some(i) = sel {
+                    if let Some(m) = models.get(i) {
+                        if *m != s.llm_model {
+                            let m = m.clone();
+                            app.edit_settings(|st| st.llm_model = m);
+                        }
+                    }
+                }
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, CONTROL_H_SM),
+                "RECARGAR",
+                "",
+                Kind::Ghost,
+                10.0,
+                0.0,
+                !models_loading,
+            )
+            .clicked()
+            {
+                app.llm_models.refetch(s.llm_provider, &s.llm_api_key_env);
+            }
+        });
+        if let Some(e) = &models_err {
+            ui.label(
+                egui::RichText::new(format!(
+                    "No se pudo listar ({e}). Escribe el modelo a mano."
+                ))
+                .font(mono(FONT_SMALL))
+                .color(AMB),
+            );
+        }
+        // Fallback manual: sigue operativo siempre (p. ej. modelo nuevo aún
+        // no listado, o listado caído).
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("MANUAL")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
+            // Buffer en app state: un `settings.clone()` por frame reseteaba el
+            // texto en cada frame y el usuario no podía escribir (bug raíz).
+            // Sincroniza el buffer SOLO al entrar o cambiar de proveedor: con
+            // `if is_empty()` el texto viejo reaparecía en cada frame al borrar.
+            if app.llm_model_synced_for != Some(s.llm_provider) {
+                app.llm_model_input = s.llm_model.clone();
+                app.llm_model_synced_for = Some(s.llm_provider);
+            }
+            let hint = match s.llm_provider {
+                cometa_core::settings::LlmProvider::Openai => "gpt-5.5",
+                cometa_core::settings::LlmProvider::Anthropic => "claude-sonnet-4-5",
+                cometa_core::settings::LlmProvider::Ollama => "llama4",
+                _ => "escribe el id del modelo",
+            };
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut app.llm_model_input)
+                    .hint_text(hint)
+                    .font(mono(FONT_MONO_DATA))
+                    .desired_width(260.0),
+            );
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (resp.lost_focus() || (enter && resp.has_focus()))
+                && app.llm_model_input.trim() != s.llm_model
+            {
+                let m = app.llm_model_input.trim().to_string();
+                app.edit_settings(|st| st.llm_model = m);
+            }
+        });
+        // API KEY del proveedor: campo password → fichero 0600 en la carpeta
+        // local (pegas una vez; la app la usa desde ahí). La env var queda como
+        // override para scripting. Nada de la clave va a settings.json ni al repo.
+        if cometa_core::llm::provider_needs_key(s.llm_provider) {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("API KEY")
+                        .font(proportional(FONT_LABEL))
+                        .color(MUT),
+                );
+                // El buffer vive en el App state: escribir el TextEdit sobre una
+                // copia local lo reseteaba cada frame (misma clase de bug que el
+                // modelo). Aquí se edita app.llm_key_input directamente.
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut app.llm_key_input)
+                        .password(true)
+                        .hint_text(match s.llm_provider {
+                            cometa_core::settings::LlmProvider::Qdiv0 => {
+                                "pega tu API key de QDivZero"
+                            }
+                            cometa_core::settings::LlmProvider::Nan => {
+                                "pega tu API key de NaN builders"
+                            }
+                            _ => "pega tu API key",
+                        })
+                        .font(mono(FONT_MONO_DATA))
+                        .desired_width(300.0),
+                );
+                // NUNCA guardar en `changed()`: eso borraba el campo en cada
+                // tecla y el usuario no podía escribir (bug real 8-dic). Se
+                // guarda al pulsar Enter, al salir del campo con texto, o con
+                // el botón GUARDAR.
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let quiere_guardar = (!app.llm_key_input.trim().is_empty())
+                    && (resp.lost_focus() || (enter && resp.has_focus()));
+                let boton = widgets::touch(
+                    ui,
+                    Vec2::new(110.0, CONTROL_H_SM),
+                    "GUARDAR",
+                    "",
+                    Kind::Primary,
+                    10.0,
+                    0.0,
+                    !app.llm_key_input.trim().is_empty(),
+                )
+                .clicked();
+                if quiere_guardar || boton {
+                    let provider = s.llm_provider;
+                    let k = app.llm_key_input.trim().to_string();
+                    match cometa_core::llm::save_key_file(provider, &k) {
+                        Ok(()) => {
+                            app.llm_key_input.clear();
+                            app.llm_key_saved_flash = Some(true);
+                            app.llm_models.refetch(provider, &s.llm_api_key_env);
+                        }
+                        Err(e) => {
+                            app.llm_key_saved_flash = Some(false);
+                            app.toast(
+                                format!("no se pudo guardar la clave: {e}"),
+                                crate::theme::Tone::Danger,
+                            );
+                        }
+                    }
+                }
+            });
+            let ok = cometa_core::llm::has_key_file(s.llm_provider)
+                || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
+            ui.label(
+                egui::RichText::new(match (app.llm_key_saved_flash, ok) {
+                    (Some(true), _) => "Clave guardada. Ya puedes elegir modelo.",
+                    (Some(false), _) => "No se pudo guardar la clave.",
+                    (_, true) => "Clave lista (fichero local o variable de entorno).",
+                    (_, false) => "Pega la clave y pulsa GUARDAR.",
+                })
+                .font(mono(FONT_SMALL))
+                .color(if ok || app.llm_key_saved_flash == Some(true) {
+                    GRN
+                } else {
+                    AMB
+                }),
+            );
+        } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
+            ui.label(
+                egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
         }
     });
 }
@@ -2632,29 +2582,44 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
 mod tests {
     use super::*;
 
+    /// La tecla F de cada pestaña es su POSICIÓN EN LA NAV. Este test existe
+    /// porque antes la nav se pintaba con NAV y las teclas salían de ALL:
+    /// F5 abría REPLAY mientras el botón de F5 decía MANDO.
     #[test]
-    fn fkeys_follow_tab_order() {
-        for (n, tab) in Tab::ALL.iter().enumerate() {
-            assert_eq!(Tab::from_fkey((n + 1) as u8), *tab);
+    fn fkeys_follow_the_visual_nav() {
+        for (n, tab) in Tab::NAV.iter().enumerate() {
+            assert_eq!(
+                Tab::from_fkey((n + 1) as u8),
+                *tab,
+                "la posición {} de la nav debe ser F{}",
+                n + 1,
+                n + 1
+            );
             assert_eq!(tab.fkey(), Some((n + 1) as u8));
         }
         assert_eq!(Tab::from_fkey(0), Tab::Connection);
         assert_eq!(Tab::from_fkey(42), Tab::Assistant);
+        // Y ninguna pestaña se queda sin tecla.
+        assert!(Tab::ALL.iter().all(|t| t.fkey().is_some()));
     }
 
-    /// La nav agrupa por momento de vuelo, pero las F-keys salen de `ALL`:
-    /// reordenar `NAV` no puede moverlas (el piloto las tiene memorizadas).
+    /// La nav agrupa por momento de vuelo y las F-keys la siguen: lo que el
+    /// piloto ve y lo que pulsa no pueden discrepar.
     #[test]
-    fn nav_groups_but_fkeys_stay_put() {
+    fn nav_and_fkeys_agree() {
         // Misma lista, otro orden: nada puede perderse ni duplicarse.
         let mut a = Tab::ALL.to_vec();
         let mut n = Tab::NAV.to_vec();
         a.sort_by_key(|t| format!("{t:?}"));
         n.sort_by_key(|t| format!("{t:?}"));
         assert_eq!(a, n, "NAV y ALL deben tener las mismas pestañas");
-        // Las F-keys siguen el orden histórico de ALL.
+        // Las F-keys siguen el orden VISUAL de la nav: CONEXIÓN, FAUNA,
+        // REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE.
         assert_eq!(Tab::from_fkey(1), Tab::Connection);
+        assert_eq!(Tab::from_fkey(2), Tab::Fauna);
         assert_eq!(Tab::from_fkey(3), Tab::Log);
+        assert_eq!(Tab::from_fkey(4), Tab::Replay);
+        assert_eq!(Tab::from_fkey(5), Tab::Pad);
         assert_eq!(Tab::from_fkey(7), Tab::Assistant);
         // Y los grupos aparecen en bloques contiguos en NAV (sin repetir cabecera).
         let mut last = "";
@@ -2751,11 +2716,14 @@ mod tests {
     }
 
     #[test]
-    fn hints_are_stable() {
-        assert_eq!(Tab::Log.hint(), "F3-REGISTRO");
-        assert_eq!(Tab::Pad.hint_fkey(), "F5");
+    fn hints_follow_the_nav_order() {
+        // Orden de NAV: CONEXIÓN, FAUNA, REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE
         assert_eq!(Tab::Connection.hint(), "F1-CONEXIÓN");
-        assert_eq!(Tab::Fauna.hint(), "F6-FAUNA");
+        assert_eq!(Tab::Fauna.hint(), "F2-FAUNA");
+        assert_eq!(Tab::Log.hint(), "F3-REGISTRO");
+        assert_eq!(Tab::Replay.hint_fkey(), "F4");
+        assert_eq!(Tab::Pad.hint_fkey(), "F5");
+        assert_eq!(Tab::Settings.hint_fkey(), "F6");
         assert_eq!(Tab::Assistant.hint(), "F7-ASISTENTE");
     }
 }

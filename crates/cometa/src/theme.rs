@@ -76,7 +76,7 @@ pub const FONT_SMALL: f32 = 11.0; // texto secundario y notas
 pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
 pub const FONT_H1: f32 = 20.0; // título de modal/tarjeta
 pub const FONT_SUB: f32 = 14.0; // subtítulo de sección
-pub const FONT_KPI: f32 = 20.0; // cifra grande (telemetría, KPI)
+pub const FONT_KPI: f32 = 24.0; // cifra grande (telemetría, KPI)
 pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
 pub const FONT_BODY: f32 = 13.0;
 pub const FONT_TITLE: f32 = 16.0;
@@ -222,10 +222,10 @@ pub fn install(ctx: &egui::Context) {
         .insert(egui::TextStyle::Button, head(FONT_BODY));
     style
         .text_styles
-        .insert(egui::TextStyle::Small, proportional(10.0));
+        .insert(egui::TextStyle::Small, proportional(FONT_LABEL));
     style
         .text_styles
-        .insert(egui::TextStyle::Heading, head(FONT_TITLE + 2.0));
+        .insert(egui::TextStyle::Heading, head(FONT_TITLE));
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(12.0));

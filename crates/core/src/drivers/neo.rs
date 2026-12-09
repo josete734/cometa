@@ -263,6 +263,9 @@ pub struct Controls {
     pub gps_stable_s: f64,
     /// Permite despegar sin GPS/home tras confirmación del piloto.
     pub allow_no_gps_flight: bool,
+    /// La UI tiene un diálogo de confirmación o el menú abierto: las acciones
+    /// de vuelo del mando (Y/B/Vista) no deben dispararse «detrás» del modal.
+    pub ui_modal: bool,
     pub pending: Vec<Action>,
     pub csv_request: Option<Option<PathBuf>>,
     pub capture_request: Option<Option<PathBuf>>,
@@ -404,6 +407,7 @@ impl Session {
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
             allow_no_gps_flight: s.allow_no_gps_flight,
+            ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,
@@ -793,6 +797,12 @@ impl Session {
     /// quedan inoperativos sin home point).
     pub fn set_allow_no_gps_flight(&self, allow: bool) {
         self.shared.controls.lock().unwrap().allow_no_gps_flight = allow;
+    }
+
+    /// La UI tiene un diálogo o el menú abierto: el mando no debe ejecutar
+    /// acciones de vuelo (Y/B/Vista) mientras el piloto responde a algo.
+    pub fn set_ui_modal(&self, modal: bool) {
+        self.shared.controls.lock().unwrap().ui_modal = modal;
     }
 
     pub fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
@@ -2493,18 +2503,25 @@ impl Engine {
                         (g * 100.0) as i64
                     ));
                 }
-                if pressed & XINPUT_Y != 0 {
-                    self.log("[mando] Y → despegar");
-                    self.request_takeoff_internal();
+                let ui_modal = self.sh.controls.lock().unwrap().ui_modal;
+                if ui_modal {
+                    // El piloto está respondiendo a un diálogo: los botones de
+                    // vuelo no pueden actuar a ciegas.
+                    self.reset_back_hold();
+                } else {
+                    if pressed & XINPUT_Y != 0 {
+                        self.log("[mando] Y → despegar");
+                        self.request_takeoff_internal();
+                    }
+                    if pressed & XINPUT_B != 0 {
+                        self.log("[mando] B → aterrizar");
+                        self.request_land_internal();
+                    }
+                    if pressed & XINPUT_BACK != 0 {
+                        self.log("[mando] Vista (Back): mantén 1 s para aterrizar ya");
+                    }
+                    self.update_back_hold(p.buttons & XINPUT_BACK != 0);
                 }
-                if pressed & XINPUT_B != 0 {
-                    self.log("[mando] B → aterrizar");
-                    self.request_land_internal();
-                }
-                if pressed & XINPUT_BACK != 0 {
-                    self.log("[mando] Vista (Back): mantén 1 s para aterrizar ya");
-                }
-                self.update_back_hold(p.buttons & XINPUT_BACK != 0);
                 self.pad_edges(pressed);
             } else {
                 self.reset_back_hold();
@@ -3797,6 +3814,7 @@ mod tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3873,6 +3891,7 @@ mod tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -3987,6 +4006,7 @@ mod safety_tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,

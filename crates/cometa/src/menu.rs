@@ -1993,6 +1993,9 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         let provs: Vec<(String, cometa_core::settings::LlmProvider)> =
             cometa_core::settings::LlmProvider::ALL
                 .into_iter()
+                // «Sin configurar» es un ESTADO, no un proveedor más: ofrecerlo
+                // como sexta opción hacía dudar de si había que elegirlo.
+                .filter(|p| !matches!(p, cometa_core::settings::LlmProvider::None))
                 .map(|p| (p.label().to_string(), p))
                 .collect();
         if let Some(provider) =
@@ -2015,12 +2018,17 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let cometa_core::settings::LlmProvider::None = s.llm_provider {
             ui.label(
+                egui::RichText::new("Elige un proveedor para empezar.")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            ui.label(
                 egui::RichText::new(
-                    "Elige Ollama para uso local sin clave, o cualquier proveedor de \
-                     la nube pegando la API key más abajo.",
+                    "Ollama funciona en local, sin clave. Los demás piden su API key \
+                     en el paso siguiente.",
                 )
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
+                .font(proportional(FONT_LABEL))
+                .color(DIM),
             );
             return;
         }
@@ -2199,26 +2207,40 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             });
             let ok = cometa_core::llm::has_key_file(s.llm_provider)
                 || cometa_core::llm::provider_ready(s.llm_provider, &s.llm_api_key_env);
+            // Solo se afirma que el campo está «más abajo» si de verdad lo está:
+            // en el proveedor equivocado no hay campo y el texto mentía.
+            let tiene_clave = ok || app.llm_key_saved_flash == Some(true);
+            let msg = match (app.llm_key_saved_flash, ok) {
+                (Some(true), _) => "Clave guardada. Elige el modelo para terminar.",
+                (Some(false), _) => "No se pudo guardar la clave. Inténtalo otra vez.",
+                (_, true) => "Clave lista (fichero local o variable de entorno).",
+                (_, false) => "Pega la clave en el campo de arriba y pulsa GUARDAR.",
+            };
             ui.label(
-                egui::RichText::new(match (app.llm_key_saved_flash, ok) {
-                    (Some(true), _) => "Clave guardada. Ya puedes elegir modelo.",
-                    (Some(false), _) => "No se pudo guardar la clave.",
-                    (_, true) => "Clave lista (fichero local o variable de entorno).",
-                    (_, false) => "Pega la clave y pulsa GUARDAR.",
-                })
-                .font(proportional(FONT_SMALL))
-                .color(if ok || app.llm_key_saved_flash == Some(true) {
-                    GRN
-                } else {
-                    AMB
-                }),
+                egui::RichText::new(msg)
+                    .font(proportional(FONT_SMALL))
+                    .color(if tiene_clave { GRN } else { AMB }),
             );
+            if tiene_clave && s.llm_model.trim().is_empty() {
+                ui.label(
+                    egui::RichText::new("Falta elegir el modelo: es el último paso.")
+                        .font(proportional(FONT_LABEL))
+                        .color(AMB),
+                );
+            }
         } else if s.llm_provider == cometa_core::settings::LlmProvider::Ollama {
             ui.label(
                 egui::RichText::new("Ollama corre en localhost:11434; sin clave.")
                     .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
+            if s.llm_model.trim().is_empty() {
+                ui.label(
+                    egui::RichText::new("Falta el modelo: escribe el que tengas descargado.")
+                        .font(proportional(FONT_LABEL))
+                        .color(AMB),
+                );
+            }
         }
     });
 }

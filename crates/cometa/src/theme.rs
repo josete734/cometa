@@ -34,6 +34,9 @@ pub const RED: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
 pub const RED_HI: Color32 = Color32::from_rgb(0xFF, 0x61, 0x66);
 pub const RED_BG: Color32 = Color32::from_rgb(0x31, 0x15, 0x1A);
 pub const RED_LINE: Color32 = Color32::from_rgb(0xB8, 0x3D, 0x43);
+/// Borde de un control APAGADO: ≥3:1 sobre G0 para que se lea como estado y no
+/// como un panel vacío (Off y Quiet se distinguían por 1.07:1, o sea nada).
+pub const OFF_LINE: Color32 = Color32::from_rgb(0x54, 0x64, 0x70);
 pub const RED_DEEP: Color32 = Color32::from_rgb(0xA8, 0x1E, 0x24); // relleno de alarma (TXT 6.6:1)
 
 pub const RADIUS_SM: u8 = 2; // barras y progreso
@@ -100,7 +103,7 @@ impl Tone {
         match self {
             Tone::Neutral => (G1, G2, TXT),
             Tone::Quiet => (G1, G2, MUT),
-            Tone::Off => (G0, G2, MUT),
+            Tone::Off => (G0, OFF_LINE, DIM),
             Tone::Info => (BLU_BG, BLU_LINE, BLU),
             Tone::Ok => (GRN_BG, GRN_LINE, GRN),
             Tone::Warn => (AMB_BG, AMB_LINE, AMB),
@@ -378,6 +381,21 @@ mod contrast {
             let r = ratio(LINE, bg);
             assert!(r >= 3.0, "borde LINE sobre {name} = {r:.2} (<3:1)");
         }
+    }
+
+    /// Un control APAGADO no puede parecer un panel vacío: su borde tiene que
+    /// leerse (≥3:1 sobre el fondo) y distinguirse del tono Quiet, que antes
+    /// compartía borde y solo cambiaba el relleno (1.07:1, indistinguible).
+    #[test]
+    fn off_tone_is_visible_and_distinct() {
+        let (off_bg, off_line, _) = Tone::Off.colors();
+        let (quiet_bg, quiet_line, _) = Tone::Quiet.colors();
+        assert!(ratio(off_line, off_bg) >= 3.0, "borde Off sobre su fondo");
+        assert_ne!(
+            off_line, quiet_line,
+            "Off y Quiet no pueden compartir borde"
+        );
+        assert_ne!(off_bg, quiet_bg);
     }
 
     /// La alarma es texto blanco sobre rojo profundo: antes era ilegible (3.5).

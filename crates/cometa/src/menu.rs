@@ -2317,6 +2317,18 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .font(proportional(FONT_LABEL))
         .color(MUT),
     );
+    // Transparencia: el piloto tiene que saber qué sale del equipo. La posición
+    // se redondea a ~100 m; el modelo y la clave de API son suyos.
+    ui.label(
+        egui::RichText::new(if app.settings.llm_provider.uses_network() {
+            "Cada pregunta envía tu telemetría al proveedor elegido. La posición \
+             va redondeada (~100 m), nunca la exacta."
+        } else {
+            "Todo se queda en este equipo: el modelo corre en local."
+        })
+        .font(proportional(FONT_LABEL))
+        .color(DIM),
+    );
     // Cambiar de proveedor o de modelo sin salir del chat.
     ui.collapsing("Cambiar proveedor, clave o modelo", |ui| {
         settings_assistant(app, ui);

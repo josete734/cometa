@@ -102,6 +102,12 @@ impl LlmProvider {
         }
     }
 
+    /// ¿Sale algo del equipo al usar este proveedor? Ollama y «sin configurar»
+    /// no; el resto manda la telemetría a un tercero (la UI lo avisa).
+    pub fn uses_network(self) -> bool {
+        !matches!(self, LlmProvider::None | LlmProvider::Ollama)
+    }
+
     pub const ALL: [LlmProvider; 6] = [
         LlmProvider::None,
         LlmProvider::Openai,

@@ -1629,8 +1629,12 @@ impl CometaApp {
                 cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0),
             ));
             if osd.lat.abs() > 1e-6 {
+                // 3 decimales ≈ 100 m: suficiente para que el asistente hable de
+                // «dónde estás» sin entregar la posición exacta (5 decimales ≈ 1 m)
+                // a un proveedor externo en cada pregunta.
                 tele.push_str(&format!(
-                    "GPS {:.5}, {:.5} · en tierra: {} · motores: {}\n",
+                    "posición aprox. {:.3}, {:.3} (redondeada: no se envía la exacta) · \
+                     en tierra: {} · motores: {}\n",
                     osd.lat,
                     osd.lon,
                     if osd.on_ground { "sí" } else { "no" },
@@ -3352,6 +3356,30 @@ impl CometaApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// El prompt del asistente va a un proveedor externo: no puede llevar la
+    /// posición exacta (5 decimales ≈ 1 m). Se redondea a 3 (≈100 m) y esto
+    /// impide que alguien la vuelva a subir sin darse cuenta.
+    #[test]
+    fn system_prompt_never_sends_exact_gps() {
+        // La función es de CometaApp (necesita snapshot), así que se comprueba
+        // la propiedad sobre el código: no puede aparecer el formato {:.5}.
+        let src = include_str!("app.rs");
+        let start = src.find("pub fn build_assistant_system_prompt").unwrap();
+        let end = src[start..]
+            .find("\n    pub fn ")
+            .map(|i| start + i)
+            .unwrap_or(src.len());
+        let cuerpo = &src[start..end];
+        assert!(
+            !cuerpo.contains("{:.5}"),
+            "el prompt vuelve a mandar GPS con 5 decimales (~1 m)"
+        );
+        assert!(
+            cuerpo.contains("{:.3}"),
+            "se esperaba el GPS redondeado a 3 decimales"
+        );
+    }
 
     /// Regresión 8-dic: F7 estaba en el HUD y en Tab::from_fkey pero NO en la
     /// lista de teclas que `handle_keys` captura — el atajo no abría ASISTENTE.

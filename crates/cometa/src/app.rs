@@ -1990,12 +1990,29 @@ impl CometaApp {
             let base = class_color(&class_name);
             let color = if confirmed.contains(&i) { AMB } else { base };
             painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Outside);
-            painter.text(
-                r.left_top() + Vec2::new(4.0, 2.0),
-                Align2::LEFT_TOP,
-                format!("{class_name} {:.0}%", b[4] * 100.0),
-                mono(FONT_LABEL),
-                color,
+            // Etiqueta con placa: sobre cielo, nieve o un bosque oscuro un texto
+            // suelto de 11 px desaparece. La placa la pone el propio HUD porque
+            // el vídeo es fondo arbitrario, no un panel del tema.
+            let label = format!("{class_name} {:.0}%", b[4] * 100.0);
+            let galley = painter.layout_no_wrap(label, mono(FONT_LABEL), HUD_TXT);
+            let pad = Vec2::new(8.0, 4.0);
+            let plate = Rect::from_min_size(
+                Pos2::new(
+                    r.left(),
+                    (r.top() - galley.size().y - pad.y * 2.0).max(rect.top()),
+                ),
+                galley.size() + pad * 2.0,
+            );
+            painter.rect_filled(plate, CornerRadius::same(RADIUS_SM), HUD_PANEL);
+            painter.galley(plate.min + pad, galley, HUD_TXT);
+            // La clase se identifica por NOMBRE además de por color: daltonismo
+            // y sol directo no deben depender del tono.
+            painter.line_segment(
+                [
+                    Pos2::new(plate.left(), plate.bottom()),
+                    Pos2::new(plate.right(), plate.bottom()),
+                ],
+                Stroke::new(2.0, color),
             );
         }
     }
@@ -2315,7 +2332,9 @@ impl CometaApp {
         } else if dry {
             ("SEGURO", Tone::Info)
         } else {
-            ("ARMADO", Tone::Warn)
+            // ARMADO es estado: neutro, no ámbar. El ámbar queda para la acción
+            // de aterrizar; si el estado también alerta, nada alerta.
+            ("ARMADO", Tone::Neutral)
         };
         paint_chip_icon(ui, rect, text, tone, dry.then_some("lock"));
     }
@@ -2425,37 +2444,65 @@ impl CometaApp {
         // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
         // sí envuelve. El subtítulo solo indica el estado.
         let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
-        let takeoff_sub = if flying {
-            "en vuelo".to_string()
-        } else if no_gps_out {
-            "confirmar".into()
-        } else if block.is_some() {
-            "BLOQUEADO".into()
+        // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
+        // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
+        // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
+        if flying {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(w, 76.0), Sense::hover());
+            let p = ui.painter_at(r);
+            p.rect(
+                r,
+                egui::CornerRadius::same(RADIUS),
+                G3,
+                Stroke::new(1.0, G2),
+                StrokeKind::Inside,
+            );
+            p.text(
+                Pos2::new(r.center().x, r.center().y - 9.0),
+                Align2::CENTER_CENTER,
+                "En vuelo",
+                head(FONT_SUB),
+                GRN,
+            );
+            // El raíl mide 136 px: «aterriza para volver a despegar» se salía.
+            p.text(
+                Pos2::new(r.center().x, r.center().y + 12.0),
+                Align2::CENTER_CENTER,
+                "aterriza para repetir",
+                proportional(FONT_LABEL),
+                MUT,
+            );
         } else {
-            "Y · T".into()
-        };
-        let resp = widgets::touch(
-            ui,
-            Vec2::new(w, 76.0),
-            if no_gps_out {
-                "DESPEGAR\nSIN GPS"
+            let takeoff_sub = if no_gps_out {
+                "confirmar".to_string()
+            } else if block.is_some() {
+                "BLOQUEADO, ver motivo".into()
             } else {
-                "DESPEGAR"
-            },
-            &takeoff_sub,
-            if !flying && block.is_none() {
-                Kind::Primary
-            } else if no_gps_out {
-                Kind::Warn
-            } else {
-                Kind::Normal
-            },
-            13.0,
-            0.0,
-            true,
-        );
-        if resp.clicked() {
-            self.takeoff();
+                "Y · T".into()
+            };
+            let resp = widgets::touch(
+                ui,
+                Vec2::new(w, 76.0),
+                if no_gps_out {
+                    "DESPEGAR\nSIN GPS"
+                } else {
+                    "DESPEGAR"
+                },
+                &takeoff_sub,
+                if block.is_none() {
+                    Kind::Primary
+                } else if no_gps_out {
+                    Kind::Warn
+                } else {
+                    Kind::Normal
+                },
+                13.0,
+                0.0,
+                true,
+            );
+            if resp.clicked() {
+                self.takeoff();
+            }
         }
         // RECHAZO DEL DRON: el prevuelo puede estar limpio y el dron negarse
         // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
@@ -2808,22 +2855,34 @@ impl CometaApp {
         // Las celdas dejan franja abajo para el hint de F-keys (P8): siempre
         // visible, nunca flota sobre contenido. Única fuente: Tab::hint().
         let cell_h = rect.height() - 8.0 - HINT_STRIP_H;
-        for (i, (label, value, unit, color)) in rows.iter().enumerate() {
-            let x = rect.left() + side + i as f32 * cw;
-            // Mini-caja por métrica, coherente con los paneles del resto de la app.
-            let cell = Rect::from_min_size(
-                Pos2::new(x, rect.top() + 8.0),
-                Vec2::new((cw - SIDE_GAP / 2.0).max(0.0), cell_h),
-            );
-            p.rect(
-                cell,
-                CornerRadius::same(RADIUS),
-                G1,
+        // Una sola tira con separadores: seis cajas con borde se leían como seis
+        // controles y competían con los botones reales del raíl.
+        let strip = Rect::from_min_size(
+            Pos2::new(rect.left() + side, rect.top() + 8.0),
+            Vec2::new(cells_w, cell_h),
+        );
+        p.rect(
+            strip,
+            CornerRadius::same(RADIUS),
+            G1,
+            Stroke::new(1.0, G2),
+            StrokeKind::Inside,
+        );
+        for i in 1..6 {
+            let x = strip.left() + cw * i as f32;
+            p.line_segment(
+                [
+                    Pos2::new(x, strip.top() + 10.0),
+                    Pos2::new(x, strip.bottom() - 10.0),
+                ],
                 Stroke::new(1.0, G2),
-                StrokeKind::Inside,
             );
+        }
+        for (i, (label, value, unit, color)) in rows.iter().enumerate() {
+            let x = strip.left() + i as f32 * cw;
+            let cell = Rect::from_min_size(Pos2::new(x, strip.top()), Vec2::new(cw, cell_h));
             p.text(
-                Pos2::new(cell.left() + 10.0, cell.top() + 11.0),
+                Pos2::new(cell.left() + 14.0, cell.top() + 11.0),
                 Align2::LEFT_CENTER,
                 *label,
                 label_font.clone(),
@@ -2833,19 +2892,19 @@ impl CometaApp {
             let vw = galley.size().x;
             let unit_y = cell.top() + 24.0 + galley.size().y;
             p.galley(
-                Pos2::new(cell.left() + 10.0, cell.top() + 24.0),
+                Pos2::new(cell.left() + 14.0, cell.top() + 24.0),
                 galley,
                 *color,
             );
             if !unit.is_empty() {
                 // El dato secundario solo se pinta si cabe entero: elidido
                 // («ho…») no comunica nada, y antes se salía de la celda.
-                let room = (cell.right() - 10.0 - (cell.left() + 10.0 + vw + 4.0)).max(0.0);
+                let room = (cell.right() - 10.0 - (cell.left() + 14.0 + vw + 4.0)).max(0.0);
                 let unit_font = mono(FONT_LABEL);
                 let galley_u = p.layout_no_wrap((*unit).to_string(), unit_font.clone(), MUT);
                 if galley_u.size().x <= room {
                     p.galley(
-                        Pos2::new(cell.left() + 10.0 + vw + 4.0, unit_y - galley_u.size().y),
+                        Pos2::new(cell.left() + 14.0 + vw + 4.0, unit_y - galley_u.size().y),
                         galley_u,
                         MUT,
                     );
@@ -3447,11 +3506,12 @@ fn draw_hold_ring(ui: &Ui, rect: Rect, progress: f64) {
 fn class_color(class: &str) -> egui::Color32 {
     match class.to_lowercase().as_str() {
         "persona" | "person" => ACCENT,
-        "animal" => GRN,
+        "animal" | "copa" => GRN,
         "fuego" | "fire" => RED_HI,
         "humo" | "smoke" => AMB,
-        "vehiculo" | "vehicle" | "car" | "coche" => TXT,
-        "copa" => GRN,
+        // Vehículo en marfil no se distinguía de persona (ambos claros). Gris
+        // frío propio: sin salir del tema, pero distinto.
+        "vehiculo" | "vehicle" | "car" | "coche" => LOGO_SHADE_1,
         _ => MUT,
     }
 }

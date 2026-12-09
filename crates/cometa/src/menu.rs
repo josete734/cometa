@@ -1924,11 +1924,10 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     }
                     let color = match c.to_lowercase().as_str() {
                         "persona" | "person" => ACCENT,
-                        "animal" => GRN,
+                        "animal" | "copa" => GRN,
                         "fuego" | "fire" => RED_HI,
                         "humo" | "smoke" => AMB,
-                        "vehiculo" | "vehicle" | "car" | "coche" => TXT,
-                        "copa" => GRN,
+                        "vehiculo" | "vehicle" | "car" | "coche" => LOGO_SHADE_1,
                         _ => MUT,
                     };
                     ui.label(

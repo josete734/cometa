@@ -2507,7 +2507,9 @@ impl CometaApp {
             Vec2::new(w, 72.0),
             "ATERRIZAR",
             "B · L",
-            if flying { Kind::Primary } else { Kind::Normal },
+            // En vuelo destaca, pero sin robarle el peso al primario real
+            // (DESPEGAR en tierra / ATERRIZAR YA en emergencia).
+            if flying { Kind::Warn } else { Kind::Normal },
             13.0,
             0.0,
             true,

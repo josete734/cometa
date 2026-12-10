@@ -20,15 +20,18 @@ pub const G2: Color32 = Color32::from_rgb(0x2B, 0x2A, 0x28); // filetes decorati
 pub const G3: Color32 = Color32::from_rgb(0x17, 0x17, 0x16); // controles en reposo
 pub const G4: Color32 = Color32::from_rgb(0x22, 0x21, 0x1F); // hover/pulsado neutro
 pub const LINE: Color32 = Color32::from_rgb(0x73, 0x6E, 0x65); // borde de lo que se toca (3.5:1)
-pub const TXT: Color32 = Color32::from_rgb(0xF3, 0xF1, 0xEB); // marfil principal (17.5:1)
+pub const TXT: Color32 = Color32::from_rgb(0xF7, 0xF7, 0xF7); // blanco roto principal (18.9:1)
 pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xAF, 0xA6); // secundario (8.7:1)
 pub const DIM: Color32 = Color32::from_rgb(0x8F, 0x8A, 0x81); // terciario/inactivo (5.5:1)
 pub const INK: Color32 = Color32::from_rgb(0x12, 0x11, 0x0F); // texto sobre relleno marfil
 
-// ---- Acento: champán. Selección, foco y marca. Nada más. ----
-pub const ACCENT: Color32 = Color32::from_rgb(0xE6, 0xDA, 0xC1); // marfil cálido, 14.3:1
-pub const ACCENT_BG: Color32 = Color32::from_rgb(0x20, 0x1C, 0x15);
-pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x7A, 0x6C, 0x52); // 3.3:1 sobre ACCENT_BG
+// ---- Acento: BLANCO ABSOLUTO. Selección, foco y marca. Nada más. ----
+// Antes era un champán cálido; sobre el negro mineral el blanco puro lee más
+// limpio y hace que lo seleccionado salte sin parecer «dorado de plantilla».
+pub const ACCENT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // 20.4:1 sobre G0
+/// Relleno de selección: gris muy oscuro con un punto neutro, no cálido.
+pub const ACCENT_BG: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x1E);
+pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x6E, 0x6E, 0x6E); // 3.4:1 sobre ACCENT_BG
 
 // ---- Color con significado ----
 pub const GRN: Color32 = Color32::from_rgb(0x7F, 0xC4, 0xA4); // 9.7:1 sobre G0
@@ -73,8 +76,8 @@ pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(0x86, 0x28, 0x25);
 /// Texto secundario sobre relleno marfil (primario).
 pub const INK_MUT: Color32 = Color32::from_rgb(0x3A, 0x36, 0x30);
 /// Facetas oscuras del logo: grises cálidos, no azules.
-pub const LOGO_SHADE_1: Color32 = Color32::from_rgb(0x6E, 0x69, 0x60);
-pub const LOGO_SHADE_2: Color32 = Color32::from_rgb(0x3B, 0x38, 0x33);
+pub const LOGO_SHADE_1: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
+pub const LOGO_SHADE_2: Color32 = Color32::from_rgb(0x3E, 0x3E, 0x3E);
 
 pub const RADIUS_SM: u8 = 2; // barras y progreso
 pub const RADIUS: u8 = 6; // controles: botones, celdas, chips

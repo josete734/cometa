@@ -674,43 +674,45 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
 
 /// Marca de Cometa: cometa facetada en marfil y champán.
 pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
+    // Cometa de cuatro facetas con silueta más afilada y cola de dos trazos.
+    // A 26 px el logo anterior era una mancha: ahora la faceta de luz es casi
+    // blanca, la de sombra casi negra, y el perfil lleva un borde fino para que
+    // el contorno se lea aunque el tamaño sea diminuto.
     let s = size / 2.0;
     let c = center;
-    let top = c + Vec2::new(1.5 * s, -s);
-    let right = c + Vec2::new(1.0 * s, -0.2 * s);
-    let bottom = c + Vec2::new(0.0, 1.0 * s);
-    let left = c + Vec2::new(-s, -0.2 * s);
-    let cross = c + Vec2::new(0.1 * s, -0.2 * s);
-    // Cuatro facetas con una sola progresión de luz: champán arriba, marfil a
-    // la izquierda y dos grises cálidos abajo. Sin azul: era el rasgo del tema
-    // anterior y teñía la marca entera.
-    painter.add(Shape::convex_polygon(
-        vec![top, left, cross],
-        ACCENT,
-        Stroke::NONE,
+    // Silueta: punta arriba a la derecha, quilla abajo, ala izquierda corta.
+    let top = c + Vec2::new(1.35 * s, -1.0 * s);
+    let right = c + Vec2::new(0.95 * s, -0.10 * s);
+    let bottom = c + Vec2::new(-0.10 * s, 1.0 * s);
+    let left = c + Vec2::new(-1.0 * s, -0.10 * s);
+    let cross = c + Vec2::new(0.05 * s, -0.18 * s);
+
+    let edge = Stroke::new((size / 26.0).max(0.7), G0);
+    for (pts, fill) in [
+        (vec![top, left, cross], ACCENT),           // luz: blanco pleno
+        (vec![top, right, cross], TXT),             // segundo plano: blanco roto
+        (vec![left, bottom, cross], LOGO_SHADE_1),  // sombra media
+        (vec![right, bottom, cross], LOGO_SHADE_2), // sombra profunda
+    ] {
+        painter.add(Shape::convex_polygon(pts, fill, edge));
+    }
+
+    // Cola: dos trazos en vez de una línea, para que se lea como cometa y no
+    // como un pincho al tamaño del topbar.
+    let tail = |dy: f32, len: f32| {
+        vec![
+            bottom + Vec2::new(-0.6, -0.2) * s,
+            bottom + Vec2::new(-3.0, 3.4 + dy) * s,
+            bottom + Vec2::new(-4.6, 3.0 + dy) * s,
+            bottom + Vec2::new(-6.6, len + dy) * s,
+        ]
+    };
+    let w = (size / 13.0).max(1.2);
+    painter.add(Shape::line(tail(0.0, 5.6), Stroke::new(w, ACCENT)));
+    painter.add(Shape::line(
+        tail(1.4, 5.2),
+        Stroke::new(w * 0.7, LOGO_SHADE_1),
     ));
-    painter.add(Shape::convex_polygon(
-        vec![top, right, cross],
-        TXT,
-        Stroke::NONE,
-    ));
-    painter.add(Shape::convex_polygon(
-        vec![left, bottom, cross],
-        LOGO_SHADE_1,
-        Stroke::NONE,
-    ));
-    painter.add(Shape::convex_polygon(
-        vec![right, bottom, cross],
-        LOGO_SHADE_2,
-        Stroke::NONE,
-    ));
-    let tail = vec![
-        bottom,
-        bottom + Vec2::new(-3.0, 4.0) * s,
-        bottom + Vec2::new(-5.5, 2.5) * s,
-        bottom + Vec2::new(-8.0, 5.5) * s,
-    ];
-    painter.add(Shape::line(tail, Stroke::new(2.0 * s / 5.0, ACCENT)));
 }
 
 #[cfg(test)]

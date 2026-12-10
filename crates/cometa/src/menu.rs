@@ -232,6 +232,30 @@ pub struct ReplayView {
 type SettingsGroup = (&'static str, fn(&mut CometaApp, &mut Ui));
 
 /// Dibuja el menú completo dentro de `rect` (el área central, sobre el vídeo).
+/// ¿Queda contenido por debajo del pliegue? Se descuenta el hueco reservado a
+/// la propia franja y se exige margen: sin margen, una pestaña que cabe por
+/// poco mostraba «Desplaza» invitando a buscar lo que ya estaba en pantalla.
+fn has_hidden_content(content_h: f32, view_h: f32, spacer: f32) -> bool {
+    content_h - spacer > view_h + 12.0
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::has_hidden_content;
+
+    #[test]
+    fn hint_only_when_something_is_actually_hidden() {
+        // Cabe entero: sin pista.
+        assert!(!has_hidden_content(500.0, 500.0, 40.0));
+        // Cabe justo con el hueco reservado: tampoco (era el bug de REGISTRO).
+        assert!(!has_hidden_content(540.0, 500.0, 40.0));
+        // Cabe con 10 px de sobra: sin pista, no marear.
+        assert!(!has_hidden_content(530.0, 500.0, 40.0));
+        // Se pasa de verdad: pista.
+        assert!(has_hidden_content(900.0, 500.0, 40.0));
+    }
+}
+
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
     // Opaco: con transparencia el degradado del vídeo se colaba entre las
@@ -391,6 +415,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                 .corner_radius(CornerRadius::same(RADIUS_PANEL))
                 .inner_margin(egui::Margin::same(16))
                 .show(ui, |ui| {
+                    // Hueco reservado al pie del contenido para la franja de
+                    // «Desplaza». Se descuenta al medir, o en una pestaña que
+                    // cabe entera también aparecía la pista.
+                    let spacer = 40.0;
                     let out = ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .scroll_bar_visibility(
@@ -410,12 +438,13 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                             }
                             // Hueco para la franja de «Desplaza»: así el último
                             // control puede subir por encima y no queda tapado.
-                            ui.add_space(40.0);
+                            ui.add_space(spacer);
                         });
                     // Barra siempre visible + degradado al pie cuando queda
                     // contenido: antes la pantalla «terminaba» a media sección
                     // y no había forma de saber que se podía arrastrar.
-                    let more = out.content_size.y > out.inner_rect.height() + 1.0;
+                    let more =
+                        has_hidden_content(out.content_size.y, out.inner_rect.height(), spacer);
                     let below = out.inner_rect.bottom() < out.content_size.y + out.inner_rect.top();
                     if more && below {
                         let r = out.inner_rect;

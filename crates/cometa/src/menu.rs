@@ -1106,7 +1106,7 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// capturadora HDMI-USB. Es una segunda pantalla: aporta imagen a Cometa (HUD,
 /// detección, grabación), no sirve para pilotar por su retardo.
 fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
-    if !cfg!(feature = "core-ffmpeg") {
+    if !cometa_core::drivers::capture::AVAILABLE {
         ui.label(
             egui::RichText::new("Esta build no incluye ffmpeg: no puede abrir una capturadora.")
                 .font(proportional(FONT_SMALL))

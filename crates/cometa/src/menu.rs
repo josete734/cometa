@@ -479,6 +479,89 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         app.video_live,
         app.fps,
     );
+    // Selector de enlace: cada marca lleva a SU panel. Antes todo era un único
+    // flujo «DJI» con el ELRS escondido más abajo.
+    widgets::section(ui, "Qué vas a conectar", |ui| {
+        let mut cambio = false;
+        // Cuatro marcas: el ancho se reparte para que la última no se salga del
+        // panel (antes MAVLink quedaba cortado por el borde).
+        let total = ui.available_width();
+        let gap = SPACE_2;
+        let w = ((total - 3.0 * gap) / 4.0).max(96.0);
+        ui.horizontal(|ui| {
+            for (key, label, sub) in [
+                ("dji", "DJI Neo", "Wi-Fi"),
+                ("betafpv", "ELRS", "CRSF"),
+                ("betaflight", "Betaflight", "USB"),
+                ("mavlink", "MAVLink", "UDP"),
+            ] {
+                let sel = app.connect_brand == key;
+                let kind = if sel { Kind::Selected } else { Kind::Ghost };
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 76.0), Sense::click());
+                let (fill, line, fg) = widgets::kind_colors(kind);
+                let p = ui.painter_at(rect);
+                p.rect(
+                    rect,
+                    CornerRadius::same(RADIUS),
+                    fill,
+                    Stroke::new(1.0, line),
+                    StrokeKind::Inside,
+                );
+                widgets::brand(
+                    &p,
+                    key,
+                    Pos2::new(rect.left() + 30.0, rect.center().y),
+                    28.0,
+                    fg,
+                );
+                p.text(
+                    Pos2::new(rect.left() + 52.0, rect.center().y - 9.0),
+                    Align2::LEFT_CENTER,
+                    label,
+                    head(FONT_CAPTION),
+                    fg,
+                );
+                p.text(
+                    Pos2::new(rect.left() + 52.0, rect.center().y + 9.0),
+                    Align2::LEFT_CENTER,
+                    elide(ui, sub, &proportional(FONT_LABEL), rect.width() - 58.0),
+                    proportional(FONT_LABEL),
+                    MUT,
+                );
+                if resp.clicked() && !sel {
+                    app.connect_brand = key.to_string();
+                    cambio = true;
+                }
+                ui.add_space(gap);
+            }
+        });
+        if cambio {
+            // Cambiar de marca no reconecta: solo cambia el panel visible.
+            app.toast("Enlace elegido: usa su botón para conectar", Tone::Quiet);
+        }
+    });
+    ui.add_space(SPACE_3);
+    if app.connect_brand == "betafpv" {
+        settings_elrs(app, ui);
+        return;
+    }
+    if app.connect_brand == "betaflight" || app.connect_brand == "mavlink" {
+        widgets::section(ui, "Este enlace aún no está disponible", |ui| {
+            ui.label(
+                egui::RichText::new(if app.connect_brand == "betaflight" {
+                    "Betaflight necesita un FC por USB. El driver existe y tiene tests, \
+                     pero no ha visto hardware real todavía: sin FC conectado no hay nada \
+                     que abrir."
+                } else {
+                    "MAVLink necesita ArduPilot o PX4 al otro lado (o SITL). Configura el \
+                     endpoint en AJUSTES cuando tengas el vehículo."
+                })
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+        });
+        return;
+    }
     widgets::section(ui, "Estado", |ui| {
         ui.label(
             egui::RichText::new(title)

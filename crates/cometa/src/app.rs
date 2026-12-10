@@ -164,6 +164,8 @@ pub struct CometaApp {
     pub crsf_arm_channel: u8,
     /// Puertos serie detectados, refrescados al abrir CONEXIÓN.
     pub crsf_ports: Vec<(String, String)>,
+    /// Marca elegida en CONEXIÓN: cada una lleva a su propio panel.
+    pub connect_brand: String,
     /// Capturadora HDMI-USB (vídeo de un VRX externo) y su lista de dispositivos.
     pub capture: Option<cometa_core::drivers::capture::CaptureSource>,
     pub capture_device: String,
@@ -355,6 +357,7 @@ impl CometaApp {
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
             crsf_arm_channel: 5,
             crsf_ports: Vec::new(),
+            connect_brand: "dji".into(),
             capture: None,
             capture_device: String::new(),
             capture_devices: Vec::new(),

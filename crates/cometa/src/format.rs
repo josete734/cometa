@@ -131,7 +131,7 @@ pub fn connection_summary(
     (
         "SIN ENLACE".into(),
         Tone::Quiet,
-        "Cierra DJI Fly y pulsa CONECTAR".into(),
+        "Elige el dron y pulsa CONECTAR".into(),
     )
 }
 

@@ -32,6 +32,12 @@ pub enum State {
 
 /// (relleno, borde, texto, subtexto) por `Kind × State`. Es la única tabla de
 /// color de los botones: no hay literales en el pintor.
+/// Colores de un `Kind` en reposo, para pintar controles a mano.
+pub fn kind_colors(kind: Kind) -> (Color32, Color32, Color32) {
+    let (fill, line, fg, _) = look(kind, State::Rest);
+    (fill, line, fg)
+}
+
 fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
     if state == State::Disabled {
         return (G0, G2, DIM, DIM);
@@ -669,6 +675,71 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
             painter.circle_stroke(center, 9.0 * k, Stroke::new(lw.max(1.0), color));
         }
         _ => {}
+    }
+}
+
+/// Logos de fabricante para el selector de conexión. Vectoriales y simples:
+/// a 28 px un logo detallado es una mancha, así que son siluetas reconocibles.
+pub fn brand(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color: Color32) {
+    let s = size / 2.0;
+    let c = center;
+    let k = |x: f32, y: f32| c + Vec2::new(x * s, y * s);
+    let stroke = Stroke::new((size / 14.0).max(1.2), color);
+    match name {
+        // DJI: el dron de cuatro brazos, visto cenital.
+        "dji" => {
+            for (dx, dy) in [(-0.62, -0.62), (0.62, -0.62), (-0.62, 0.62), (0.62, 0.62)] {
+                painter.line_segment([c, k(dx, dy)], Stroke::new(stroke.width * 0.7, color));
+                painter.circle_stroke(k(dx, dy), 0.26 * s, stroke);
+            }
+            painter.circle_filled(c, 0.2 * s, color);
+        }
+        // BetaFPV / ELRS: onda de radio saliendo de una base.
+        "betafpv" => {
+            painter.circle_filled(k(0.0, 0.55), 0.16 * s, color);
+            for (i, r) in [0.4f32, 0.7, 1.0].iter().enumerate() {
+                let r = r * s;
+                let a0 = -2.25 + 0.0;
+                let span = 1.50;
+                let pts: Vec<Pos2> = (0..=10)
+                    .map(|n| {
+                        let t = a0 + span * n as f32 / 10.0;
+                        Pos2::new(c.x + r * t.cos(), c.y + 0.55 * s - r * t.sin())
+                    })
+                    .collect();
+                painter.add(Shape::line(
+                    pts,
+                    Stroke::new(stroke.width * (1.0 - 0.15 * i as f32), color),
+                ));
+            }
+        }
+        // Betaflight: hélice de dos palas en movimiento.
+        "betaflight" => {
+            painter.circle_stroke(c, 0.85 * s, stroke);
+            for a in [0.0f32, std::f32::consts::FRAC_PI_2] {
+                let (sin, cos) = (a.sin(), a.cos());
+                painter.line_segment(
+                    [
+                        c + Vec2::new(-cos, -sin) * 0.75 * s,
+                        c + Vec2::new(cos, sin) * 0.75 * s,
+                    ],
+                    Stroke::new(stroke.width * 1.4, color),
+                );
+            }
+            painter.circle_filled(c, 0.18 * s, color);
+        }
+        // ArduPilot / MAVLink: triángulo con punto de enlace.
+        "mavlink" => {
+            painter.add(Shape::convex_polygon(
+                vec![k(0.0, -0.9), k(0.9, 0.6), k(-0.9, 0.6)],
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+            painter.circle_filled(k(0.0, 0.1), 0.22 * s, color);
+        }
+        _ => {
+            painter.circle_stroke(c, 0.8 * s, stroke);
+        }
     }
 }
 

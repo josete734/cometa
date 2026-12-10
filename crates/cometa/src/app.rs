@@ -1742,19 +1742,39 @@ impl CometaApp {
     /// Cambia el detector desde el manifest: el preproceso y las clases vienen
     /// del spec, no del nombre del fichero. Una sola sesión viva: se para el
     /// hilo, se suelta el anterior y se carga el nuevo.
+    /// Activa un modelo concreto (sustituye a los demás).
     pub fn set_detector_spec(
         &mut self,
         spec: cometa_core::detect::ModelSpec,
         path: std::path::PathBuf,
     ) {
-        // El id del manifest es la fuente de verdad de la selección. El enum
-        // solo se sincroniza cuando coincide (JSON histórico de avistamientos).
-        let id = spec.id.clone();
+        let ids = vec![spec.id.clone()];
+        self.apply_vision_ids(&ids, vec![(spec, path)]);
+    }
+
+    /// Activa VARIOS modelos a la vez: sus cajas se suman en el mismo lienzo.
+    /// `specs` trae solo los disponibles; los ids pedidos se guardan completos.
+    pub fn set_vision_models(
+        &mut self,
+        ids: &[String],
+        specs: Vec<(cometa_core::detect::ModelSpec, std::path::PathBuf)>,
+    ) {
+        self.apply_vision_ids(ids, specs);
+    }
+
+    fn apply_vision_ids(
+        &mut self,
+        ids: &[String],
+        specs: Vec<(cometa_core::detect::ModelSpec, std::path::PathBuf)>,
+    ) {
+        let first = ids.first().cloned().unwrap_or_default();
+        // El enum solo se sincroniza cuando el id coincide (JSON histórico).
         let kind = cometa_core::detect::FaunaModel::ALL
             .into_iter()
-            .find(|k| k.full_label() == id);
+            .find(|k| k.full_label() == first);
         self.edit_settings(|s| {
-            s.fauna_model_id = id.clone();
+            s.vision_models = ids.to_vec();
+            s.fauna_model_id = first.clone();
             if let Some(k) = kind {
                 s.fauna_model = k;
             }
@@ -1763,20 +1783,39 @@ impl CometaApp {
         let was_on = self.settings.detect;
         if was_on {
             // apply(false) hace join: el motor anterior libera la sesión ort
-            // antes de crear la nueva (DirectML no admite dos a la vez).
+            // antes de crear las nuevas (DirectML no admite dos a la vez).
             det.apply(false, 0.0);
         }
-        // Las clases viajan con el motor: la UI filtra y colorea por ellas.
-        cometa_core::detect::DetectorClasses::set(spec.classes.clone());
-        det.set_detector(Arc::new(cometa_core::detect::SafeDetector::new(
-            cometa_core::detect::OnnxDetector::from_spec(&spec, path),
-        )));
+        // Las clases se acumulan de TODOS los modelos: la UI filtra y pinta por
+        // ellas, y con dos motores conviven en el mismo lienzo.
+        let mut clases: Vec<String> = Vec::new();
+        let mut detectores: Vec<Arc<dyn cometa_core::detect::Detector>> = Vec::new();
+        for (spec, path) in specs {
+            for c in &spec.classes {
+                if !clases.iter().any(|x| x.eq_ignore_ascii_case(c)) {
+                    clases.push(c.clone());
+                }
+            }
+            detectores.push(Arc::new(cometa_core::detect::SafeDetector::new(
+                cometa_core::detect::OnnxDetector::from_spec(&spec, path),
+            )));
+        }
+        if clases.is_empty() {
+            clases.push("animal".into());
+        }
+        cometa_core::detect::DetectorClasses::set(clases);
+        det.set_detectors(detectores.clone());
         if was_on {
             det.apply(true, self.settings.detect_conf);
         }
         det.preload();
+        let n = detectores.len();
         self.toast(
-            format!("FAUNA: {} (recarga en segundo plano)", spec.display_name),
+            if n == 1 {
+                "Visión: 1 modelo activo (recarga en segundo plano)".to_string()
+            } else {
+                format!("Visión: {n} modelos a la vez (recarga en segundo plano)")
+            },
             Tone::Info,
         );
     }

@@ -68,9 +68,11 @@ pub struct Settings {
     pub fauna_model: FaunaModel,
     /// FAUNA: modo de detección (qué busca el piloto). Va delante del motor.
     pub detect_mode: DetectMode,
-    /// FAUNA: id del motor del manifest (`m1-vigilancia`, `megadetector-mit`…).
-    /// Es la fuente de verdad de la selección: el enum `fauna_model` no puede
-    /// representar los ids nuevos y la elección se perdía.
+    /// VISIÓN: ids de los motores activos (`m1-vigilancia`, `megadetector-mit`…).
+    /// Varios a la vez: sus cajas se suman en el mismo lienzo. Vacío = el que
+    /// elija el modo.
+    pub vision_models: Vec<String>,
+    /// Compatibilidad: primer modelo como id suelto (settings.json viejos).
     pub fauna_model_id: String,
     /// ASISTENTE LLM: proveedor (none por defecto).
     pub llm_provider: LlmProvider,
@@ -174,6 +176,7 @@ impl Default for Settings {
             detect_vibration: true,
             fauna_model: FaunaModel::default(),
             detect_mode: DetectMode::default(),
+            vision_models: Vec::new(),
             fauna_model_id: String::new(),
             llm_provider: LlmProvider::default(),
             llm_model: String::new(),
@@ -354,6 +357,17 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.vision_models = obj
+            .get("vision_models")
+            .and_then(|x| x.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         data.fauna_model_id = obj
             .get("fauna_model_id")
             .and_then(|x| x.as_str())

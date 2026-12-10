@@ -701,7 +701,8 @@ struct Latest {
 
 /// Hilo de detección: sin cola (siempre el frame vigente) y degradación tras 5 fallos.
 pub struct DetectionWorker {
-    detector: Arc<dyn Detector>,
+    /// Uno o varios modelos. Con varios, las cajas se suman en el mismo lienzo.
+    detectors: Mutex<Vec<Arc<dyn Detector>>>,
     frame_provider: FrameProvider,
     position_provider: Option<PositionProvider>,
     pub conf: Mutex<f64>,
@@ -721,7 +722,7 @@ pub struct DetectionWorker {
 impl DetectionWorker {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        detector: Arc<dyn Detector>,
+        detectors: Vec<Arc<dyn Detector>>,
         frame_provider: FrameProvider,
         hz: f64,
         conf: f64,
@@ -731,7 +732,7 @@ impl DetectionWorker {
         stop_flag: Arc<AtomicBool>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            detector,
+            detectors: Mutex::new(detectors),
             frame_provider,
             position_provider,
             conf: Mutex::new(conf),
@@ -802,8 +803,14 @@ impl DetectionWorker {
     }
 
     fn run(self: Arc<Self>, base: Instant) {
-        if !self.detector.load() {
-            self.fail(self.detector.reason());
+        let modelos = self.detectors.lock().unwrap().clone();
+        let cargados = modelos.iter().filter(|d| d.load()).count();
+        if cargados == 0 {
+            let why = modelos
+                .first()
+                .map(|d| d.reason())
+                .unwrap_or_else(|| "sin modelos".into());
+            self.fail(why);
             return;
         }
         let mut fps = 0.0f64;
@@ -851,7 +858,18 @@ impl DetectionWorker {
             return Ok(false);
         };
         let conf = *self.conf.lock().unwrap();
-        let boxes = self.detector.detect(&data, w, h, conf)?;
+        // Varios modelos a la vez: sus cajas se SUMAN en el mismo lienzo. Cada
+        // clase conserva su índice global (DetectorClasses), así que el filtro
+        // por modo y los colores siguen funcionando igual.
+        let modelos = self.detectors.lock().unwrap().clone();
+        let mut boxes = Vec::new();
+        for det in modelos.iter() {
+            match det.detect(&data, w, h, conf) {
+                Ok(mut b) => boxes.append(&mut b),
+                // Un modelo roto no puede tumbar a los demás.
+                Err(_) => continue,
+            }
+        }
         if self.stop_flag.load(Ordering::Relaxed) {
             return Ok(false); // FAUNA apagada durante la inferencia: no publicar ni avisar
         }
@@ -891,7 +909,8 @@ impl DetectionWorker {
 /// Une el ajuste «detect» con el hilo: crea/para el DetectionWorker y lo lee la UI.
 pub struct DetectionService {
     provider: FrameProvider,
-    detector: Mutex<Arc<dyn Detector>>,
+    /// Modelos activos. El worker recibe una copia y los suma por frame.
+    detectors: Mutex<Vec<Arc<dyn Detector>>>,
     hz: f64,
     worker: Mutex<Option<Arc<DetectionWorker>>>,
     /// Flag del worker actual (uno nuevo por arranque).
@@ -908,9 +927,9 @@ impl DetectionService {
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         Self {
             provider,
-            detector: Mutex::new(
-                detector.unwrap_or_else(|| Arc::new(load_detector(FaunaModel::default()))),
-            ),
+            detectors: Mutex::new(vec![
+                detector.unwrap_or_else(|| Arc::new(load_detector(FaunaModel::default())))
+            ]),
             hz: RATE_HZ,
             worker: Mutex::new(None),
             stop_flag: Mutex::new(None),
@@ -925,21 +944,45 @@ impl DetectionService {
     /// FAUNA multi-modelo: sustituye el detector. Se llama con el worker parado
     /// (apply(false) antes); la carga real del modelo nuevo es perezosa.
     pub fn set_detector(&self, detector: Arc<dyn Detector>) {
-        *self.detector.lock().unwrap() = detector;
+        self.set_detectors(vec![detector]);
     }
 
-    /// Modelo activo, para el badge del HUD y el selector.
+    /// Instala la lista de modelos. El llamante debe haber parado el worker
+    /// antes (`apply(false)`), porque DirectML no admite dos sesiones vivas.
+    pub fn set_detectors(&self, detectors: Vec<Arc<dyn Detector>>) {
+        let mut slot = self.detectors.lock().unwrap();
+        *slot = detectors;
+    }
+
+    /// Nombres de los modelos activos, para el badge del HUD.
+    pub fn detector_names(&self) -> Vec<String> {
+        self.detectors
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|d| d.provider())
+            .collect()
+    }
+
+    /// Modelo activo (el primero), para el badge del HUD y el selector.
     pub fn detector_provider(&self) -> String {
-        self.detector.lock().unwrap().provider()
+        self.detectors
+            .lock()
+            .unwrap()
+            .first()
+            .map(|d| d.provider())
+            .unwrap_or_default()
     }
 
     /// Carga el modelo en segundo plano al abrir la app (como el original).
     pub fn preload(self: &Arc<Self>) {
-        let det = self.detector.lock().unwrap().clone();
+        let all = self.detectors.lock().unwrap().clone();
         let _ = std::thread::Builder::new()
             .name("cometa-detect-preload".into())
             .spawn(move || {
-                det.load();
+                for d in all {
+                    d.load();
+                }
             });
     }
 
@@ -954,7 +997,7 @@ impl DetectionService {
                 *self.stop_flag.lock().unwrap() = Some(flag.clone());
                 let position = self.position_provider.lock().unwrap().clone();
                 let w = DetectionWorker::new(
-                    self.detector.lock().unwrap().clone(),
+                    self.detectors.lock().unwrap().clone(),
                     self.provider.clone(),
                     self.hz,
                     conf,

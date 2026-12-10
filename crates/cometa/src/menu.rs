@@ -134,7 +134,7 @@ impl Tab {
             Tab::Log => "Registro",
             Tab::Replay => "Replay",
             Tab::Pad => "Mando",
-            Tab::Fauna => "Fauna",
+            Tab::Fauna => "Visión",
             Tab::Assistant => "Asistente",
         }
     }
@@ -2055,8 +2055,8 @@ pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
 fn fauna(app: &mut CometaApp, ui: &mut Ui) {
     tab_title(
         ui,
-        "FAUNA",
-        "Detección sobre el vídeo del dron: informa, nunca toca el vuelo",
+        "VISIÓN",
+        "Qué ve el dron en el vídeo: informa, nunca toca el vuelo",
     );
     widgets::section(ui, "Detección en vivo (experimental)", |ui| {
         if let Some(on) = widgets::switch(
@@ -2130,29 +2130,51 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         .font(medium(FONT_CAPTION))
                         .color(TXT),
                 );
+                // Selección MÚLTIPLE: varios modelos suman cajas en el mismo
+                // lienzo. Se guarda la lista de ids; los no disponibles se
+                // muestran deshabilitados con su motivo.
+                let activos: Vec<String> = {
+                    let mut v = app.settings.vision_models.clone();
+                    if v.is_empty() {
+                        v.push(app.settings.fauna_model_id.clone());
+                    }
+                    v
+                };
+                let mut elegidos = activos.clone();
+                let mut cambio = false;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = 18.0;
                     for d in &cat.models {
-                        let sel = app.settings.fauna_model.full_label() == d.spec.id
-                            || app.settings.fauna_model.label() == d.spec.display_name;
+                        let sel = activos.contains(&d.spec.id);
                         let kind = if sel { Kind::Selected } else { Kind::Normal };
                         let sub = if d.is_available() {
                             format!("{} · {} clases", d.spec.task.label(), d.spec.classes.len())
                         } else {
                             d.available.reason()
                         };
+                        // Marca visible de selección, no solo el color.
+                        let titulo = if sel {
+                            format!("✓ {}", d.spec.display_name)
+                        } else {
+                            d.spec.display_name.clone()
+                        };
                         let resp = widgets::touch(
                             ui,
-                            Vec2::new(170.0, CONTROL_H),
-                            &d.spec.display_name,
+                            Vec2::new(190.0, CONTROL_H),
+                            &titulo,
                             &sub,
                             kind,
                             FONT_SMALL,
                             0.0,
                             d.is_available(),
                         );
-                        if resp.clicked() && !sel {
-                            app.set_detector_spec(d.spec.clone(), d.path.clone());
+                        if resp.clicked() && d.is_available() {
+                            if sel {
+                                elegidos.retain(|id| *id != d.spec.id);
+                            } else {
+                                elegidos.push(d.spec.id.clone());
+                            }
+                            cambio = true;
                         }
                         if d.is_available() {
                             let lic = d
@@ -2169,6 +2191,21 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         }
                     }
                 });
+                if cambio {
+                    // Sin ninguno marcado, se cae al modelo del modo: la visión
+                    // nunca se queda sin motor por desmarcar todo.
+                    if elegidos.is_empty() {
+                        elegidos.push(app.settings.detect_mode.default_model().to_string());
+                    }
+                    let specs: Vec<_> = cat
+                        .models
+                        .iter()
+                        .filter(|d| d.is_available() && elegidos.contains(&d.spec.id))
+                        .map(|d| (d.spec.clone(), d.path.clone()))
+                        .collect();
+                    let ids: Vec<String> = elegidos;
+                    app.set_vision_models(&ids, specs);
+                }
                 // Coste explícito: dos motores en una GPU no suman FPS.
                 let activos = cat.models.iter().filter(|d| d.is_available()).count();
                 if activos > 1 {

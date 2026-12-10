@@ -36,7 +36,6 @@ const TELE_H: f32 = 80.0;
 /// Separación entre celdas de telemetría y antes del bloque MANDO.
 const SIDE_GAP: f32 = 6.0;
 /// Franja inferior de la barra de telemetría reservada al hint de F-keys.
-const HINT_STRIP_H: f32 = 16.0;
 
 /// Valor de celda con unidad implícita: sin dato es «—», nunca un cero inventado.
 fn fmt_opt(v: Option<f64>, fmt: impl Fn(f64) -> String) -> String {
@@ -2945,9 +2944,9 @@ impl CometaApp {
         ];
         let label_font = mono(FONT_LABEL);
         let value_font = mono_bold(FONT_KPI);
-        // Las celdas dejan franja abajo para el hint de F-keys (P8): siempre
-        // visible, nunca flota sobre contenido. Única fuente: Tab::hint().
-        let cell_h = rect.height() - 8.0 - HINT_STRIP_H;
+        // Sin tira de F-keys: nadie memoriza siete teclas y robaba alto a las
+        // cifras. Los atajos viven en AJUSTES → ATAJOS y en los subtítulos.
+        let cell_h = rect.height() - 8.0;
         // Una sola tira con separadores: seis cajas con borde se leían como seis
         // controles y competían con los botones reales del raíl.
         let strip = Rect::from_min_size(
@@ -3011,23 +3010,6 @@ impl CometaApp {
             self.pad_reading.as_ref(),
             self.key_axes,
             self.pad_mute,
-        );
-        // Mismo orden que la nav: si el pie dice F2-FAUNA, F2 es FAUNA.
-        let hint = Tab::NAV
-            .iter()
-            .map(|t| t.hint())
-            .collect::<Vec<_>>()
-            .join("  ")
-            + "  R-REC  K-KEYFRAME";
-        p.text(
-            Pos2::new(
-                rect.left() + side + cells_w / 2.0,
-                rect.bottom() - HINT_STRIP_H / 2.0 - 3.0,
-            ),
-            Align2::CENTER_CENTER,
-            hint,
-            mono(FONT_LABEL),
-            Color32::from_rgba_unmultiplied(TXT.r(), TXT.g(), TXT.b(), 102),
         );
         let x0 = rect.left() + w - side - pad_w;
         p.text(

@@ -740,27 +740,55 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
 /// PERFIL: presets y guardado del ajuste actual como perfil custom.
 fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Perfiles de vuelo", |ui| {
-        ui.label(
-            egui::RichText::new(
-                "Un perfil rellena ganancia, expo, zona muerta, batería, geocerca y fauna. \
-                 Lo demás queda como esté.",
+        // Selector y APLICAR en la MISMA línea: el botón debajo dejaba un hueco
+        // muerto enorme y obligaba a recorrer la pantalla para usarlo.
+        let mut aplicar = false;
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("perfil_actual")
+                .selected_text(
+                    app.profiles
+                        .get(app.profile_sel)
+                        .map(|p| p.name.as_str())
+                        .unwrap_or("—"),
+                )
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for (i, p) in app.profiles.iter().enumerate() {
+                        // Elegir y aplicar en el mismo gesto: dos pasos para algo
+                        // reversible sobraba.
+                        if ui
+                            .selectable_value(&mut app.profile_sel, i, &p.name)
+                            .clicked()
+                        {
+                            aplicar = true;
+                        }
+                    }
+                });
+            let name = app
+                .profiles
+                .get(app.profile_sel)
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
+            if widgets::touch(
+                ui,
+                Vec2::new(140.0, CONTROL_H),
+                "APLICAR",
+                "",
+                Kind::Primary,
+                11.0,
+                0.0,
+                !name.is_empty(),
             )
-            .font(proportional(FONT_SMALL))
-            .color(MUT),
-        );
-        egui::ComboBox::from_id_salt("perfil_actual")
-            .selected_text(
-                app.profiles
-                    .get(app.profile_sel)
-                    .map(|p| p.name.as_str())
-                    .unwrap_or("—"),
-            )
-            .width(220.0)
-            .show_ui(ui, |ui| {
-                for (i, p) in app.profiles.iter().enumerate() {
-                    ui.selectable_value(&mut app.profile_sel, i, &p.name);
-                }
-            });
+            .clicked()
+            {
+                aplicar = true;
+            }
+            ui.label(
+                egui::RichText::new("ganancia, expo, batería, geocerca y visión")
+                    .font(proportional(FONT_LABEL))
+                    .color(DIM),
+            );
+        });
         let sel = app.profiles.get(app.profile_sel).cloned();
         if let Some(p) = sel {
             let f = &p.fields;
@@ -788,19 +816,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 .font(mono(FONT_SMALL))
                 .color(MUT),
             );
-            ui.add_space(space(1));
-            if widgets::touch(
-                ui,
-                Vec2::new(230.0, CONTROL_H),
-                "APLICAR PERFIL",
-                &p.name,
-                Kind::Primary,
-                11.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
+            if aplicar {
                 app.edit_settings(|s| s.apply_flight_profile(&p));
                 // El perfil puede encender/apagar FAUNA: aplicar al detector real
                 // (antes el switch decía ON y no detectaba nada — B5).
@@ -811,27 +827,24 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
         ui.add_space(space(1));
-        ui.label(
-            egui::RichText::new("Guardar los ajustes actuales como perfil:")
-                .font(medium(FONT_CAPTION))
-                .color(TXT),
-        );
+        // Guardar como perfil, también en una línea: la etiqueta suelta encima
+        // solo añadía altura.
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut app.profile_name)
-                    .hint_text("nombre del perfil")
+                    .hint_text("guardar como perfil…")
                     .font(proportional(FONT_BODY))
-                    .desired_width(150.0),
+                    .desired_width(170.0),
             );
             let name = app.profile_name.trim().to_string();
             let ok = !name.is_empty();
             if widgets::touch(
                 ui,
                 Vec2::new(180.0, CONTROL_H_SM),
-                "GUARDAR COMO PERFIL",
+                "GUARDAR",
                 "",
                 Kind::Normal,
-                10.0,
+                11.0,
                 0.0,
                 ok,
             )
@@ -1663,9 +1676,13 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     // Vuelos guardados y avistamientos: se revisan aquí, con el vuelo. Antes
     // los avistamientos colgaban de FAUNA (volar, no archivar) y los vuelos
     // solo se podían ver saliendo al explorador del sistema.
-    flights_panel(app, ui);
+    // El hueco sobrante se reparte entre los dos paneles en vez de dejar una
+    // franja muerta fija: en 1024×768 sobraba casi media pantalla entre ellos.
+    let restante = ui.available_height() - SPACE_2;
+    let alto = (restante / 2.0 - 56.0).max(96.0);
+    flights_panel(app, ui, alto);
     ui.add_space(space(2));
-    sightings_panel(app, ui);
+    sightings_panel(app, ui, alto);
 }
 
 fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
@@ -2595,7 +2612,7 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
 /// Vuelos guardados: lista de la carpeta de vuelos con fecha y tamaño, y
 /// abrir un CSV directamente en REPLAY. Antes «CARPETA DE VUELOS» solo abría el
 /// explorador del sistema: para ver un vuelo había que salir de la app.
-fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
+fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
     let dir = cometa_core::cred::flights_dir();
     widgets::section(ui, "Vuelos guardados", |ui| {
         ui.horizontal(|ui| {
@@ -2634,7 +2651,7 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
             return;
         }
         egui::ScrollArea::vertical()
-            .max_height(320.0)
+            .max_height(height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for f in items.iter().take(40) {
@@ -2685,7 +2702,7 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui) {
 /// Avistamientos de la sesión: lista de lo marcado (foto, miniatura y JSON con
 /// GPS). Vive en REVISAR, no en FAUNA: FAUNA es volar y marcar; esto es
 /// revisar lo ya guardado.
-fn sightings_panel(app: &mut CometaApp, ui: &mut Ui) {
+fn sightings_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
     widgets::section(ui, "Avistamientos de la sesión", |ui| {
         let Some(store) = &app.sightings else {
             ui.label(egui::RichText::new("sin almacén de avistamientos").color(MUT));
@@ -2706,7 +2723,7 @@ fn sightings_panel(app: &mut CometaApp, ui: &mut Ui) {
                 .color(MUT),
         );
         egui::ScrollArea::vertical()
-            .max_height(360.0)
+            .max_height(height)
             .show(ui, |ui| {
                 for s in items.iter().rev() {
                     let gps = match (s.lat, s.lon) {

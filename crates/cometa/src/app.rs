@@ -35,8 +35,6 @@ const TOPBAR_H: f32 = 62.0;
 const TELE_H: f32 = 80.0;
 /// Separación entre celdas de telemetría y antes del bloque MANDO.
 const SIDE_GAP: f32 = 6.0;
-/// Franja inferior de la barra de telemetría reservada al hint de F-keys.
-
 /// Valor de celda con unidad implícita: sin dato es «—», nunca un cero inventado.
 fn fmt_opt(v: Option<f64>, fmt: impl Fn(f64) -> String) -> String {
     v.map(fmt).unwrap_or_else(|| format::format_cell(None))

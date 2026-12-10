@@ -178,14 +178,6 @@ impl Tab {
             .unwrap_or_default()
     }
 
-    /// «F1-Conexión» para la ayuda del HUD y el subtítulo de la tabbar.
-    pub fn hint(self) -> String {
-        match self.fkey() {
-            Some(n) => format!("F{n}-{}", self.label()),
-            None => self.label().to_string(),
-        }
-    }
-
     /// Subtítulo de la tabbar: la F-key a secas («F1»); todas las pestañas
     /// están en el ciclo de atajos, así que siempre hay una.
     pub fn hint_fkey(self) -> String {
@@ -3104,12 +3096,12 @@ mod tests {
     #[test]
     fn hints_follow_the_nav_order() {
         // Orden de NAV: CONEXIÓN, FAUNA, REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE
-        assert_eq!(Tab::Connection.hint(), "F1-Conexión");
-        assert_eq!(Tab::Fauna.hint(), "F2-Fauna");
-        assert_eq!(Tab::Log.hint(), "F3-Registro");
+        assert_eq!(Tab::Connection.hint_fkey(), "F1");
+        assert_eq!(Tab::Fauna.hint_fkey(), "F2");
+        assert_eq!(Tab::Log.hint_fkey(), "F3");
         assert_eq!(Tab::Replay.hint_fkey(), "F4");
         assert_eq!(Tab::Pad.hint_fkey(), "F5");
         assert_eq!(Tab::Settings.hint_fkey(), "F6");
-        assert_eq!(Tab::Assistant.hint(), "F7-Asistente");
+        assert_eq!(Tab::Assistant.hint_fkey(), "F7");
     }
 }

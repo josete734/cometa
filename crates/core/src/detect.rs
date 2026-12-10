@@ -255,11 +255,17 @@ pub fn model_path() -> PathBuf {
 /// Frame RGB uint8 HxWx3 → tensor [1,3,size,size] float32 con letterbox 114.
 /// Devuelve (datos CHW, ratio, dw, dh).
 pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
-    let r = (SIZE as f64 / h as f64).min(SIZE as f64 / w as f64);
+    preprocess_sized(rgb, w, h, SIZE)
+}
+
+/// Igual con el tamaño de entrada que declara el modelo (imgsz del manifest).
+pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64, i32, i32) {
+    let size = size.max(16);
+    let r = (size as f64 / h as f64).min(size as f64 / w as f64);
     let nw = ((w as f64 * r).round() as u32).max(1);
     let nh = ((h as f64 * r).round() as u32).max(1);
-    let dw = ((SIZE - nw) / 2) as i32;
-    let dh = ((SIZE - nh) / 2) as i32;
+    let dw = ((size - nw) / 2) as i32;
+    let dh = ((size - nh) / 2) as i32;
     let resized = if w == 0 || h == 0 {
         image::RgbImage::new(1, 1)
     } else {
@@ -268,13 +274,13 @@ pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
         image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
     };
     // Canvas 114 con el frame centrado; CHW float32 /255.
-    let mut out = vec![114.0f32 / 255.0; (SIZE * SIZE * 3) as usize];
+    let mut out = vec![114.0f32 / 255.0; (size * size * 3) as usize];
     for y in 0..nh {
         for x in 0..nw {
             let px = resized.get_pixel(x, y);
             for (c, &v) in px.0.iter().enumerate() {
-                let dst = (c * (SIZE * SIZE) as usize)
-                    + ((dh + y as i32) as usize * SIZE as usize)
+                let dst = (c * (size * size) as usize)
+                    + ((dh + y as i32) as usize * size as usize)
                     + (dw + x as i32) as usize;
                 out[dst] = v as f32 / 255.0;
             }
@@ -288,15 +294,21 @@ pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
 /// con letterbox pierde ~30% de confianza. Devuelve (datos CHW, sx, sy) con
 /// los factores para volver del tensor al frame (x/sx, y/sy).
 pub fn preprocess_stretch(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, f64) {
-    let sx = SIZE as f64 / w.max(1) as f64;
-    let sy = SIZE as f64 / h.max(1) as f64;
-    let mut out = vec![0.0f32; (SIZE * SIZE * 3) as usize];
+    preprocess_stretch_sized(rgb, w, h, SIZE)
+}
+
+/// Igual con el tamaño de entrada que declara el modelo.
+pub fn preprocess_stretch_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64, f64) {
+    let size = size.max(16);
+    let sx = size as f64 / w.max(1) as f64;
+    let sy = size as f64 / h.max(1) as f64;
+    let mut out = vec![0.0f32; (size * size * 3) as usize];
     if w == 0 || h == 0 {
         return (out, sx, sy);
     }
     let img =
         image::RgbImage::from_raw(w, h, rgb.to_vec()).unwrap_or_else(|| image::RgbImage::new(w, h));
-    let resized = image::imageops::resize(&img, SIZE, SIZE, image::imageops::FilterType::Triangle);
+    let resized = image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle);
     for (i, v) in resized.into_raw().into_iter().enumerate() {
         out[i] = v as f32 / 255.0;
     }
@@ -397,6 +409,9 @@ pub struct OnnxDetector {
     /// Modelo multi-clase (MegaDetector/RF-DETR: animal/person/vehicle). Solo la
     /// clase animal cuenta como fauna.
     multiclass: bool,
+    /// Tamaño de entrada del modelo (imgsz del manifest). Antes todo iba a
+    /// SIZE y los modelos de 224/1024 se ejecutaban deformados a 640.
+    imgsz: u32,
     available: AtomicBool,
     reason: Mutex<String>,
     provider: Mutex<String>,
@@ -407,6 +422,11 @@ pub struct OnnxDetector {
 
 impl OnnxDetector {
     pub fn new(path: Option<PathBuf>) -> Self {
+        Self::with_imgsz(path, SIZE)
+    }
+
+    /// Igual que `new` con el tamaño de entrada declarado por el modelo.
+    pub fn with_imgsz(path: Option<PathBuf>, imgsz: u32) -> Self {
         let path = path.unwrap_or_else(model_path);
         Self {
             preprocess: None,
@@ -415,6 +435,7 @@ impl OnnxDetector {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_lowercase().contains("rfdetr"))
                     .unwrap_or(false),
+            imgsz: imgsz.max(16),
             path,
             available: AtomicBool::new(false),
             reason: Mutex::new("sin cargar".into()),
@@ -432,6 +453,7 @@ impl OnnxDetector {
         Self {
             preprocess: Some(spec.preprocess),
             multiclass,
+            imgsz: spec.imgsz.max(16),
             path,
             available: AtomicBool::new(false),
             reason: Mutex::new("sin cargar".into()),
@@ -584,11 +606,12 @@ impl Detector for OnnxDetector {
     }
 
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
+        // El tamaño de entrada es el que declare el modelo (imgsz), no 640 fijo.
+        let sz = self.imgsz.max(16) as usize;
         if self.stretches() {
-            let (x, sx, sy) = preprocess_stretch(data, w, h);
-            let tensor =
-                ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
-                    .map_err(|e| e.to_string())?;
+            let (x, sx, sy) = preprocess_stretch_sized(data, w, h, self.imgsz);
+            let tensor = ort::value::Tensor::from_array(([1usize, 3, sz, sz], x))
+                .map_err(|e| e.to_string())?;
             let mut guard = self.sess.lock().unwrap();
             let Some(sess) = guard.as_mut() else {
                 return Err("detector sin cargar".into());
@@ -615,9 +638,9 @@ impl Detector for OnnxDetector {
                 Some(ANIMAL_CLASS),
             ));
         }
-        let (x, r, dw, dh) = preprocess(data, w, h);
-        let tensor = ort::value::Tensor::from_array(([1usize, 3, SIZE as usize, SIZE as usize], x))
-            .map_err(|e| e.to_string())?;
+        let (x, r, dw, dh) = preprocess_sized(data, w, h, self.imgsz);
+        let tensor =
+            ort::value::Tensor::from_array(([1usize, 3, sz, sz], x)).map_err(|e| e.to_string())?;
         let mut guard = self.sess.lock().unwrap();
         let Some(sess) = guard.as_mut() else {
             return Err("detector sin cargar".into());
@@ -923,13 +946,15 @@ pub struct DetectionService {
 }
 
 impl DetectionService {
-    pub fn new(provider: FrameProvider, detector: Option<Arc<dyn Detector>>) -> Self {
+    pub fn new(provider: FrameProvider, detectors: Vec<Arc<dyn Detector>>) -> Self {
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         Self {
             provider,
-            detectors: Mutex::new(vec![
-                detector.unwrap_or_else(|| Arc::new(load_detector(FaunaModel::default())))
-            ]),
+            detectors: Mutex::new(if detectors.is_empty() {
+                vec![Arc::new(load_detector(FaunaModel::default()))]
+            } else {
+                detectors
+            }),
             hz: RATE_HZ,
             worker: Mutex::new(None),
             stop_flag: Mutex::new(None),
@@ -1271,7 +1296,10 @@ mod tests {
     #[test]
     fn worker_publishes_result_and_tracker_confirms() {
         let frames: FrameProvider = Arc::new(|| Some((Arc::new(vec![0u8; 64 * 64 * 3]), 64, 64)));
-        let svc = DetectionService::new(frames, Some(Arc::new(FakeDetector::default())));
+        let svc = DetectionService::new(
+            frames,
+            vec![Arc::new(FakeDetector::default()) as Arc<dyn Detector>],
+        );
         svc.apply(true, 0.25);
         // El hilo corre a 12 Hz: esperar a que haya 3+ inferencias (máx. 5 s).
         let mut result = None;
@@ -1297,7 +1325,10 @@ mod tests {
     #[test]
     fn apply_off_stops_publishing() {
         let frames: FrameProvider = Arc::new(|| Some((Arc::new(vec![0u8; 8 * 8 * 3]), 8, 8)));
-        let svc = DetectionService::new(frames, Some(Arc::new(FakeDetector::default())));
+        let svc = DetectionService::new(
+            frames,
+            vec![Arc::new(FakeDetector::default()) as Arc<dyn Detector>],
+        );
         svc.apply(true, 0.25);
         std::thread::sleep(Duration::from_millis(300));
         svc.apply(false, 0.25);

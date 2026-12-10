@@ -1718,23 +1718,61 @@ impl CometaApp {
                 as Arc<dyn cometa_core::detect::Detector>
         });
         let svc = if self.demo.is_some() {
-            Arc::new(cometa_core::detect::DetectionService::new(frames, fake))
+            Arc::new(cometa_core::detect::DetectionService::new(
+                frames,
+                fake.into_iter()
+                    .collect::<Vec<Arc<dyn cometa_core::detect::Detector>>>(),
+            ))
         } else {
-            Arc::new(cometa_core::detect::DetectionService::new(frames, {
-                // Clases del motor de arranque: del manifest si coincide,
-                // si no la clase animal del modelo propio.
-                let cat = cometa_core::detect::Catalog::load();
-                let clases = cat
-                    .models
-                    .iter()
-                    .find(|d| d.spec.file == self.settings.fauna_model.file_name())
-                    .map(|d| d.spec.classes.clone())
-                    .unwrap_or_else(|| vec!["animal".into()]);
-                cometa_core::detect::DetectorClasses::set(clases);
-                Some(Arc::new(cometa_core::detect::SafeDetector::new(
+            // Arranque con los modelos GUARDADOS (vision_models): si el usuario
+            // dejó dos activos, la sesión siguiente los recarga los dos. Solo si
+            // la lista está vacía se usa el enum del modo (comportamiento viejo).
+            let cat = cometa_core::detect::Catalog::load();
+            let ids: Vec<String> = {
+                let mut v = self.settings.vision_models.clone();
+                if v.is_empty() && !self.settings.fauna_model_id.is_empty() {
+                    v.push(self.settings.fauna_model_id.clone());
+                }
+                v
+            };
+            let specs: Vec<_> = cat
+                .models
+                .iter()
+                .filter(|d| d.is_available() && ids.contains(&d.spec.id))
+                .map(|d| (d.spec.clone(), d.path.clone()))
+                .collect();
+            // Sin manifest o sin ficheros: fallback al modelo del modo.
+            let clases = if specs.is_empty() {
+                vec!["animal".into()]
+            } else {
+                let mut c: Vec<String> = Vec::new();
+                for (sp, _) in &specs {
+                    for cl in &sp.classes {
+                        if !c.iter().any(|x| x.eq_ignore_ascii_case(cl)) {
+                            c.push(cl.clone());
+                        }
+                    }
+                }
+                c
+            };
+            cometa_core::detect::DetectorClasses::set(clases);
+            let detectores: Vec<Arc<dyn cometa_core::detect::Detector>> = if specs.is_empty() {
+                vec![Arc::new(cometa_core::detect::SafeDetector::new(
                     cometa_core::detect::load_detector(self.settings.fauna_model),
-                )))
-            }))
+                ))]
+            } else {
+                specs
+                    .iter()
+                    .map(|(sp, path)| {
+                        Arc::new(cometa_core::detect::SafeDetector::new(
+                            cometa_core::detect::OnnxDetector::from_spec(sp, path.clone()),
+                        )) as Arc<dyn cometa_core::detect::Detector>
+                    })
+                    .collect()
+            };
+            Arc::new(cometa_core::detect::DetectionService::new(
+                frames, detectores,
+            ))
         };
         let pos = self.detect_position.clone();
         *svc.position_provider.lock().unwrap() = Some(Arc::new(move || {

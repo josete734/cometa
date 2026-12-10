@@ -81,10 +81,11 @@ impl CaptureSource {
                 .map_err(|err| format!("no se pudo arrancar la captura: {err}"))?,
         );
         #[cfg(not(feature = "ffmpeg"))]
-        let handle = {
+        {
             let _ = (device, worker, s, f, e, le);
-            return Err("esta build no incluye ffmpeg".into());
-        };
+            Err("esta build no incluye ffmpeg".into())
+        }
+        #[cfg(feature = "ffmpeg")]
         Ok(Self {
             stop,
             frames,

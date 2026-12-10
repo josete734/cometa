@@ -2,7 +2,7 @@
 
 <h1>Cometa</h1>
 
-**Pilota un DJI Neo desde tu PC — 1080p30 HEVC, sin DJI Fly.**
+**Pilota un Drone desde tu PC — 1080p30 HEVC, sin DJI Fly.**
 
 Rust · egui · Windows / macOS / Linux
 
@@ -19,7 +19,7 @@ Rust · egui · Windows / macOS / Linux
 
 ---
 
-**Cometa** es un controlador y visor en vivo para el **DJI Neo 1** escrito en
+**Cometa** es un controlador y visor en vivo para **dron** escrito en
 **Rust**. Empareja por BLE, entra en la Wi-Fi oculta del dron, decodifica el
 vídeo HEVC 1080p30 y lo pinta con un HUD de vuelo sobre egui — todo en un solo
 ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.

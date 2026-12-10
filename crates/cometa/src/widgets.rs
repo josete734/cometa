@@ -681,10 +681,10 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
     let s = size / 2.0;
     let c = center;
     // Silueta: punta arriba a la derecha, quilla abajo, ala izquierda corta.
-    let top = c + Vec2::new(1.35 * s, -1.0 * s);
+    let top = c + Vec2::new(1.35 * s, -s);
     let right = c + Vec2::new(0.95 * s, -0.10 * s);
     let bottom = c + Vec2::new(-0.10 * s, 1.0 * s);
-    let left = c + Vec2::new(-1.0 * s, -0.10 * s);
+    let left = c + Vec2::new(-s, -0.10 * s);
     let cross = c + Vec2::new(0.05 * s, -0.18 * s);
 
     let edge = Stroke::new((size / 26.0).max(0.7), G0);

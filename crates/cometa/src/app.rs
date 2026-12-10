@@ -167,6 +167,11 @@ pub struct CometaApp {
     pub crsf_arm_channel: u8,
     /// Puertos serie detectados, refrescados al abrir CONEXIÓN.
     pub crsf_ports: Vec<(String, String)>,
+    /// Capturadora HDMI-USB (vídeo de un VRX externo) y su lista de dispositivos.
+    pub capture: Option<cometa_core::drivers::capture::CaptureSource>,
+    pub capture_device: String,
+    pub capture_devices: Vec<(String, String)>,
+    pub capture_worker: Option<Arc<cometa_core::video::VideoWorker>>,
     pub dry: bool,
     pub gimbal_target: f64,
     gimbal_dragging: bool,
@@ -353,6 +358,10 @@ impl CometaApp {
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
             crsf_arm_channel: 5,
             crsf_ports: Vec::new(),
+            capture: None,
+            capture_device: String::new(),
+            capture_devices: Vec::new(),
+            capture_worker: None,
             dry,
             gimbal_target: -15.0,
             gimbal_dragging: false,
@@ -2044,8 +2053,59 @@ impl CometaApp {
     fn video_worker(&self) -> Option<Arc<VideoWorker>> {
         if let Some(d) = &self.demo {
             Some(d.worker.clone())
+        } else if let Some(w) = &self.capture_worker {
+            // El VRX externo entra por el mismo frame_slot: HUD, FAUNA y REC
+            // funcionan encima sin saber de dónde viene la imagen.
+            Some(w.clone())
         } else {
             self.controller.shared().map(|sh| sh.worker.clone())
+        }
+    }
+
+    /// Abre o cierra la capturadora HDMI-USB del VRX externo.
+    pub fn toggle_capture(&mut self, device: String, on: bool) {
+        if !on {
+            if let Some(mut c) = self.capture.take() {
+                c.stop();
+            }
+            if let Some(w) = self.capture_worker.take() {
+                w.stop();
+            }
+            self.video_tex = None;
+            self.video_src = None;
+            self.toast("Capturadora cerrada", Tone::Quiet);
+            return;
+        }
+        if device.trim().is_empty() {
+            self.toast("Elige un dispositivo de vídeo primero", Tone::Warn);
+            return;
+        }
+        if let Some(mut c) = self.capture.take() {
+            c.stop();
+        }
+        if let Some(w) = self.capture_worker.take() {
+            w.stop();
+        }
+        let worker = Arc::new(VideoWorker::new(
+            |stats| Box::new(cometa_core::video::NullDecoder { stats }),
+            4,
+        ));
+        worker.start();
+        match cometa_core::drivers::capture::CaptureSource::start(device.clone(), worker.clone()) {
+            Ok(src) => {
+                self.capture = Some(src);
+                self.capture_worker = Some(worker);
+                self.video_tex = None;
+                self.video_src = None;
+                self.toast(format!("Capturadora abierta: {device}"), Tone::Ok);
+            }
+            Err(e) => {
+                worker.stop();
+                self.toast(
+                    format!("No se pudo abrir la capturadora: {e}"),
+                    Tone::Danger,
+                );
+            }
         }
     }
 
@@ -3803,6 +3863,9 @@ mod crsf_ui_tests {
     /// El baudios por defecto es el de ELRS, no un número inventado.
     #[test]
     fn default_baud_matches_elrs() {
-        assert_eq!(cometa_core::crsf::BAUD_DEFAULT, 420_000);
+        // 420 000 es el baud de Crossfire clásico; el firmware ELRS acepta
+        // 400k (hasta 250 Hz) y 921k (hasta 500 Hz). Comprobado en su código.
+        assert_eq!(cometa_core::crsf::BAUD_DEFAULT, 400_000);
+        assert_eq!(cometa_core::crsf::BAUD_FAST, 921_600);
     }
 }

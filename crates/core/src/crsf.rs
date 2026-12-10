@@ -19,8 +19,15 @@
 pub const SYNC: [u8; 2] = [0xC8, 0xEE];
 /// Tamaño máximo de una trama CRSF completa.
 pub const MAX_FRAME: usize = 64;
-/// Baudios por defecto de un módulo ELRS por su puerto serie/UART.
-pub const BAUD_DEFAULT: u32 = 420_000;
+/// Baudios del enlace de mando (UART del módulo ELRS).
+///
+/// **No son 420 000.** Ese valor es el de Crossfire clásico. El firmware ELRS
+/// solo acepta `400000` (hasta 250 Hz) o `921600` (hasta 500 Hz) entre otros;
+/// lo dice su propia tabla de baudios en `CRSFHandset.cpp`. Verificado el
+/// 2026-12-10 contra el código de ExpressLRS y la guía de BETAFPV.
+pub const BAUD_DEFAULT: u32 = 400_000;
+/// Alternativa para frecuencias de paquete altas (hasta 500 Hz).
+pub const BAUD_FAST: u32 = 921_600;
 
 pub const TYPE_GPS: u8 = 0x02;
 pub const TYPE_BATTERY: u8 = 0x08;

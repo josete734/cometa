@@ -175,3 +175,91 @@ búsqueda «elrs» o «betafpv».
   llegarán las estadísticas del enlace.
 - El nombre del puerto en Windows suele ser `COMx`; si el módulo expone un
   puerto CDC y aparece y desaparece, conviene BUSCAR con el módulo conectado.
+
+---
+
+# Preparar el vuelo con ELRS + VRX externo (compra dic-2026)
+
+Equipo comprado: **BETAFPV ELRS Micro TX 2.4 GHz 1 W** (mando) y **BETAFPV P1 HD
+VRX Standard** (vídeo, ArtLynk). Investigado y verificado el 2026-12-10 contra
+documentación oficial; lo no comprobado se marca como tal.
+
+## Lo primero: las dos compras no vuelan solas
+
+| Pieza | Para qué sirve | Qué falta |
+|---|---|---|
+| Micro TX 1 W | Enlace de mando CRSF | Un **receptor ELRS** en el dron y un FC Betaflight |
+| P1 HD VRX | Recibe **vídeo digital ArtLynk** y lo saca por mini-HDMI | El **P1 Air Unit HD VTX** en el dron (no comprado) |
+
+El **Neo no usa ninguna de las dos**: su control es Wi-Fi/SWUDP y su vídeo llega
+directo a Cometa por HEVC. Sigue volando como hasta hoy, sin tocar nada.
+
+## Cableado del Micro TX para hablar CRSF desde el PC
+
+Conector **JST-GH 1,25 mm de 3 pines**, rotulado en el manual como
+`GND, 5V, CRSF`. **Una sola línea de datos bidireccional** (half-duplex): la
+misma que usa la radio.
+
+- Adaptador USB-serie **TTL a 3,3 V** (CP210x preferido; FTDI/CH340 también),
+  8N1, **sin inversión**. Une TX y RX del adaptador al pin CRSF.
+- **Baudios: 400 000** (hasta 250 Hz) o **921 600** (hasta 500 Hz).
+  ⚠️ **420 000 es el baud de Crossfire clásico, NO de ELRS**: el firmware ELRS
+  solo acepta su tabla (400k, 921k, 1.87M, 2.25M, 3.75M…). El código de Cometa
+  ya usa 400k por defecto.
+- Alimentación: 5–12 V. El pin de 5 V del conector sirve; para 1 W conviene una
+  fuente estable de ~2 A. **Nunca 3S o más por XT30** (el manual dice que se
+  daña la alimentación de forma permanente).
+- **Nunca enciendas sin la antena puesta**: se quema la etapa de potencia.
+- El **USB-C** del módulo es para firmware. Puede que también exponga el UART
+  (se usa así para flashear y para MAVLink), pero **no está documentado para
+  CRSF de mando**: pruébalo antes de soldar nada. Puerta de entrada: el
+  apartado «Enlace ELRS» de CONEXIÓN en Cometa.
+
+## Vídeo del P1 HD VRX en Cometa
+
+El VRX **no habla con el PC**: su salida es **mini-HDMI**. Para verlo en Cometa:
+
+1. VRX por mini-HDMI a una **capturadora HDMI-USB** (UVC: Windows la ve como
+   cámara, sin drivers). Recomendadas por latencia medida: UGREEN MS2130
+   (~20–25 ms, 30–60 €) o Elgato HD60 X (~134–200 €). Evita capturadoras
+   USB 2.0: caen a 1080p30.
+2. En Cometa: **AJUSTES → busca «capturadora» → BUSCAR → ABRIR VÍDEO EXTERNO**.
+3. La imagen entra por el mismo canal que el vídeo del Neo, así que el HUD, la
+   detección FAUNA y la grabación funcionan encima.
+
+**Sé honesto con el retardo.** El VRX declara ~60 ms de cristal a cristal
+(mediciones independientes: 65–80 ms) y la capturadora añade 20–65 ms más el
+render del PC. Total, **por encima de 100 ms**: vale para una segunda pantalla,
+para el HUD, la detección y grabar; **no para pilotar**. Las gafas siguen siendo
+el pilotaje.
+
+**Rango:** la ficha oficial dice >400 m. El P1 Air Unit real transmite a
+**200 mW** (CE: <25 mW), con 1080p60 y ~60 ms. No esperes los 5 km de la ficha
+de marketing.
+
+## Firmware, antes de volar
+
+- **Micro TX**: ExpressLRS oficial (target `BETAFPV 2.4GHz 1W Micro TX`), por
+  USB con los DIP 1-2 en ON o por WiFi. TX y receptor deben estar en la *misma*
+  versión mayor o no hacen bind.
+- **VRX + Air Unit**: deben coincidir; la pareja de BETAFPV pide ≥ 2.1.3 y
+  **V2 no es compatible con V1**.
+
+## FC Betaflight (cuando llegue el dron)
+
+Cometa ya trae el driver MSP, pero **no ha visto hardware**. Lo verificado en
+la documentación:
+
+- No existe comando MSP de «despegar»: se arma poniendo el **AUX de ARM** por
+  `MSP_SET_RAW_RC`, y el despegue es subir gas. No hay despegue automático.
+- Si el companion deja de enviar, Betaflight hace **Stage 1** (~150 ms) y
+  **Stage 2** (1,5 s): DROP (cae) o AUTO-LAND, según configuración. En modo
+  «MSP override» con receptor real, según versión: 4.5.x mantiene el último
+  valor indefinidamente (malo), 2026.6+ devuelve el control al receptor a los
+  300 ms.
+- El OSD se ve por el Air Unit con **MSP DisplayPort en modo canvas**.
+
+## Aviso legal
+
+AESA: nada de volar en España hasta tener el registro de operador y la
+categoría abierta resueltos. Esto es hardware de banco hasta entonces.

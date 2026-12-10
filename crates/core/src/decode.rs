@@ -33,6 +33,12 @@ use ffmpeg_next as ffmpeg;
 #[cfg(feature = "ffmpeg")]
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
 
+/// Inicializa ffmpeg una sola vez. Público para la fuente de captura.
+#[cfg(feature = "ffmpeg")]
+pub fn init_ffmpeg_public() {
+    init_ffmpeg();
+}
+
 #[cfg(feature = "ffmpeg")]
 fn init_ffmpeg() {
     FFMPEG_INIT.call_once(|| {

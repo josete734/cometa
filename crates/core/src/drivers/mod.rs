@@ -9,6 +9,8 @@
 //! con [`crate::driver::DriverSession`].
 
 pub mod betaflight;
+#[cfg(feature = "ffmpeg")]
+pub mod capture;
 pub mod crsf;
 pub mod mavlink;
 pub mod neo;

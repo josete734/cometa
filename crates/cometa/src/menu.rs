@@ -682,7 +682,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 6] = [
+    let groups: [SettingsGroup; 7] = [
         (
             "perfil presets primeros vuelos fauna bosque guardar perfil",
             settings_profiles,
@@ -703,6 +703,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "elrs crsf crossfire módulo enlace serie puerto arm betafpv 2.4 elrs externo",
             settings_elrs,
+        ),
+        (
+            "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura",
+            settings_capture,
         ),
         (
             "sesión administrar salir logs carpeta atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
@@ -1098,6 +1102,99 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
 /// botones y en la tira del pie, así que había que memorizarlos. Una tabla
 /// consultable, buscable desde el buscador de AJUSTES.
+/// Vídeo de un VRX externo (p. ej. P1 HD VRX por mini-HDMI) a través de una
+/// capturadora HDMI-USB. Es una segunda pantalla: aporta imagen a Cometa (HUD,
+/// detección, grabación), no sirve para pilotar por su retardo.
+fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
+    if !cfg!(feature = "core-ffmpeg") {
+        ui.label(
+            egui::RichText::new("Esta build no incluye ffmpeg: no puede abrir una capturadora.")
+                .font(proportional(FONT_SMALL))
+                .color(AMB),
+        );
+        return;
+    }
+    widgets::section(ui, "Vídeo externo (capturadora HDMI)", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "Imagen de un VRX por HDMI a través de una capturadora USB. Llega con \
+                 retardo: sirve para el HUD, la detección y la grabación, no para pilotar.",
+            )
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        if app.capture_devices.is_empty() {
+            app.capture_devices = cometa_core::drivers::capture::candidates();
+        }
+        ui.horizontal(|ui| {
+            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) * 0.6;
+            egui::ComboBox::from_id_salt("capture_device")
+                .selected_text(if app.capture_device.is_empty() {
+                    "elegir capturadora"
+                } else {
+                    &app.capture_device
+                })
+                .width(w)
+                .show_ui(ui, |ui| {
+                    for (name, label) in app.capture_devices.clone() {
+                        ui.selectable_value(
+                            &mut app.capture_device,
+                            name.clone(),
+                            format!("{name} · {label}"),
+                        );
+                    }
+                });
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, CONTROL_H_SM),
+                "BUSCAR",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.capture_devices = cometa_core::drivers::capture::candidates();
+            }
+        });
+        let on = app.capture.is_some();
+        let (label, sub, kind) = if on {
+            ("CERRAR VÍDEO EXTERNO", "vuelve al del dron", Kind::Ghost)
+        } else {
+            ("ABRIR VÍDEO EXTERNO", "capturadora USB", Kind::Normal)
+        };
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H),
+            label,
+            sub,
+            kind,
+            12.0,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            let dev = app.capture_device.clone();
+            app.toggle_capture(dev, !on);
+        }
+        if let Some(src) = &app.capture {
+            let err = src.last_error();
+            let txt = if err.is_empty() {
+                format!("{} frames capturados", src.frames())
+            } else {
+                format!("sin señal · {err}")
+            };
+            ui.label(
+                egui::RichText::new(txt)
+                    .font(proportional(FONT_SMALL))
+                    .color(if err.is_empty() { GRN } else { AMB }),
+            );
+        }
+    });
+}
 fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Enlace ELRS (módulo CRSF)", |ui| {
         ui.label(

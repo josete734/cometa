@@ -207,10 +207,6 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             CheckState::Info,
         ),
         (
-            "DJI Fly cerrado; el móvil sin Wi-Fi ni Bluetooth".to_string(),
-            CheckState::Info,
-        ),
-        (
             "Autorizando por Bluetooth".to_string(),
             if states[0].1 {
                 CheckState::Ok
@@ -300,20 +296,19 @@ pub fn cold_recovery_steps(no_ip: bool) -> Vec<(String, CheckState)> {
     }
     vec![
         (
-            "1. Con el Neo encendido, abre DJI Fly hasta ver imagen".to_string(),
-            CheckState::Info,
-        ),
-        ("2. Sal de DJI Fly".to_string(), CheckState::Info),
-        (
-            "3. Apaga Wi-Fi y Bluetooth del móvil".to_string(),
+            "1. Apaga Wi-Fi y Bluetooth del móvil".to_string(),
             CheckState::Info,
         ),
         (
-            "4. Pulsa REINTENTAR BLUETOOTH".to_string(),
+            "2. Pulsa REINTENTAR BLUETOOTH".to_string(),
             CheckState::Warn,
         ),
         (
-            "5. Si lo pide, mantén el botón del Neo 2-3 s".to_string(),
+            "3. Mantén el botón del Neo 2-3 s si lo pide".to_string(),
+            CheckState::Info,
+        ),
+        (
+            "4. Si vuelve a fallar, reinicia el Neo y espera 20 s".to_string(),
             CheckState::Info,
         ),
     ]
@@ -750,8 +745,8 @@ mod tests {
         let states = pipeline_states(Some(&snap), "demo", true);
         assert!(states.iter().all(|(_, ok)| *ok), "{states:?}");
         let items = checklist_items(Some(&snap), "demo");
-        assert_eq!(items.len(), 8);
-        assert_eq!(items[7].1, CheckState::Ok); // vídeo sincronizado
+        assert_eq!(items.len(), 7, "la fila de DJI Fly salió del checklist");
+        assert_eq!(items[6].1, CheckState::Ok); // vídeo sincronizado
         assert!(!cold_recovery_required(Some(&snap)));
     }
 
@@ -763,7 +758,7 @@ mod tests {
         assert!(cold_recovery_required(Some(&snap)));
         snap.flew_this_session = true;
         assert!(!cold_recovery_required(Some(&snap)));
-        assert_eq!(cold_recovery_steps(false).len(), 5);
+        assert_eq!(cold_recovery_steps(false).len(), 4);
         assert!(cold_recovery_steps(true)[1].0.contains("SOLO UDP"));
     }
 

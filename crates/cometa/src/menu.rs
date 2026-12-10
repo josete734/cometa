@@ -1283,10 +1283,35 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
             ui.label(
-                egui::RichText::new("420000 baudios")
-                    .font(mono(FONT_LABEL))
-                    .color(DIM),
+                egui::RichText::new("baudios")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
             );
+            // 420k es Crossfire clásico; el firmware ELRS acepta 400k y 921k.
+            for (baud, label) in [
+                (cometa_core::crsf::BAUD_DEFAULT, "400k"),
+                (cometa_core::crsf::BAUD_FAST, "921k"),
+            ] {
+                let kind = if app.crsf_baud == baud {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                };
+                if widgets::touch(
+                    ui,
+                    Vec2::new(64.0, CONTROL_H_SM),
+                    label,
+                    "",
+                    kind,
+                    11.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.crsf_baud = baud;
+                }
+            }
         });
         let port = if app.crsf_port.is_empty() {
             app.crsf_ports

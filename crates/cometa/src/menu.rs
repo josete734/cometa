@@ -1112,6 +1112,11 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
         // el registro serie en cada dibujado es caro y no aporta nada.
         if app.crsf_ports.is_empty() {
             app.crsf_ports = cometa_core::drivers::crsf::candidates();
+            // Preselección: si hay un solo puerto, es casi seguro el módulo.
+            // Sin esto el selector decía «detectar puerto» aunque existiera uno.
+            if app.crsf_port.is_empty() && app.crsf_ports.len() == 1 {
+                app.crsf_port = app.crsf_ports[0].0.clone();
+            }
         }
         ui.horizontal(|ui| {
             let w = (ui.available_width().max(12.0) - 6.0).max(0.0) * 0.6;

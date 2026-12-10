@@ -160,3 +160,41 @@ fn a_silent_module_is_cut_off_instead_of_being_steered_blind() {
         "sin telemetría el enlace debe cerrarse, no seguir mandando órdenes"
     );
 }
+
+#[test]
+fn link_statistics_reach_the_snapshot() {
+    // Este test existe porque `stats` se quedó fija en el valor por defecto y
+    // la UI habría mostrado «ELRS 0 % · 0 dBm» eternamente sin que nada fallara.
+    let (mut module_side, driver_side) = pair();
+    let (_session, shared, stop) = session_and_shared(false);
+    let h = run(shared.clone(), stop.clone(), driver_side);
+
+    // 0x14 ELRS: rssi 62 (=-62 dBm), LQ 97 %, SNR 8, antena 0, modo 1,
+    // potencia 3 (100 mW), downlink rssi, downlink LQ 88, SNR 5, ant2.
+    let mut payload = vec![62, 97, 8, 0, 1, 3, 0];
+    payload.extend_from_slice(&[70, 88, 5, 0]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut ok = false;
+    while Instant::now() < deadline {
+        let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
+        let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &payload));
+        std::thread::sleep(Duration::from_millis(40));
+        let s = shared.snapshot.lock().unwrap().clone();
+        if s.stage == Stage::Live && s.status_text.contains("97") && s.status_text.contains("-62") {
+            ok = true;
+            break;
+        }
+    }
+    stop.store(true, Ordering::SeqCst);
+    let _ = h.join();
+    let snap = shared.snapshot.lock().unwrap().clone();
+    assert!(
+        ok,
+        "el estado debe reflejar LQ y RSSI del módulo, y decía: {}",
+        snap.status_text
+    );
+    assert!(
+        snap.link_health.is_some(),
+        "debe publicarse la salud del enlace"
+    );
+}

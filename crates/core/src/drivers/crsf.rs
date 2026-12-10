@@ -418,7 +418,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
 ) {
     let t0 = Instant::now();
     let mut last_rx: Option<Instant> = None;
-    let stats = crsf::LinkStats::default();
+    let mut stats = crsf::LinkStats::default();
     let mut parser = crsf::Parser::new();
     let mut land_hold = false;
 
@@ -435,6 +435,13 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                     rx_packets.fetch_add(1, Ordering::Relaxed);
                     last_rx = Some(now);
                     for pkt in parser.push(&buf[..n]) {
+                        // Las estadísticas de enlace son estado del módulo, no
+                        // telemetría del dron: se guardan aquí y se publican.
+                        if pkt.ftype == crsf::TYPE_LINK_STATS {
+                            if let Some(st) = crsf::decode_link_stats(&pkt.payload) {
+                                stats = st;
+                            }
+                        }
                         ingest(shared, &pkt);
                     }
                 }
@@ -541,6 +548,8 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) {
                 });
             }
         }
+        // Las estadísticas las consume el lazo (no van al snapshot directamente).
+        crsf::TYPE_LINK_STATS => {}
         crsf::TYPE_GPS => {
             if let Some((lat, lon, sats, alt)) = crsf::decode_gps(&pkt.payload) {
                 let mut osd = s.osd.take().unwrap_or_else(neutral_osd);
@@ -579,6 +588,21 @@ fn publish_crsf(
     if live {
         s.stage = Stage::Live;
         s.status_text = format!("ELRS {:.0} % · {} dBm", stats.uplink_lq, stats.rssi_dbm());
+        // Salud del enlace con los datos que este transporte sí tiene: edad de
+        // la última trama y calidad del módulo (LQ) como si fuera la cadencia.
+        // Sin vídeo: los campos de vídeo/cola van a 0 a propósito.
+        s.link_health = Some(crate::link_health::LinkHealth::evaluate(
+            s.link_age_s,
+            Some(stats.uplink_lq as f32),
+            None,
+            1, // hay enlace: no es «vídeo a cero»
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
     } else {
         s.stage = Stage::Connecting;
         s.status_text = "CRSF: esperando tramas del módulo".into();

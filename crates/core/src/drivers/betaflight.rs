@@ -742,14 +742,7 @@ fn run_engine(
 
     // Shutdown: solo desarmar si el FC ya está desarmado/en tierra. Desarmar al
     // salir con el FC armado cortaría motores en pleno vuelo.
-    let safe = shared
-        .snapshot
-        .lock()
-        .unwrap()
-        .osd
-        .as_ref()
-        .map(|o| !o.motors_running())
-        .unwrap_or(false);
+    let safe = disarm_is_safe(shared.snapshot.lock().unwrap().osd.as_ref());
     if safe {
         let _ = disarm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets);
     } else {
@@ -865,6 +858,12 @@ fn arm_via_aux(
 }
 
 /// Desarmar: throttle abajo + AUX ARM abajo. También en el shutdown del engine.
+/// ¿Se puede desarmar al cerrar? Solo sin motores en marcha. Sin OSD
+/// (telemetría nunca recibida) tampoco: ante la duda no se manda un disarm.
+fn disarm_is_safe(osd: Option<&Osd>) -> bool {
+    osd.map(|o| !o.motors_running()).unwrap_or(false)
+}
+
 fn disarm_via_aux(
     port: &mut dyn serialport::SerialPort,
     is_v2: bool,
@@ -984,3 +983,24 @@ fn publish(
 #[cfg(test)]
 #[path = "betaflight_mock.rs"]
 mod tests;
+
+#[cfg(test)]
+mod disarm_tests {
+    use super::*;
+
+    /// Al cerrar con el FC armado NO se manda disarm: cortaría motores en el
+    /// aire. Es la diferencia entre cerrar la app y matar un vuelo.
+    #[test]
+    fn never_disarms_while_flying() {
+        let mut osd = crate::flight::decode_osd(&[0u8; 39]).expect("39 bytes válidos");
+        osd.motor_on = true;
+        assert!(!disarm_is_safe(Some(&osd)), "armado: no desarmar");
+
+        osd.motor_on = false;
+        osd.in_air = false;
+        assert!(disarm_is_safe(Some(&osd)), "en tierra: se puede desarmar");
+
+        // Sin telemetría no se asume nada.
+        assert!(!disarm_is_safe(None));
+    }
+}

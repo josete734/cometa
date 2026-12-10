@@ -11,6 +11,7 @@ pub mod cred_usb;
 pub mod crsf;
 pub mod decode;
 pub mod demo;
+pub mod demo_video;
 pub mod detect;
 pub mod driver;
 pub mod drivers;

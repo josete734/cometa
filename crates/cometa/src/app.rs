@@ -84,6 +84,8 @@ pub struct DemoState {
     pub snapshot: Snapshot,
     pub worker: Arc<VideoWorker>,
     last_push: Instant,
+    /// Reproduce un vídeo de verdad (o patrón si no hay) en el frame_slot.
+    pub video: Option<cometa_core::demo_video::DemoVideo>,
 }
 
 pub struct AppOptions {
@@ -275,10 +277,18 @@ impl CometaApp {
             }
             snap.dry = dry;
             snapshot = snap.clone();
+            // COMETA_DEMO_VIDEO apunta a un fichero que se reproduce en bucle:
+            // el demo deja de ser un degradado y enseña imagen de verdad.
+            let video_path = std::env::var("COMETA_DEMO_VIDEO").unwrap_or_default();
+            let video = Some(cometa_core::demo_video::DemoVideo::start(
+                video_path,
+                worker.clone(),
+            ));
             Some(DemoState {
                 snapshot: snap,
                 worker,
                 last_push: Instant::now() - Duration::from_millis(40),
+                video,
             })
         } else {
             None
@@ -2148,8 +2158,33 @@ impl CometaApp {
         }
     }
 
+    /// Cambia el vídeo de la demo sin reiniciar la app.
+    pub fn set_demo_video(&mut self, path: String) {
+        let Some(demo) = &mut self.demo else { return };
+        if let Some(mut v) = demo.video.take() {
+            v.stop();
+        }
+        demo.video = Some(cometa_core::demo_video::DemoVideo::start(
+            path.clone(),
+            demo.worker.clone(),
+        ));
+        self.toast(
+            if path.is_empty() {
+                "Demo: patrón animado".to_string()
+            } else {
+                format!("Demo: reproduciendo {path}")
+            },
+            Tone::Info,
+        );
+    }
+
     fn pump_demo(&mut self, rect: Rect) {
         let Some(demo) = &mut self.demo else { return };
+        // Con reproductor de vídeo, la imagen la escribe su hilo: aquí no se
+        // pinta el degradado o taparía cada frame del vídeo.
+        if demo.video.is_some() {
+            return;
+        }
         if demo.last_push.elapsed() < Duration::from_millis(33) {
             return;
         }

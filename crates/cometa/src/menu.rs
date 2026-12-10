@@ -757,7 +757,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 7] = [
+    let groups: [SettingsGroup; 8] = [
         (
             "perfil presets primeros vuelos fauna bosque guardar perfil",
             settings_profiles,
@@ -782,6 +782,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura",
             settings_capture,
+        ),
+        (
+            "demo vídeo stock prueba simulada comprobar banco",
+            settings_demo,
         ),
         (
             "sesión administrar salir logs carpeta atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
@@ -1190,6 +1194,81 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
 /// botones y en la tira del pie, así que había que memorizarlos. Una tabla
 /// consultable, buscable desde el buscador de AJUSTES.
+/// Modo demo: vídeo de stock + sesión simulada para comprobar la app de un
+/// vistazo sin dron. Solo aparece cuando ya hay una demo cargada.
+fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Modo demo", |ui| {
+        if app.demo.is_none() {
+            ui.label(
+                egui::RichText::new(
+                    "Arranca con --demo para comprobar la app sin dron. Aquí puedes \
+                     cambiar el vídeo que se reproduce.",
+                )
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+            return;
+        }
+        ui.label(
+            egui::RichText::new(
+                "Reproduce un vídeo en bucle con el HUD, la visión y la grabación \
+                 encima: sirve para comprobar que todo funciona sin hardware.",
+            )
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        ui.horizontal(|ui| {
+            let actual = app
+                .demo
+                .as_ref()
+                .and_then(|d| d.video.as_ref().map(|v| v.path.clone()))
+                .unwrap_or_default();
+            ui.label(
+                egui::RichText::new(if actual.is_empty() {
+                    "patrón animado".to_string()
+                } else {
+                    actual
+                })
+                .font(mono(FONT_LABEL))
+                .color(MUT),
+            );
+            if widgets::touch(
+                ui,
+                Vec2::new(150.0, CONTROL_H_SM),
+                "ELEGIR VÍDEO…",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("vídeo", &["mp4", "mkv", "mov", "hevc", "webm"])
+                    .pick_file()
+                {
+                    app.set_demo_video(p.display().to_string());
+                }
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, CONTROL_H_SM),
+                "QUITAR",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.set_demo_video(String::new());
+            }
+        });
+    });
+}
+
 /// Vídeo de un VRX externo (p. ej. P1 HD VRX por mini-HDMI) a través de una
 /// capturadora HDMI-USB. Es una segunda pantalla: aporta imagen a Cometa (HUD,
 /// detección, grabación), no sirve para pilotar por su retardo.

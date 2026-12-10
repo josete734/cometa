@@ -952,6 +952,75 @@ impl crate::driver::DriverSession for Session {
     fn request_gimbal_abs(&self, pitch_deg: f64) {
         Session::request_gimbal_abs(self, pitch_deg)
     }
+
+    // Delegación pura de las acciones que la UI ya llamaba en el tipo concreto.
+    fn set_dry(&self, dry: bool) {
+        Session::set_dry(self, dry)
+    }
+
+    fn set_ui_modal(&self, modal: bool) {
+        Session::set_ui_modal(self, modal)
+    }
+
+    fn set_gain(&self, gain: f64) {
+        Session::set_gain(self, gain)
+    }
+
+    fn set_safety(
+        &self,
+        batt_land_soc: Option<u8>,
+        geofence_alt_m: Option<f64>,
+        geofence_dist_m: Option<f64>,
+        geofence_land: Option<bool>,
+    ) {
+        Session::set_safety(
+            self,
+            batt_land_soc,
+            geofence_alt_m,
+            geofence_dist_m,
+            geofence_land,
+        )
+    }
+
+    fn set_gps_gate(&self, min_sats: u8, stable_s: f64) {
+        Session::set_gps_gate(self, min_sats, stable_s)
+    }
+
+    fn set_allow_no_gps_flight(&self, allow: bool) {
+        Session::set_allow_no_gps_flight(self, allow)
+    }
+
+    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+        Session::set_control_profile(self, expo, invert, mode, deadzone)
+    }
+
+    fn set_telemetry_csv(&self, path: Option<std::path::PathBuf>) {
+        Session::set_telemetry_csv(self, path)
+    }
+
+    fn set_record_path(&self, path: Option<std::path::PathBuf>) -> bool {
+        Session::set_record_path(self, path)
+    }
+
+    fn set_capture(&self, path: Option<std::path::PathBuf>) {
+        Session::set_capture(self, path)
+    }
+
+    fn request_force_land(&self) {
+        Session::request_force_land(self)
+    }
+
+    fn toggle_sport(&self) {
+        Session::toggle_sport(self)
+    }
+
+    fn drain_dpad(&self) -> Vec<String> {
+        Session::drain_dpad(self)
+    }
+
+    fn request_keyframe(&self) {
+        Session::request_keyframe(self)
+    }
 }
 
 /// Fábrica del driver Neo 1: crea la sesión real (mismo camino de siempre).
@@ -2090,6 +2159,19 @@ impl Engine {
 
             self.guard("wlm", |e| e.step_wlm(now));
             self.guard("acciones", |e| e.process_pending_actions(now));
+            // La cola de vídeo tiró un GOP: sin pedir keyframe el decoder sigue
+            // roto. Se pide aquí, en el hilo del engine, no en el de RX.
+            if self.sh.worker.needs_keyframe.swap(false, Ordering::SeqCst) {
+                let dseq = self.next_dseq();
+                if self
+                    .link
+                    .send(&wifi_keyframe_request(dseq, self.st.kf_ssfn), true)
+                    .is_some()
+                {
+                    self.st.kf_ssfn = self.st.kf_ssfn.wrapping_add(1);
+                    self.log("[video] cola descartó un GOP: keyframe pedido");
+                }
+            }
             let now = Instant::now();
             self.guard("diagnóstico", |e| e.diagnostics(now));
             self.guard("reconexión", |e| {

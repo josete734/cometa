@@ -8,6 +8,7 @@
 pub mod ble;
 pub mod cred;
 pub mod cred_usb;
+pub mod crsf;
 pub mod decode;
 pub mod demo;
 pub mod detect;

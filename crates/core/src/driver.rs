@@ -90,6 +90,63 @@ pub trait DriverSession: Send {
 
     /// Gimbal absoluto en grados (-90 = abajo), si `gimbal`.
     fn request_gimbal_abs(&self, _pitch_deg: f64) {}
+
+    // --- Acciones que la UI ya llama en el Neo. Todas con default vacío: un
+    // driver que no las soporte no rompe el build y la UI comprueba
+    // `Capabilities` antes de ofrecerlas. ---
+
+    /// SEGURO (sin control de vuelo).
+    fn set_dry(&self, _dry: bool) {}
+
+    /// Avisa de un diálogo/menú abierto: bloquea acciones del mando.
+    fn set_ui_modal(&self, _modal: bool) {}
+
+    /// Ganancia base del mando (0.1..1.0).
+    fn set_gain(&self, _gain: f64) {}
+
+    /// Límites de seguridad: batería de aterrizaje y geocerca.
+    fn set_safety(
+        &self,
+        _batt_land_soc: Option<u8>,
+        _geofence_alt_m: Option<f64>,
+        _geofence_dist_m: Option<f64>,
+        _geofence_land: Option<bool>,
+    ) {
+    }
+
+    /// Gate GPS de despegue (sats mínimos y ventana de estabilidad).
+    fn set_gps_gate(&self, _min_sats: u8, _stable_s: f64) {}
+
+    /// Permite despegar sin GPS/home tras confirmación del piloto.
+    fn set_allow_no_gps_flight(&self, _allow: bool) {}
+
+    /// Perfil de respuesta del mando (expo, inversiones, modo y zona muerta).
+    fn set_control_profile(&self, _expo: f64, _invert: [bool; 4], _mode: u8, _deadzone: f64) {}
+
+    /// Volcado CSV de telemetría a un fichero (None lo para).
+    fn set_telemetry_csv(&self, _path: Option<std::path::PathBuf>) {}
+
+    /// Ruta de grabación del stream crudo (None la para).
+    fn set_record_path(&self, _path: Option<std::path::PathBuf>) -> bool {
+        false
+    }
+
+    /// Captura de enlace (pcap) a un fichero (None la para).
+    fn set_capture(&self, _path: Option<std::path::PathBuf>) {}
+
+    /// ATERRIZAR YA: descenso forzado.
+    fn request_force_land(&self) {}
+
+    /// SPORT / NORMAL.
+    fn toggle_sport(&self) {}
+
+    /// Pedir un keyframe al vídeo (solo tiene sentido con `video_stream`).
+    fn request_keyframe(&self) {}
+
+    /// Eventos del D-pad acumulados por el mando.
+    fn drain_dpad(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Verificación del contrato en tiempo de compilación: el driver Neo lo cumple

@@ -9,12 +9,14 @@
 //! con [`crate::driver::DriverSession`].
 
 pub mod betaflight;
+pub mod crsf;
 pub mod mavlink;
 pub mod neo;
 pub mod test_driver;
 
 pub use crate::driver::{Capabilities, DriverSession, DroneDriver};
 pub use betaflight::BetaflightDriver;
+pub use crsf::CrsfDriver;
 pub use mavlink::MavlinkDriver;
 pub use neo::{NeoDriver, Session};
 pub use test_driver::TestDriver;

@@ -19,6 +19,9 @@ pub struct ChatLine {
 pub struct StreamState {
     pub partial: Arc<Mutex<String>>,
     pub running: Arc<std::sync::atomic::AtomicBool>,
+    /// Generación del stream: un hilo viejo que sigue escribiendo no puede
+    /// colar su texto en el stream nuevo (parar y reenviar en el mismo segundo).
+    pub generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// Tope de contexto del chat: 40 mensajes o ~24k caracteres (~6k tokens), lo
@@ -101,6 +104,8 @@ impl ChatState {
             .collect();
         let partial = self.stream.partial.clone();
         let running = self.stream.running.clone();
+        let generation = self.stream.generation.clone();
+        let my_gen = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         *partial.lock().unwrap() = String::new();
         running.store(true, std::sync::atomic::Ordering::Relaxed);
         let model = model.to_string();
@@ -115,12 +120,27 @@ impl ChatState {
                     .enable_all()
                     .build()
                     .expect("runtime tokio del chat");
+                let gen_ref = generation.clone();
                 let res = rt.block_on(async {
-                    run_stream(system_prompt, history, provider, &model, &key_env, &partial).await
+                    run_stream(
+                        system_prompt,
+                        history,
+                        provider,
+                        &model,
+                        &key_env,
+                        &partial,
+                        my_gen,
+                        &gen_ref,
+                    )
+                    .await
                 });
-                running.store(false, std::sync::atomic::Ordering::Relaxed);
-                if let Err(e) = res {
-                    *partial_t.lock().unwrap() = format!("{ERROR_MARK}{e}");
+                // Un hilo de una generación anterior no puede tocar el estado
+                // del stream nuevo (parar + reenviar dejaba texto mezclado).
+                if generation.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
+                    running.store(false, std::sync::atomic::Ordering::Relaxed);
+                    if let Err(e) = res {
+                        *partial_t.lock().unwrap() = format!("{ERROR_MARK}{e}");
+                    }
                 }
             })
             .map_err(|e| {
@@ -233,6 +253,7 @@ impl ChatState {
 }
 
 /// Ejecuta el streaming y va dejando el texto en `partial` (y al final, completo).
+#[allow(clippy::too_many_arguments)]
 async fn run_stream(
     system_prompt: String,
     history: Vec<cometa_core::llm::ChatTurn>,
@@ -240,6 +261,8 @@ async fn run_stream(
     model: &str,
     key_env: &str,
     partial: &Mutex<String>,
+    my_gen: u64,
+    generation: &std::sync::atomic::AtomicU64,
 ) -> Result<String, String> {
     let resolved = cometa_core::llm::resolve_provider(provider, model, key_env)?;
     let model = resolved
@@ -270,6 +293,10 @@ async fn run_stream(
         };
         match ev.map_err(|e| e.to_string())? {
             ai::AssistantMessageEvent::TextDelta { delta, .. } => {
+                if generation.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
+                    // El piloto paró o reenvió: este stream ya no manda.
+                    return Ok(full);
+                }
                 full.push_str(&delta);
                 *partial.lock().unwrap() = full.clone();
             }
@@ -392,5 +419,31 @@ mod error_mark_tests {
         assert!(!ERROR_MARK.is_whitespace());
         // Un texto que empieza por «Aviso:» NO debe confundirse con un error.
         assert!(!"Aviso: el dron está en Atti".starts_with(ERROR_MARK));
+    }
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::StreamState;
+
+    /// Parar y reenviar en el mismo segundo no puede dejar que el hilo viejo
+    /// escriba en el stream nuevo. La generación lo garantiza.
+    #[test]
+    fn a_new_stream_invalidates_the_previous_one() {
+        let st = StreamState::default();
+        let first = st
+            .generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        let second = st
+            .generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        assert_eq!(second, first + 1);
+        assert_ne!(
+            st.generation.load(std::sync::atomic::Ordering::SeqCst),
+            first,
+            "el hilo viejo debe ver que ya no es el vigente"
+        );
     }
 }

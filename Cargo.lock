@@ -670,6 +670,7 @@ dependencies = [
  "gilrs",
  "hidapi",
  "image",
+ "libc",
  "mavlink",
  "msp_protocol",
  "nusb",

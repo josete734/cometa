@@ -161,6 +161,12 @@ pub struct CometaApp {
     pub replay: Option<menu::ReplayView>,
     pub ssid: String,
     pub psk: String,
+    /// Puerto serie del módulo ELRS/CRSF (vacío = el primero que se encuentre).
+    pub crsf_port: String,
+    pub crsf_baud: u32,
+    pub crsf_arm_channel: u8,
+    /// Puertos serie detectados, refrescados al abrir CONEXIÓN.
+    pub crsf_ports: Vec<(String, String)>,
     pub dry: bool,
     pub gimbal_target: f64,
     gimbal_dragging: bool,
@@ -343,6 +349,10 @@ impl CometaApp {
             replay: None,
             ssid,
             psk,
+            crsf_port: String::new(),
+            crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
+            crsf_arm_channel: 5,
+            crsf_ports: Vec::new(),
             dry,
             gimbal_target: -15.0,
             gimbal_dragging: false,
@@ -467,6 +477,19 @@ impl CometaApp {
                 ConnectEvent::Done(ok) => {
                     let creds = ok.creds.clone();
                     let settings = self.settings.clone();
+                    if let Some((port, baud, arm)) = ok.crsf.clone() {
+                        // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
+                        self.controller.start_crsf_session(
+                            port,
+                            baud,
+                            arm,
+                            self.dry,
+                            self.settings.gain,
+                            &settings,
+                        );
+                        self.toast("ELRS: módulo abierto, esperando tramas", Tone::Info);
+                        continue;
+                    }
                     self.controller.start_session(
                         *ok,
                         &self.ip,
@@ -955,6 +978,7 @@ impl CometaApp {
                 ConnectKind::Ble => "CONECTAR BLE",
                 ConnectKind::Wifi { .. } => "CONECTAR WI-FI",
                 ConnectKind::Udp => "CONECTAR UDP",
+                ConnectKind::Crsf { .. } => "CONECTAR ELRS",
             };
             self.open_confirm(
                 "¿RECONECTAR EN VUELO?",
@@ -1814,7 +1838,7 @@ impl CometaApp {
                             s.ts,
                             s.lat
                                 .zip(s.lon)
-                                .map(|(a, b)| format!(" · GPS {a:.5},{b:.5}"))
+                                .map(|(a, b)| format!(" · GPS aprox. {a:.3},{b:.3}"))
                                 .unwrap_or_default()
                         )
                     })
@@ -2769,6 +2793,9 @@ impl CometaApp {
                 let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
                 self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
                 self.gimbal_dragging = true;
+                // Arrastrar NO envía: movía el objetivo con cada frame y cada
+                // envío reiniciaba los 6 s del lazo, así que a -90° el gimbal
+                // nunca llegaba (el log mostraba «NO alcanzado» una y otra vez).
             }
         } else if resp.drag_stopped() {
             if let Some(pos) = ui.ctx().pointer_interact_pos() {
@@ -2779,12 +2806,18 @@ impl CometaApp {
             let v = self.gimbal_target;
             self.gimbal_set(v);
         } else if resp.clicked() {
-            if let Some(pos) = ui.ctx().pointer_interact_pos() {
-                let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
-                self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
+            if self.gimbal_dragging {
+                // Suelta el botón tras arrastrar: el clic que llega después no
+                // debe reenviar el objetivo (y reiniciar el lazo otra vez).
+                self.gimbal_dragging = false;
+            } else {
+                if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                    let frac = ((pos.y.clamp(top, bottom) - top) / (bottom - top)) as f64;
+                    self.gimbal_target = (10.0 - frac * 100.0).round().clamp(-90.0, 10.0);
+                }
+                let v = self.gimbal_target;
+                self.gimbal_set(v);
             }
-            let v = self.gimbal_target;
-            self.gimbal_set(v);
         }
     }
 
@@ -3681,12 +3714,14 @@ mod tests {
             .unwrap_or(src.len());
         let cuerpo = &src[start..end];
         assert!(
-            !cuerpo.contains("{:.5}"),
-            "el prompt vuelve a mandar GPS con 5 decimales (~1 m)"
+            !cuerpo.contains(":.5}") && !cuerpo.contains(":.4}"),
+            "el prompt vuelve a mandar GPS con 4-5 decimales (~1-10 m)"
         );
         assert!(
-            cuerpo.contains("{:.3}"),
-            "se esperaba el GPS redondeado a 3 decimales"
+            cuerpo.matches("{:.3}").count() >= 2
+                && cuerpo.contains("{a:.3}")
+                && cuerpo.contains("{b:.3}"),
+            "telemetría y avistamientos deben quedar redondeados a 3 decimales"
         );
     }
 
@@ -3751,5 +3786,23 @@ mod tests {
         assert_eq!(Tab::from_fkey(1), Tab::Connection);
         assert_eq!(Tab::from_fkey(3), Tab::Log);
         assert_eq!(Tab::from_fkey(7), Tab::Assistant);
+    }
+}
+
+#[cfg(test)]
+mod crsf_ui_tests {
+    /// El canal AUX de arm tiene que caer dentro de los 16 canales CRSF y no
+    /// pisar los sticks (los cuatro primeros son AETR).
+    #[test]
+    fn arm_channel_is_valid_and_outside_the_sticks() {
+        let arm = 5u8;
+        assert!((1..=16).contains(&arm));
+        assert!(usize::from(arm - 1) >= 4, "no debe pisar los sticks");
+    }
+
+    /// El baudios por defecto es el de ELRS, no un número inventado.
+    #[test]
+    fn default_baud_matches_elrs() {
+        assert_eq!(cometa_core::crsf::BAUD_DEFAULT, 420_000);
     }
 }

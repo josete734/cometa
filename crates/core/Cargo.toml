@@ -57,3 +57,6 @@ oem_cp.workspace = true
 
 [dev-dependencies]
 futures-core = "0.3"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

@@ -377,6 +377,8 @@ pub struct VideoWorker {
     stop: Arc<AtomicBool>,
     pub stats: Arc<VideoStats>,
     pub queue_drops: Arc<AtomicU64>,
+    /// La cola descartó un GOP: el engine debe pedir keyframe al dron.
+    pub needs_keyframe: Arc<AtomicBool>,
     pub rec_drops: Arc<AtomicU64>,
     pub recording: Arc<AtomicBool>,
     pub rec_closed: Arc<AtomicBool>,
@@ -413,6 +415,7 @@ impl VideoWorker {
             stop: Arc::new(AtomicBool::new(false)),
             stats: stats.clone(),
             queue_drops: Arc::new(AtomicU64::new(0)),
+            needs_keyframe: Arc::new(AtomicBool::new(false)),
             rec_drops: Arc::new(AtomicU64::new(0)),
             recording: Arc::new(AtomicBool::new(false)),
             rec_closed: Arc::new(AtomicBool::new(true)),
@@ -627,11 +630,25 @@ impl VideoWorker {
         }
         let mut q = self.queue.lock().unwrap();
         if q.len() >= self.max_queue {
-            q.pop_front();
-            self.queue_drops.fetch_add(1, Ordering::SeqCst);
+            // Descartar UN chunk intermedio rompe la cadena de referencias HEVC:
+            // el decoder sigue produciendo frames marcados como corruptos (4.056
+            // en un vuelo de un minuto) y el vídeo se ve con artefactos. Si la
+            // cola no da abasto se tira el GOP entero y se pide keyframe: un
+            // corte limpio de un instante en vez de basura durante minutos.
+            let dropped = q.len();
+            q.clear();
+            self.queue_drops
+                .fetch_add(dropped as u64 + 1, Ordering::SeqCst);
+            self.needs_keyframe.store(true, Ordering::SeqCst);
         }
         q.push_back(es);
         self.cond.notify_one();
+    }
+
+    /// El consumidor llama esto tras pedir keyframe: el flag se limpia cuando el
+    /// engine ya lo ha visto, para no pedir uno por cada chunk descartado.
+    pub fn take_keyframe_request(&self) -> bool {
+        self.needs_keyframe.swap(false, Ordering::SeqCst)
     }
 
     pub fn stop(&self) {
@@ -780,14 +797,23 @@ mod tests {
     }
 
     #[test]
-    fn worker_queue_drops_oldest() {
+    fn queue_overflow_drops_the_whole_gop_and_asks_for_keyframe() {
         let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 2);
-        // Sin start: la cola se llena y tira lo viejo.
+        // Sin start: la cola se llena. Tirar un chunk suelto rompía la cadena
+        // HEVC; ahora se vacía el GOP y se pide keyframe.
         for i in 0..5 {
             w.submit(vec![i as u8; 10]);
         }
-        assert_eq!(w.queue_drops.load(Ordering::SeqCst), 3);
+        assert!(w.queue_drops.load(Ordering::SeqCst) >= 3);
+        assert!(
+            w.take_keyframe_request(),
+            "tras descartar un GOP hay que pedir keyframe"
+        );
+        assert!(!w.take_keyframe_request(), "el flag se consume una vez");
+        // El worker sigue vivo y acepta el siguiente chunk.
         w.start();
+        w.submit(vec![9u8; 10]);
+        std::thread::sleep(Duration::from_millis(80));
         w.stop();
     }
 

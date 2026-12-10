@@ -114,3 +114,64 @@ VID:PID de FC de Betaflight).
 Stub con mock por UDP en `drivers/mavlink.rs` (plan §4): telemetría,
 arm/disarm con COMMAND_ACK y MAV_CMD_NAV_LAND. SITL de ArduPilot en
 `udpin:127.0.0.1:14550` es el banco gratis.
+
+## Driver CRSF / ELRS (módulo 2,4 GHz por serie)
+
+Última actualización: 2026-12-10.
+
+### Qué es
+
+Un módulo ELRS externo (BETAFPV ELRS Micro TX 2,4 GHz, RadioMaster Ranger,
+BetaFPV Nano TX…) es un **enlace de radio**, no un dron. Cometa habla con el
+módulo por su puerto USB/serie y el módulo con el receptor del cuadricóptero,
+usando el protocolo **CRSF** (Crossfire).
+
+Verificado en la documentación del fabricante y del proyecto ExpressLRS:
+
+- El Micro TX V2 entrega y recibe CRSF por su UART.
+- ExpressLRS y Betaflight usan **420 000 baudios, 8N1, sin inversión**.
+- Trama: `[sync] [len] [type] [payload] [crc8]`, CRC-8 poly `0xD5`, sync
+  `0xC8` (al emitir) o `0xEE` (EdgeTX).
+
+### Qué puede y qué no
+
+| Función | Estado |
+|---|---|
+| Sticks (16 canales, 11 bits) | Sí, 100 Hz |
+| Canal AUX de ARM (CH5-CH8 configurable) | Sí |
+| Telemetría de vuelta (actitud, batería, GPS, estadísticas de enlace) | Sí, si el receptor la manda |
+| SEGURO de Cometa (ejes al centro + ARM abajo) | Sí |
+| Vídeo en directo | **No**: CRSF no transporta vídeo |
+| RTH / geocerca | **No**: el enlace no puede volver a casa |
+| Gimbal, REC, CSV, pcap | **No** |
+
+### Seguridad
+
+- Con SEGURO activo los ejes van al centro y el AUX de ARM **abajo**: el FC no
+  puede armar.
+- Si el módulo deja de mandar tramas durante 3 s, Cometa **deja de enviar** y
+  cierra la sesión: no se sigue pilotando a ciegas. El failsafe que actúe es el
+  del FC y el del módulo; aquí no se finge un aterrizaje que el enlace no puede
+  ordenar.
+- Al cerrar la app se manda **una** trama final con los canales al centro y el
+  ARM abajo.
+- Despegar no es una acción de este driver: se arma con el AUX del modelo o con
+  el interruptor del mando, y Cometa lo dice en pantalla en vez de fallar en
+  silencio.
+
+### Cómo se conecta
+
+CONEXIÓN → *Enlace ELRS (módulo CRSF)*: **BUSCAR** lista los puertos serie,
+se elige el canal ARM y **CONECTAR ELRS**. También aparece en AJUSTES con la
+búsqueda «elrs» o «betafpv».
+
+### Límites honestos
+
+- **No probado con hardware real**: no hay módulo ELRS en esta máquina. El
+  protocolo está cubierto con tests de empaquetado, CRC y un **módulo simulado
+  sobre socketpair** que ejercita el lazo completo (canales de ida, telemetría
+  de vuelta, corte al quedarse mudo).
+- La telemetría depende de lo que el receptor reenvíe; sin FC detrás, solo
+  llegarán las estadísticas del enlace.
+- El nombre del puerto en Windows suele ser `COMx`; si el módulo expone un
+  puerto CDC y aparece y desaparece, conviene BUSCAR con el módulo conectado.

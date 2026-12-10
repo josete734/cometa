@@ -336,8 +336,6 @@ impl Settings {
         data.invert_pitch = getb("invert_pitch", false);
         data.invert_roll = getb("invert_roll", false);
         data.geofence_land = getb("geofence_land", false);
-        data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 32.0) as u8;
-        data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 60.0);
         data.fast_render = getb("fast_render", false);
         data.video_fill = getb("video_fill", false);
         data.hud = getb("hud", true);
@@ -416,7 +414,9 @@ impl Settings {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(self).unwrap_or_default() + "\n";
+        let text = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
+            + "\n";
         crate::cred::atomic_write_text(path, &text)?;
         Ok(path.to_path_buf())
     }
@@ -550,7 +550,9 @@ pub fn save_custom_profile(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let text = serde_json::to_string_pretty(&custom).unwrap_or_default() + "\n";
+    let text = serde_json::to_string_pretty(&custom)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
+        + "\n";
     crate::cred::atomic_write_text(&path, &text)?;
     Ok(load_profiles(settings_path))
 }

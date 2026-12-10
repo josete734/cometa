@@ -519,7 +519,6 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             &format::checklist_items(Some(&app.snapshot), &app.banner_stage),
         );
     });
-    ui.add_space(SPACE_3);
     widgets::section(ui, "Conectar", |ui| {
         if widgets::touch(
             ui,
@@ -683,7 +682,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             || q.split_whitespace()
                 .all(|w| keys.to_lowercase().contains(w))
     };
-    let groups: [SettingsGroup; 5] = [
+    let groups: [SettingsGroup; 6] = [
         (
             "perfil presets primeros vuelos fauna bosque guardar perfil",
             settings_profiles,
@@ -700,6 +699,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "vídeo captura hud pcap telemetría csv grabar render",
             settings_video,
+        ),
+        (
+            "elrs crsf crossfire módulo enlace serie puerto arm betafpv 2.4 elrs externo",
+            settings_elrs,
         ),
         (
             "sesión administrar salir logs carpeta atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
@@ -1095,6 +1098,129 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
 /// botones y en la tira del pie, así que había que memorizarlos. Una tabla
 /// consultable, buscable desde el buscador de AJUSTES.
+fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Enlace ELRS (módulo CRSF)", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "Módulo ELRS externo por USB/serie (BETAFPV Micro TX, Ranger…). \
+             Lleva sticks y recibe telemetría; no hay vídeo ni RTH por este enlace.",
+            )
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        // Los puertos se refrescan al entrar en la pestaña, no por frame: abrir
+        // el registro serie en cada dibujado es caro y no aporta nada.
+        if app.crsf_ports.is_empty() {
+            app.crsf_ports = cometa_core::drivers::crsf::candidates();
+        }
+        ui.horizontal(|ui| {
+            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) * 0.6;
+            egui::ComboBox::from_id_salt("crsf_port")
+                .selected_text(if app.crsf_port.is_empty() {
+                    "detectar puerto"
+                } else {
+                    &app.crsf_port
+                })
+                .width(w)
+                .show_ui(ui, |ui| {
+                    for (name, label) in app.crsf_ports.clone() {
+                        ui.selectable_value(
+                            &mut app.crsf_port,
+                            name.clone(),
+                            format!("{name} · {label}"),
+                        );
+                    }
+                });
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, CONTROL_H_SM),
+                "BUSCAR",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.crsf_ports = cometa_core::drivers::crsf::candidates();
+                if app.crsf_port.is_empty() {
+                    app.crsf_port = app
+                        .crsf_ports
+                        .first()
+                        .map(|(n, _)| n.clone())
+                        .unwrap_or_default();
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("Canal ARM")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
+            for ch in [5u8, 6, 7, 8] {
+                let kind = if app.crsf_arm_channel == ch {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                };
+                if widgets::touch(
+                    ui,
+                    Vec2::new(56.0, CONTROL_H_SM),
+                    &format!("CH{ch}"),
+                    "",
+                    kind,
+                    11.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.crsf_arm_channel = ch;
+                }
+            }
+            ui.label(
+                egui::RichText::new("420000 baudios")
+                    .font(mono(FONT_LABEL))
+                    .color(DIM),
+            );
+        });
+        let port = if app.crsf_port.is_empty() {
+            app.crsf_ports
+                .first()
+                .map(|(n, _)| n.clone())
+                .unwrap_or_default()
+        } else {
+            app.crsf_port.clone()
+        };
+        let enabled = !port.is_empty();
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H_LG),
+            "CONECTAR ELRS",
+            if enabled {
+                "módulo CRSF por serie"
+            } else {
+                "no hay puerto serie"
+            },
+            Kind::Normal,
+            12.0,
+            0.0,
+            enabled,
+        )
+        .clicked()
+        {
+            app.crsf_port = port.clone();
+            app.connect(ConnectKind::Crsf {
+                port,
+                baud: app.crsf_baud,
+                arm_channel: app.crsf_arm_channel,
+            });
+        }
+    });
+}
+
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Atajos de teclado", |ui| {
         for (grupo, filas) in [

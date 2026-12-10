@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use cometa_core::ble::{self, BleOptions};
 use cometa_core::cred::{self, flights_dir, WifiCredentials};
 use cometa_core::decode;
+use cometa_core::driver::DroneDriver;
 use cometa_core::gamepad::GilrsSticks;
 use cometa_core::session::{LinkProbe, LogSink, Session, SessionConfig, Shared, Snapshot, Stage};
 use cometa_core::settings::Settings;
@@ -31,12 +32,20 @@ pub enum ConnectKind {
     Wifi { ssid: String, psk: String },
     /// El equipo ya está en la Wi-Fi del dron: solo abrir UDP.
     Udp,
+    /// Módulo ELRS externo por puerto serie (CRSF). No pasa por Wi-Fi ni UDP.
+    Crsf {
+        port: String,
+        baud: u32,
+        arm_channel: u8,
+    },
 }
 
 pub struct ConnectOk {
     pub method: String,
     pub wifi: Option<WifiConnection>,
     pub creds: Option<WifiCredentials>,
+    /// (puerto, baudios, canal AUX de arm) cuando el enlace es un módulo CRSF.
+    pub crsf: Option<(String, u32, u8)>,
 }
 
 pub enum ConnectEvent {
@@ -65,7 +74,7 @@ struct ColdRetry {
 pub struct Controller {
     pub log: Arc<LogSink>,
     pub gamepad: Arc<dyn GamepadProvider>,
-    pub session: Option<Session>,
+    pub session: Option<Box<dyn cometa_core::driver::DriverSession>>,
     pub shared: Option<Arc<Shared>>,
     pub wifi: Arc<Mutex<Option<WifiConnection>>>,
     low_latency: Arc<WlanLowLatency>,
@@ -210,16 +219,36 @@ impl Controller {
                     let _ = tx.send(ConnectEvent::Failed("conexión cancelada".into()));
                     return;
                 }
-                let result = run_connect(
-                    kind,
-                    ip,
-                    port,
-                    ble_address,
-                    wake_ap,
-                    cancel,
-                    banner,
-                    log,
-                );
+                let result = if let ConnectKind::Crsf {
+                    port: serie,
+                    baud,
+                    arm_channel,
+                } = &kind
+                {
+                    // Driver directo: no hay BLE ni Wi-Fi que negociar.
+                    *banner.lock().unwrap() = (
+                        "crsf".into(),
+                        format!("ELRS: abriendo {serie} a {baud} baudios…"),
+                    );
+                    log.info(&format!("[crsf] conectar en {serie} @ {baud}"));
+                    ConnectEvent::Done(Box::new(ConnectOk {
+                        method: "crsf".into(),
+                        wifi: None,
+                        creds: None,
+                        crsf: Some((serie.clone(), *baud, *arm_channel)),
+                    }))
+                } else {
+                    run_connect(
+                        kind,
+                        ip,
+                        port,
+                        ble_address,
+                        wake_ap,
+                        cancel,
+                        banner,
+                        log,
+                    )
+                };
                 let _ = tx.send(result);
             })
             .expect("spawn connect thread");
@@ -297,6 +326,43 @@ impl Controller {
         });
     }
 
+    /// Abre una sesión CRSF (módulo ELRS por serie). No toca Wi-Fi ni UDP: el
+    /// enlace es el módulo, y el vídeo no existe en este transporte.
+    pub fn start_crsf_session(
+        &mut self,
+        port: String,
+        baud: u32,
+        arm_channel: u8,
+        dry: bool,
+        gain: f64,
+        settings: &Settings,
+    ) {
+        if let Some(mut prev) = self.session.take() {
+            prev.stop();
+        }
+        self.shared = None;
+        let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
+        cfg.method = "crsf".into();
+        cfg.dry = dry;
+        cfg.gain = gain;
+        cfg.settings = settings.clone();
+        let driver = cometa_core::drivers::CrsfDriver::new(port.clone(), baud, arm_channel);
+        let mut session = driver.session(cfg);
+        let shared = session.shared();
+        session.start();
+        self.shared = Some(shared);
+        self.session = Some(session);
+        self.last_connect_kind = Some(ConnectKind::Crsf {
+            port,
+            baud,
+            arm_channel,
+        });
+        self.set_banner(
+            "connecting",
+            "ELRS: módulo abierto, esperando tramas del enlace…",
+        );
+    }
+
     fn launch_session(&mut self, params: LaunchParams) {
         let bind_ip = wifi::local_drone_subnet_ip(&params.ip);
         let wifi_ptr = self.wifi.clone();
@@ -323,12 +389,12 @@ impl Controller {
         cfg.record_path = params.record_path;
         cfg.link_probe = Some(probe);
         cfg.settings = params.settings.clone();
-        let mut session = Session::new(cfg);
-        let shared = session.shared();
+        let mut neo = Session::new(cfg);
+        let shared = neo.shared();
         *shared_ref.lock().unwrap() = Some(shared.clone());
-        session.start();
+        neo.start();
         self.shared = Some(shared);
-        self.session = Some(session);
+        self.session = Some(Box::new(neo));
         self.low_latency.apply();
         if params.settings.capture_link {
             self.set_capture(true);
@@ -743,6 +809,10 @@ fn run_connect(
         }
     };
     let result: Result<ConnectOk, String> = (|| match kind {
+        ConnectKind::Crsf { .. } => {
+            // Se resuelve en `connect()` sin pasar por el hilo de red.
+            Err("CRSF se conecta directamente".into())
+        }
         ConnectKind::Udp => {
             let conn = WifiConnection::manual(&ip);
             if let Some(local) = conn.local_ip() {
@@ -760,6 +830,7 @@ fn run_connect(
                 method: "udp".into(),
                 wifi: Some(conn),
                 creds: None,
+                crsf: None,
             })
         }
         ConnectKind::Ble => {
@@ -811,6 +882,7 @@ fn run_connect(
                 method: "ble".into(),
                 wifi: Some(conn),
                 creds: Some(creds),
+                crsf: None,
             })
         }
         ConnectKind::Wifi { ssid, psk } => {
@@ -848,6 +920,7 @@ fn run_connect(
                 method: "wifi".into(),
                 wifi: Some(conn),
                 creds: None,
+                crsf: None,
             })
         }
     })();
@@ -964,7 +1037,7 @@ mod tests {
         shared.snapshot.lock().unwrap().osd = cometa_core::demo::demo_snapshot().osd;
         assert!(session.snapshot().motors_running());
         ctrl.shared = Some(shared.clone());
-        ctrl.session = Some(session);
+        ctrl.session = Some(Box::new(session));
         let rec_path = dir.join("vuelo.hevc");
         std::fs::write(&rec_path, b"basura").unwrap();
         ctrl.record_path = Some(rec_path.clone());

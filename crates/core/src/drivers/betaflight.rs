@@ -2,7 +2,9 @@
 //!
 //! Alcance v0.3.1 (mínimo del plan): telemetría básica (attitude, sats, batería),
 //! sticks MSP_SET_RAW_RC a 20 Hz y land (throttle sostenido a mínimo). Sin
-//! failsafes avanzados en v1 — `TODO(failsafe)` más abajo.
+//! failsafes avanzados: el watchdog corta las peticiones al perder enlace y el
+//! FC aplica su propio failsafe; no se envía un desarme al salir si el FC sigue
+//! armado (ver el cierre del engine).
 //!
 //! ARM/DESARM: Betaflight NO tiene comando MSP dedicado a arm; el control
 //! companion se hace con MSP_SET_RAW_RC llevando arriba el canal AUX mapeado a
@@ -738,8 +740,23 @@ fn run_engine(
         std::thread::sleep(Duration::from_millis(5));
     }
 
-    // Shutdown: desarme (banca siempre, aire por si acaso) y logs.
-    let _ = disarm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets);
+    // Shutdown: solo desarmar si el FC ya está desarmado/en tierra. Desarmar al
+    // salir con el FC armado cortaría motores en pleno vuelo.
+    let safe = shared
+        .snapshot
+        .lock()
+        .unwrap()
+        .osd
+        .as_ref()
+        .map(|o| !o.motors_running())
+        .unwrap_or(false);
+    if safe {
+        let _ = disarm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets);
+    } else {
+        shared
+            .log
+            .info("[msp] salida sin desarme: el FC conserva su failsafe");
+    }
     shared.log.info("[msp] engine parado");
 }
 

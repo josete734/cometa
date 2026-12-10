@@ -2531,6 +2531,75 @@ impl CometaApp {
         }
     }
 
+    /// Cubo de VISIÓN del raíl: un cuadrado con marco fino, el icono de ojo y
+    /// el número de modelos. Tocar enciende o apaga la detección.
+    fn draw_vision_cube(&mut self, ui: &mut Ui, w: f32) {
+        let on = self.settings.detect;
+        let modelos = {
+            let mut n = self.settings.vision_models.len();
+            if n == 0 && !self.settings.fauna_model_id.is_empty() {
+                n = 1;
+            }
+            n.max(1)
+        };
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+        let p = ui.painter_at(rect);
+        let (fill, line, fg) = if on {
+            widgets::kind_colors(Kind::Selected)
+        } else {
+            widgets::kind_colors(Kind::Normal)
+        };
+        p.rect(
+            rect,
+            CornerRadius::same(RADIUS),
+            fill,
+            Stroke::new(1.0, line),
+            StrokeKind::Inside,
+        );
+        // Ojo esquemático: círculo + pupila. Un icono de «detección» genérico se
+        // confunde con una cámara.
+        let c = Pos2::new(rect.left() + 24.0, rect.center().y);
+        let eye = Stroke::new(1.6, fg);
+        p.circle_stroke(c, 9.0, eye);
+        p.circle_filled(c, 3.4, fg);
+        p.text(
+            Pos2::new(rect.left() + 40.0, rect.center().y - 8.0),
+            Align2::LEFT_CENTER,
+            "VISIÓN",
+            head(FONT_CAPTION),
+            fg,
+        );
+        p.text(
+            Pos2::new(rect.left() + 40.0, rect.center().y + 9.0),
+            Align2::LEFT_CENTER,
+            if on {
+                format!("{modelos} modelo{}", if modelos == 1 { "" } else { "s" })
+            } else {
+                "apagada".to_string()
+            },
+            proportional(FONT_LABEL),
+            MUT,
+        );
+        if resp.clicked() {
+            let v = !on;
+            self.edit_settings(|s| s.detect = v);
+            if let Some(det) = &self.detection {
+                det.apply(v, self.settings.detect_conf);
+            }
+            self.toast(
+                if v {
+                    "Visión encendida"
+                } else {
+                    "Visión apagada"
+                },
+                Tone::Quiet,
+            );
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+    }
+
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.add_space(2.0);
         ui.add_space(2.0); // margen lateral del título, igual que el padding del raíl
@@ -2688,6 +2757,10 @@ impl CometaApp {
         {
             self.go_home();
         }
+        ui.add_space(space(1));
+        // VISIÓN como un cubo compacto bajo VOLVER A CASA: enciende/apaga la
+        // detección y dice cuántos modelos hay activos, sin ocupar una pestaña.
+        self.draw_vision_cube(ui, w);
         ui.add_space(space(1));
         let room = (ui.available_height() - 162.0).max(0.0);
         if room > 0.0 {
@@ -2926,8 +2999,18 @@ impl CometaApp {
         // Respiro lateral igual que la tabbar superior (margin 12 + gap 8).
         let side = 12.0;
         let pad_w = (w * 0.13).clamp(130.0, 180.0);
-        let cells_w = w - 2.0 * side - pad_w - SIDE_GAP;
+        // Orden del pie: sticks | cifras. El mando iba a la derecha y empujaba
+        // las cifras contra el borde; a la izquierda se lee de un vistazo y las
+        // cifras quedan en el centro.
+        let pad_x = rect.left() + side;
+        let cells_x = pad_x + pad_w + SIDE_GAP;
+        let cells_w = w - side - pad_w - SIDE_GAP - side;
         let cw = cells_w / 6.0;
+        let pad_rect = Rect::from_min_size(
+            Pos2::new(pad_x, rect.top() + 8.0),
+            Vec2::new(pad_w, rect.height() - 8.0),
+        );
+        self.draw_pad_block(ui, pad_rect, pad_w);
         let p = ui.painter_at(rect);
         p.hline(rect.x_range(), rect.top(), Stroke::new(1.0, G2));
         let lost =
@@ -2990,7 +3073,7 @@ impl CometaApp {
         // Una sola tira con separadores: seis cajas con borde se leían como seis
         // controles y competían con los botones reales del raíl.
         let strip = Rect::from_min_size(
-            Pos2::new(rect.left() + side, rect.top() + 8.0),
+            Pos2::new(cells_x, rect.top() + 8.0),
             Vec2::new(cells_w, cell_h),
         );
         p.rect(
@@ -3043,17 +3126,20 @@ impl CometaApp {
                 }
             }
         }
-        // Bloque del mando: dos cruces + qué se está enviando, alineado con el
-        // mismo margen lateral que las celdas y la tabbar superior.
+    }
+
+    /// Cruces de sticks + estado del mando, en un rectángulo dado. Vive a la
+    /// IZQUIERDA del pie: antes estaba a la derecha y empujaba las cifras.
+    fn draw_pad_block(&self, ui: &Ui, rect: Rect, pad_w: f32) {
         let (vals, (head_text, head_tone), (detail, detail_tone)) = format::sticks_view(
             Some(&self.snapshot),
             self.pad_reading.as_ref(),
             self.key_axes,
             self.pad_mute,
         );
-        let x0 = rect.left() + w - side - pad_w;
+        let p = ui.painter_at(rect);
         p.text(
-            Pos2::new(x0 + 12.0, rect.top() + 12.0),
+            Pos2::new(rect.left() + 8.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
             &head_text,
             head(FONT_LABEL),
@@ -3066,7 +3152,7 @@ impl CometaApp {
                 (vals[2], vals[3])
             };
             let r = Rect::from_min_size(
-                Pos2::new(x0 + 8.0 + i as f32 * 56.0, rect.top() + 22.0),
+                Pos2::new(rect.left() + 4.0 + i as f32 * 56.0, rect.top() + 22.0),
                 Vec2::new(50.0, 34.0),
             );
             p.rect(
@@ -3098,9 +3184,9 @@ impl CometaApp {
             p.circle_filled(Pos2::new(px, py), 5.0, if moved { ACCENT } else { MUT });
         }
         p.text(
-            Pos2::new(x0 + 12.0, rect.top() + 62.0),
+            Pos2::new(rect.left() + 8.0, rect.top() + 62.0),
             Align2::LEFT_CENTER,
-            theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 20.0),
+            theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 16.0),
             mono(FONT_LABEL),
             detail_tone.fg(),
         );

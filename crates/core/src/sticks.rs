@@ -55,6 +55,22 @@ pub struct GamepadReading {
 }
 
 impl GamepadReading {
+    /// Rueda trasera derecha (R3) como eje de gimbal además de los gatillos.
+    ///
+    /// En la Legion esa rueda es el «FPS wheel» del mando derecho: darle el
+    /// gimbal es lo que un piloto espera al mirar por la cámara. Se suma a
+    /// RT/LT para que los dos gestos sigan funcionando.
+    pub fn gimbal_wheel(&self) -> f64 {
+        let mut v = 0.0;
+        if self.buttons & XINPUT_RIGHT_THUMB != 0 {
+            v += 1.0;
+        }
+        if self.buttons & XINPUT_LEFT_THUMB != 0 {
+            v -= 1.0;
+        }
+        v
+    }
+
     /// Velocidad de pitch del gimbal [-1..+1]: RT/RB = arriba, LT/LB = abajo.
     pub fn gimbal_axis(&self) -> f64 {
         fn dz(t: f64) -> f64 {
@@ -184,5 +200,38 @@ mod tests {
             "suelta los gatillos"
         );
         assert_eq!(neutral_culprit(0, [0.0; 5]), "");
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::*;
+
+    fn reading(buttons: u16) -> GamepadReading {
+        GamepadReading {
+            lx: 0.0,
+            ly: 0.0,
+            rx: 0.0,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.0,
+            buttons,
+            packet: 1,
+            slot: Some(0),
+        }
+    }
+
+    /// La rueda trasera derecha (R3) mueve el gimbal: es lo que el piloto
+    /// espera al mirar por la cámara, y en la Legion es el «FPS wheel».
+    #[test]
+    fn the_rear_wheel_drives_the_gimbal() {
+        assert_eq!(reading(0).gimbal_wheel(), 0.0, "suelta, sin movimiento");
+        assert_eq!(reading(XINPUT_RIGHT_THUMB).gimbal_wheel(), 1.0);
+        assert_eq!(reading(XINPUT_LEFT_THUMB).gimbal_wheel(), -1.0);
+        // Pulsar las dos a la vez no deja el eje colgado.
+        assert_eq!(
+            reading(XINPUT_RIGHT_THUMB | XINPUT_LEFT_THUMB).gimbal_wheel(),
+            0.0
+        );
     }
 }

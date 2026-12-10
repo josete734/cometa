@@ -2550,7 +2550,13 @@ impl Engine {
         self.st.pad_slot = slot;
 
         let (mut lx, mut ly, mut rx, mut ry, mut gimbal_v) = match &pad {
-            Some(p) => (p.lx, p.ly, p.rx, p.ry, p.gimbal_axis()),
+            Some(p) => {
+                // La rueda (R3) tiene prioridad si se está moviendo: es el gesto
+                // natural para el gimbal y así no compite con los gatillos.
+                let wheel = p.gimbal_wheel();
+                let axis = if wheel != 0.0 { wheel } else { p.gimbal_axis() };
+                (p.lx, p.ly, p.rx, p.ry, axis)
+            }
             None => {
                 let k = *self.sh.keyboard.lock().unwrap();
                 (k[0], k[1], k[2], k[3], k[4])

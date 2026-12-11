@@ -235,12 +235,15 @@ impl CometaApp {
         install(&cc.egui_ctx);
         // Siempre arranca en SEGURO (decisión de José, 11-dic-2026): ningún mando
         // llega al dron hasta que el piloto lo quite a mano en esta sesión.
-        let dry = true;
+        // El modo demo no tiene dron: arrancar en SEGURO solo pintaría el aviso
+        // de «motores en marcha» en todas las capturas.
+        let dry = !opts.args.demo;
         let mut snapshot = Snapshot {
             dry,
             ..Default::default()
         };
         let mut settings = opts.settings;
+        let check_updates = settings.check_updates;
         if let Some(g) = opts.args.gain {
             settings.gain = g.clamp(0.1, 1.0);
         }
@@ -344,7 +347,7 @@ impl CometaApp {
             updater: {
                 let u = cometa_core::update::Updater::default();
                 // Demo y capturas no salen a la red: las pruebas deben ser repetibles.
-                if !opts.args.demo && opts.screenshot.is_none() {
+                if !opts.args.demo && opts.screenshot.is_none() && check_updates {
                     u.check();
                 }
                 u
@@ -1437,6 +1440,9 @@ impl CometaApp {
                 cred::config_dir().join("cometa.log").display(),
                 cred::config_dir().join("crash.log").display()
             ),
+        ];
+        out.extend(env_lines());
+        out.extend([
             format!("estado: {} · {}", self.banner_stage, self.banner_text),
             format!("ajustes: {}", self.settings.summary()),
             format!(
@@ -1489,7 +1495,7 @@ impl CometaApp {
             ),
             format!("batería: {:?}", s.batt),
             "=== log ===".to_string(),
-        ];
+        ]);
         let tail: Vec<&LogLine> = self.log_lines.iter().rev().take(800).collect();
         for line in tail.into_iter().rev() {
             out.push(format!(
@@ -1499,7 +1505,8 @@ impl CometaApp {
                 line.text
             ));
         }
-        out.join("\n")
+        // Se pega en issues de un repo público: fuera el nombre de usuario de las rutas.
+        redact_home(&out.join("\n"))
     }
 
     pub fn clear_log(&mut self) {
@@ -2376,6 +2383,92 @@ fn paint_video(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, f
     painter.image(tex.id(), dest, uv, Color32::WHITE);
 }
 
+/// Commit de la build: la CI de GitHub define `GITHUB_SHA`; en local no existe.
+pub const BUILD_COMMIT: Option<&str> = option_env!("GITHUB_SHA");
+
+/// Versión, ejecutable, DLL y modelos presentes: lo que hace falta saber cuando
+/// algo «no va» en la Legion. Solo lee nombres de fichero (barato por frame).
+pub fn env_lines() -> Vec<String> {
+    let commit = BUILD_COMMIT.map_or("compilado en local".to_string(), |c| {
+        format!("commit {}", &c[..c.len().min(7)])
+    });
+    let exe = std::env::current_exe().ok();
+    let names: Vec<String> = exe
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_lowercase())
+        .collect();
+    let has = |f: &dyn Fn(&str) -> bool| {
+        if names.iter().any(|n| f(n)) {
+            "sí"
+        } else {
+            "no"
+        }
+    };
+    let models_dir = cometa_core::detect::manifest::models_dir();
+    let mut models: Vec<String> = std::fs::read_dir(&models_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "onnx"))
+        .map(|e| {
+            let mb = e.metadata().map(|m| m.len()).unwrap_or(0) as f64 / 1_048_576.0;
+            format!("{} ({mb:.0} MB)", e.file_name().to_string_lossy())
+        })
+        .collect();
+    models.sort();
+    vec![
+        format!(
+            "Cometa {} · {commit} · {} {}",
+            cometa_core::VERSION,
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ),
+        format!(
+            "exe: {}",
+            exe.as_deref()
+                .map_or("?".into(), |p| p.display().to_string())
+        ),
+        format!(
+            "DLL: onnxruntime {} · DirectML {} · FFmpeg {}",
+            has(&|n| n == "onnxruntime.dll"),
+            has(&|n| n == "directml.dll"),
+            has(&|n| n.starts_with("avcodec-") && n.ends_with(".dll"))
+        ),
+        format!(
+            "modelos en {}: {}",
+            models_dir.display(),
+            if models.is_empty() {
+                "ninguno".to_string()
+            } else {
+                models.join(", ")
+            }
+        ),
+        format!(
+            "datos: {} · vuelos: {}",
+            cred::config_dir().display(),
+            cred::flights_dir().display()
+        ),
+    ]
+}
+
+/// Cambia la carpeta del usuario por `%USERPROFILE%` (o `~`).
+pub fn redact_home(text: &str) -> String {
+    let (var, label) = if cfg!(windows) {
+        ("USERPROFILE", "%USERPROFILE%")
+    } else {
+        ("HOME", "~")
+    };
+    match std::env::var(var) {
+        Ok(home) if home.len() > 3 => text.replace(&home, label),
+        _ => text.to_string(),
+    }
+}
+
 pub fn open_path(path: &std::path::Path) {
     let cmd = if cfg!(windows) {
         "explorer"
@@ -2440,8 +2533,18 @@ impl CometaApp {
             }
         });
         let r = next(menu_w);
+        // Única señal fija de versión nueva: un subtítulo, sin color de alerta
+        // (en vuelo no debe competir con los avisos de verdad).
+        let nueva = matches!(
+            self.updater.state(),
+            cometa_core::update::UpdateState::Available(_)
+        );
+        let sub = if nueva { "M · NUEVA" } else { "M" };
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-            if widgets::touch(ui, r.size(), "MENÚ", "M", Kind::Normal, 11.0, 0.0, true).clicked() {
+            if widgets::touch(ui, r.size(), "MENÚ", sub, Kind::Normal, 11.0, 0.0, true).clicked() {
+                if !self.menu_open && nueva {
+                    self.menu_tab = Tab::Settings;
+                }
                 self.menu_open = !self.menu_open;
             }
         });
@@ -4043,6 +4146,15 @@ mod tests {
     /// El prompt del asistente va a un proveedor externo: no puede llevar la
     /// posición exacta (5 decimales ≈ 1 m). Se redondea a 3 (≈100 m) y esto
     /// impide que alguien la vuelva a subir sin darse cuenta.
+    #[test]
+    fn diagnostics_hide_the_user_folder() {
+        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var(var).unwrap();
+        let out = redact_home(&format!("log: {home}/x/cometa.log"));
+        assert!(!out.contains(&home), "{out}");
+        assert!(env_lines().iter().all(|l| !redact_home(l).contains(&home)));
+    }
+
     #[test]
     fn system_prompt_never_sends_exact_gps() {
         // La función es de CometaApp (necesita snapshot), así que se comprueba

@@ -57,6 +57,8 @@ pub struct Settings {
     pub deadzone: f64,
     pub video_fill: bool,
     pub hud: bool,
+    /// Buscar versión nueva en GitHub al arrancar (manda la IP a GitHub).
+    pub check_updates: bool,
     pub capture_link: bool,
     /// FAUNA: detección en vivo (experimental), apagada por defecto.
     pub detect: bool,
@@ -167,6 +169,7 @@ impl Default for Settings {
             deadzone: 0.08,
             video_fill: false,
             hud: true,
+            check_updates: true,
             capture_link: false,
             detect: false,
             detect_conf: 0.25,
@@ -340,6 +343,7 @@ impl Settings {
         data.fast_render = getb("fast_render", false);
         data.video_fill = getb("video_fill", false);
         data.hud = getb("hud", true);
+        data.check_updates = getb("check_updates", true);
         data.capture_link = getb("capture_link", false);
         data.batt_land_soc = clamp(getf("batt_land_soc", 12.0), 5.0, 40.0) as u8;
         data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 20.0) as u8;

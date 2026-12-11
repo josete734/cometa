@@ -733,7 +733,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             q.split_whitespace().all(|w| keys.contains(w))
         }
     };
-    let groups: [SettingsGroup; 8] = [
+    let groups: [SettingsGroup; 9] = [
         (
             "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil",
             settings_profiles,
@@ -743,8 +743,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_sticks,
         ),
         (
-            "seguridad batería geocerca seguro descenso aterrizar gps despegar sin gps \
-             vuelo sin gps rth volver casa satélites altura distancia estabilidad seguro solo vídeo",
+            "seguridad batería geocerca seguro descenso aterrizar gps despegar \
+             rth volver casa satélites altura distancia estabilidad seguro solo vídeo",
             settings_safety,
         ),
         (
@@ -762,6 +762,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar",
             settings_update,
+        ),
+        (
+            "acerca de versión novedades cambios changelog licencias créditos diagnóstico entorno dll modelos commit repo",
+            settings_about,
         ),
         (
             "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa",
@@ -1252,6 +1256,13 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                 .font(proportional(FONT_LABEL))
                 .color(color),
         );
+        if let UpdateState::Available(r) = &state {
+            if !r.notes.trim().is_empty() {
+                egui::CollapsingHeader::new(format!("Novedades de la {}", r.version))
+                    .default_open(true)
+                    .show(ui, |ui| markdown_lines(ui, &r.notes));
+            }
+        }
         let busy = matches!(
             state,
             UpdateState::Checking | UpdateState::Installing(_) | UpdateState::Installed(_)
@@ -1315,6 +1326,138 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                     .color(MUT),
             );
         }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Buscar al arrancar",
+            "Consulta GitHub al abrir Cometa (GitHub ve tu IP). Apagado, solo con BUSCAR",
+            app.settings.check_updates,
+        ) {
+            app.edit_settings(|s| s.check_updates = v);
+        }
+    });
+}
+
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
+const GEIST_OFL: &str = include_str!("../assets/fonts/OFL.txt");
+
+/// CHANGELOG → (título, cuerpo) por versión, la más nueva primero.
+/// «## [0.4.1] — 2026-12-11» se muestra como «0.4.1 · 2026-12-11».
+fn changelog_sections(md: &str) -> Vec<(String, &str)> {
+    let mut out = Vec::new();
+    let mut rest = md;
+    while let Some(i) = rest.find("\n## [") {
+        let block = &rest[i + 1..];
+        let end = block[3..].find("\n## ").map_or(block.len(), |j| j + 3);
+        let (head, body) = block[..end].split_once('\n').unwrap_or((&block[..end], ""));
+        let title = head
+            .trim_start_matches("## ")
+            .replace(['[', ']'], "")
+            .replace(" — ", " · ");
+        out.push((title, body.trim()));
+        rest = &block[end..];
+    }
+    out
+}
+
+/// Markdown mínimo de CHANGELOG y notas: «###» como subtítulo, sin negritas.
+fn markdown_lines(ui: &mut Ui, md: &str) {
+    for line in md.lines().filter(|l| !l.trim().is_empty()) {
+        let (text, font, color) = match line.strip_prefix("### ") {
+            Some(h) => (h.to_string(), medium(FONT_CAPTION), TXT),
+            None => (
+                line.replace("**", "").replace('`', ""),
+                proportional(FONT_SMALL),
+                MUT,
+            ),
+        };
+        ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap());
+    }
+}
+
+/// ACERCA DE: versión, entorno, novedades de cada versión y licencias.
+fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Acerca de", |ui| {
+        let env = crate::app::env_lines();
+        ui.label(
+            egui::RichText::new(&env[0])
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        for line in &env[1..] {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(line)
+                        .font(proportional(FONT_SMALL))
+                        .color(MUT),
+                )
+                .wrap(),
+            );
+        }
+        ui.hyperlink_to(
+            egui::RichText::new("github.com/josete734/cometa").font(proportional(FONT_SMALL)),
+            "https://github.com/josete734/cometa",
+        );
+        ui.horizontal_wrapped(|ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(200.0, CONTROL_H_SM),
+                "COPIAR DIAGNÓSTICO",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.copy_log(ui.ctx());
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(160.0, CONTROL_H_SM),
+                "CARPETA DE DATOS",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.open_config_dir();
+            }
+        });
+        ui.label(
+            egui::RichText::new(
+                "El diagnóstico lleva el registro de la sesión: revísalo antes de pegarlo en público.",
+            )
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        widgets::dense(ui, |ui| {
+            egui::CollapsingHeader::new("Novedades de cada versión")
+                .default_open(true)
+                .show(ui, |ui| {
+                    for (i, (title, body)) in changelog_sections(CHANGELOG).into_iter().enumerate()
+                    {
+                        egui::CollapsingHeader::new(title)
+                            .default_open(i == 0)
+                            .show(ui, |ui| markdown_lines(ui, body));
+                    }
+                });
+            egui::CollapsingHeader::new("Licencias")
+                .default_open(false)
+                .show(ui, |ui| {
+                    markdown_lines(
+                        ui,
+                        THIRD_PARTY.trim_start_matches("# Licencias de terceros"),
+                    );
+                    egui::CollapsingHeader::new("Texto de la SIL Open Font License (Geist)")
+                        .default_open(false)
+                        .show(ui, |ui| markdown_lines(ui, GEIST_OFL));
+                });
+        });
     });
 }
 
@@ -3244,6 +3387,27 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changelog_starts_with_this_version() {
+        let secs = changelog_sections(CHANGELOG);
+        assert!(secs.len() >= 5, "una sección por versión");
+        assert!(
+            secs[0].0.starts_with(cometa_core::VERSION),
+            "falta la entrada de {} en CHANGELOG.md: {}",
+            cometa_core::VERSION,
+            secs[0].0
+        );
+        assert!(secs.iter().all(|(t, b)| !t.contains('[') && !b.is_empty()));
+        let two = changelog_sections("# C\n\n## [0.2.0] — hoy\n- b\n\n## [0.1.0]\n- a\n");
+        assert_eq!(
+            two,
+            vec![
+                ("0.2.0 · hoy".to_string(), "- b"),
+                ("0.1.0".to_string(), "- a")
+            ]
+        );
+    }
 
     #[test]
     fn fold_ignores_accents_and_case() {

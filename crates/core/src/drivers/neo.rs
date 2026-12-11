@@ -635,6 +635,12 @@ impl Session {
         if c.allow_no_gps_flight {
             return None;
         }
+        Self::gps_refusal_ignoring_mode(c, sats, streak_s)
+    }
+
+    /// El gate GPS sin el modo explícito: lo usa el botón Y del mando, que no
+    /// tiene diálogo de confirmación y nunca debe despegar sin GPS.
+    fn gps_refusal_ignoring_mode(c: &Controls, sats: u8, streak_s: u32) -> Option<String> {
         let min_sats = c.gps_takeoff_min;
         let window_s = c.gps_stable_s;
         let need = window_s.ceil() as u32;
@@ -2630,7 +2636,7 @@ impl Engine {
                 } else {
                     if pressed & XINPUT_Y != 0 {
                         self.log("[mando] Y → despegar");
-                        self.request_takeoff_internal();
+                        self.request_takeoff_from_pad();
                     }
                     if pressed & XINPUT_B != 0 {
                         self.log("[mando] B → aterrizar");
@@ -2796,6 +2802,31 @@ impl Engine {
     }
 
     /// Versión interna de request_takeoff (mismo hilo que el lazo): valida y arma la ventana.
+    /// Y del mando: igual que DESPEGAR, pero sin GPS no despega aunque el modo
+    /// sin GPS esté activo en la sesión (ese despegue exige la confirmación en
+    /// pantalla, y el mando no la tiene).
+    fn request_takeoff_from_pad(&mut self) {
+        if let Some(osd) = &self.st.osd {
+            let streak_s = self
+                .st
+                .gps_good_since
+                .map(|t| t.elapsed().as_secs() as u32)
+                .unwrap_or(0);
+            let why = {
+                let c = self.sh.controls.lock().unwrap();
+                Session::gps_refusal_ignoring_mode(&c, osd.sats, streak_s)
+            };
+            if let Some(why) = why {
+                self.st.takeoff_refused = false;
+                self.st.status_text = format!("{why} · sin GPS se despega desde la pantalla");
+                self.st.takeoff_refusal = self.st.status_text.clone();
+                self.log(&format!("[mando] despegue sin GPS rechazado: {why}"));
+                return;
+            }
+        }
+        self.request_takeoff_internal();
+    }
+
     fn request_takeoff_internal(&mut self) {
         // Orden nueva del piloto: se olvida el rechazo anterior y se reintenta.
         self.st.takeoff_refused = false;
@@ -4420,6 +4451,12 @@ mod safety_tests {
         );
 
         eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
+        eng.request_takeoff_from_pad();
+        assert!(
+            eng.st.takeoff_deadline.is_none(),
+            "el mando no despega sin GPS ni con el modo activo: no tiene confirmación"
+        );
+        assert!(eng.st.takeoff_refusal.contains("pantalla"));
         eng.request_takeoff_internal();
         assert!(
             eng.st.takeoff_deadline.is_some(),

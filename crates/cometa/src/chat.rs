@@ -5,6 +5,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::widgets::lock;
+
 use cometa_core::llm::ChatRole;
 
 /// Un mensaje en la vista del chat.
@@ -57,7 +59,7 @@ impl ChatState {
 
     /// Texto parcial del streaming (vacío si no hay).
     pub fn partial(&self) -> String {
-        self.stream.partial.lock().unwrap().clone()
+        lock(&self.stream.partial).clone()
     }
 
     /// ¿Proveedor listo? (mira ajustes + env var, sin error en la UI)
@@ -106,7 +108,7 @@ impl ChatState {
         let running = self.stream.running.clone();
         let generation = self.stream.generation.clone();
         let my_gen = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        *partial.lock().unwrap() = String::new();
+        *lock(&partial) = String::new();
         running.store(true, std::sync::atomic::Ordering::Relaxed);
         let model = model.to_string();
         let key_env = key_env.to_string();
@@ -116,10 +118,17 @@ impl ChatState {
         std::thread::Builder::new()
             .name("cometa-chat".into())
             .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
+                let rt = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
-                    .expect("runtime tokio del chat");
+                {
+                    Ok(rt) => rt,
+                    Err(e) => {
+                        running.store(false, std::sync::atomic::Ordering::Relaxed);
+                        *lock(&partial) = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
+                        return;
+                    }
+                };
                 let gen_ref = generation.clone();
                 let res = rt.block_on(async {
                     run_stream(
@@ -139,7 +148,7 @@ impl ChatState {
                 if generation.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
                     running.store(false, std::sync::atomic::Ordering::Relaxed);
                     if let Err(e) = res {
-                        *partial_t.lock().unwrap() = format!("{ERROR_MARK}{e}");
+                        *lock(&partial_t) = format!("{ERROR_MARK}{e}");
                     }
                 }
             })
@@ -147,7 +156,7 @@ impl ChatState {
                 // Si el hilo no arranca, `running` quedaba true: ENVIAR
                 // deshabilitado y "Pensando…" eterno.
                 running_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *partial_err.lock().unwrap() = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
+                *lock(&partial_err) = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
             })
             .ok();
     }
@@ -198,7 +207,7 @@ impl ChatState {
                 text: p,
             });
         }
-        *self.stream.partial.lock().unwrap() = String::new();
+        *lock(&self.stream.partial) = String::new();
         self.stopped = true;
         self.stream
             .running
@@ -212,7 +221,7 @@ impl ChatState {
         self.stop();
         self.history.clear();
         self.last_error = None;
-        *self.stream.partial.lock().unwrap() = String::new();
+        *lock(&self.stream.partial) = String::new();
     }
 
     /// Recoge el texto parcial en la vista (llamado cada frame mientras corre).
@@ -227,7 +236,7 @@ impl ChatState {
             // Tras PARAR, lo que el hilo siga escribiendo se descarta: la
             // respuesta ya se consolidó en `stop()`.
             if self.stopped {
-                *self.stream.partial.lock().unwrap() = String::new();
+                *lock(&self.stream.partial) = String::new();
                 self.scroll_to_bottom = true;
                 return;
             }
@@ -245,7 +254,7 @@ impl ChatState {
                         text: p,
                     });
                 }
-                *self.stream.partial.lock().unwrap() = String::new();
+                *lock(&self.stream.partial) = String::new();
                 self.scroll_to_bottom = true;
             }
         }
@@ -298,7 +307,7 @@ async fn run_stream(
                     return Ok(full);
                 }
                 full.push_str(&delta);
-                *partial.lock().unwrap() = full.clone();
+                *lock(partial) = full.clone();
             }
             ai::AssistantMessageEvent::Done { .. } => break,
             _ => {}
@@ -307,7 +316,7 @@ async fn run_stream(
     if full.trim().is_empty() {
         return Err("respuesta vacía del proveedor".into());
     }
-    *partial.lock().unwrap() = full.clone();
+    *lock(partial) = full.clone();
     Ok(full)
 }
 

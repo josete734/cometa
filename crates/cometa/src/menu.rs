@@ -12,7 +12,7 @@ use crate::app::CometaApp;
 use crate::controller::ConnectKind;
 use crate::format;
 use crate::theme::{space, *};
-use crate::widgets::{self, Kind};
+use crate::widgets::{self, lock, Kind};
 
 /// ASISTENTE (AJUSTES): estado del listado remoto de modelos. El fetch corre
 /// en un hilo con runtime tokio propio (mismo patrón que el chat): la UI solo
@@ -33,7 +33,7 @@ impl LlmModelsState {
     /// Lanza el listado si toca (proveedor nuevo o aún sin intento) y no hay
     /// otro en curso. El resultado llega al Mutex; la UI se entera por frame.
     pub fn ensure_fetched(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
-        if *self.fetched_for.lock().unwrap() == Some(provider)
+        if *lock(&self.fetched_for) == Some(provider)
             || self.loading.load(std::sync::atomic::Ordering::Relaxed)
         {
             return;
@@ -56,36 +56,43 @@ impl LlmModelsState {
         std::thread::Builder::new()
             .name("cometa-llm-models".into())
             .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
+                let rt = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
-                    .expect("runtime tokio del listado de modelos");
+                {
+                    Ok(rt) => rt,
+                    Err(e) => {
+                        *lock(&error) = Some(format!("No pude arrancar el listado: {e}"));
+                        loading.store(false, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
+                };
                 let res = rt.block_on(cometa_core::llm::list_models(provider, &key_env));
                 match res {
                     Ok(list) => {
-                        *models.lock().unwrap() = list;
-                        *error.lock().unwrap() = None;
+                        *lock(&models) = list;
+                        *lock(&error) = None;
                     }
                     Err(e) => {
-                        models.lock().unwrap().clear();
-                        *error.lock().unwrap() = Some(e);
+                        lock(&models).clear();
+                        *lock(&error) = Some(e);
                     }
                 }
-                *fetched_for.lock().unwrap() = Some(provider);
+                *lock(&fetched_for) = Some(provider);
                 loading.store(false, std::sync::atomic::Ordering::Relaxed);
             })
             .map_err(|e| {
                 // Sin esto, `loading` se quedaba true y RECARGAR deshabilitado
                 // para siempre ("listando modelos…" eterno).
                 loading_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *error_err.lock().unwrap() = Some(format!("No pude arrancar el listado: {e}"));
+                *lock(&error_err) = Some(format!("No pude arrancar el listado: {e}"));
             })
             .ok();
     }
 
     /// Fuerza otra pasada (botón "recargar lista").
     pub fn refetch(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
-        *self.fetched_for.lock().unwrap() = None;
+        *lock(&self.fetched_for) = None;
         self.ensure_fetched(provider, key_env);
     }
 }
@@ -2532,10 +2539,10 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 app.llm_model_synced_for = Some(provider);
                 app.llm_key_input.clear();
                 app.llm_key_saved_flash = None;
-                *app.llm_models.error.lock().unwrap() = None;
+                *lock(&app.llm_models.error) = None;
                 // La lista del proveedor anterior no puede seguir ofreciéndose.
-                app.llm_models.models.lock().unwrap().clear();
-                *app.llm_models.fetched_for.lock().unwrap() = None;
+                lock(&app.llm_models.models).clear();
+                *lock(&app.llm_models.fetched_for) = None;
             }
         }
         if let cometa_core::settings::LlmProvider::None = s.llm_provider {
@@ -2550,8 +2557,8 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
         // Modelo: dropdown con el listado remoto (GET /models) + fallback
         // manual. Si el listado falla, el input libre sigue funcionando.
-        let models = app.llm_models.models.lock().unwrap().clone();
-        let models_err = app.llm_models.error.lock().unwrap().clone();
+        let models = lock(&app.llm_models.models).clone();
+        let models_err = lock(&app.llm_models.error).clone();
         let models_loading = app
             .llm_models
             .loading
@@ -2795,6 +2802,7 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
 /// explorador del sistema: para ver un vuelo había que salir de la app.
 fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
     let dir = cometa_core::cred::flights_dir();
+    let mut refresh = false;
     widgets::section(ui, "Vuelos guardados", |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -2816,12 +2824,22 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
                 .clicked()
                 {
                     app.open_flights_dir();
+                    refresh = true;
                 }
             });
         });
         ui.add_space(space(1));
 
-        let items = list_flights(&dir);
+        let stale = app
+            .flights_cache_at
+            .is_none_or(|t| t.elapsed().as_secs_f32() > 2.0)
+            || app.flights_cache_dir != dir;
+        if stale || refresh {
+            app.flights_cache = list_flights(&dir);
+            app.flights_cache_dir = dir.clone();
+            app.flights_cache_at = Some(std::time::Instant::now());
+        }
+        let items = app.flights_cache.clone();
         if items.is_empty() {
             ui.label(
                 egui::RichText::new("Aún no hay vuelos guardados.")

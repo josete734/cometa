@@ -29,7 +29,7 @@ use crate::format;
 use crate::hud::{self, HudInfo};
 use crate::menu::{self, LogFilter, Tab};
 use crate::theme::{self, space, *};
-use crate::widgets::{self, Kind};
+use crate::widgets::{self, lock, Kind};
 
 const TOPBAR_H: f32 = 62.0;
 const TELE_H: f32 = 80.0;
@@ -145,6 +145,9 @@ pub struct CometaApp {
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     video_src: Option<(u32, u32)>,
     pub menu_open: bool,
+    pub flights_cache: Vec<crate::menu::FlightFile>,
+    pub flights_cache_at: Option<std::time::Instant>,
+    pub flights_cache_dir: std::path::PathBuf,
     pub menu_tab: Tab,
     pub settings_query: String,
     demo_toast: Option<String>,
@@ -345,6 +348,9 @@ impl CometaApp {
                 None
             },
             menu_open: false,
+            flights_cache: Vec::new(),
+            flights_cache_at: None,
+            flights_cache_dir: std::path::PathBuf::new(),
             menu_tab: Tab::Connection,
             // COMETA_QUERY permite abrir AJUSTES ya filtrado: sirve para
             // comprobar una sección concreta por captura sin tocar el teclado.
@@ -798,7 +804,7 @@ impl CometaApp {
                     .name("cometa-pad-hogs".into())
                     .spawn(move || {
                         let found = cometa_core::gamepad::running_gamepad_hogs();
-                        *dst.lock().unwrap() = found;
+                        *lock(&dst) = found;
                         busy.store(false, Ordering::SeqCst);
                     });
             }
@@ -1972,7 +1978,7 @@ impl CometaApp {
         let Some(det) = self.detection.clone() else {
             return;
         };
-        *self.detect_position.lock().unwrap() = self
+        *lock(&self.detect_position) = self
             .snapshot
             .osd
             .as_ref()
@@ -2235,7 +2241,7 @@ impl CometaApp {
         let s = (1.0f32).min(960.0 / w).min(540.0 / h);
         let (fw, fh) = ((w * s) as u32, (h * s) as u32);
         let frame = cometa_core::demo::gradient_frame(fw.max(2), fh.max(2));
-        *demo.worker.frame_slot.lock().unwrap() = Some(frame);
+        *lock(&demo.worker.frame_slot) = Some(frame);
     }
 
     fn take_frame(&mut self, ctx: &egui::Context, rect: Rect) {
@@ -2250,10 +2256,9 @@ impl CometaApp {
                 rect.height().max(1.0) as u32,
                 self.settings.video_fill,
             );
-            *worker.size_provider.lock().unwrap() =
-                target.map(|(w, h)| (w, h, self.settings.fast_render));
+            *lock(&worker.size_provider) = target.map(|(w, h)| (w, h, self.settings.fast_render));
         }
-        let frame = worker.frame_slot.lock().unwrap().take();
+        let frame = lock(&worker.frame_slot).take();
         let Some(frame) = frame else { return };
         if self.video_src.is_none() {
             self.video_src = Some((frame.width, frame.height));
@@ -2277,7 +2282,7 @@ impl CometaApp {
             None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
         }
         self.last_rgb = Some(Arc::new(frame));
-        *self.detect_frame.lock().unwrap() = self.last_rgb.clone();
+        *lock(&self.detect_frame) = self.last_rgb.clone();
     }
 }
 
@@ -3943,7 +3948,7 @@ impl CometaApp {
             .as_ref()
             .map(|d| d.latest())
             .unwrap_or_default();
-        let pos = *self.detect_position.lock().unwrap();
+        let pos = *lock(&self.detect_position);
         let height = self.snapshot.osd.as_ref().map(|o| o.height_m);
         let sid = store.save(
             frame.rgb.clone(),

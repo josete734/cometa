@@ -8,6 +8,11 @@ use egui::{
 
 use crate::theme::*;
 
+/// Lock que sobrevive a un hilo caído: el estado compartido es solo de UI.
+pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Normal,

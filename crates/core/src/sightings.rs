@@ -42,6 +42,9 @@ pub struct SightingError {
     pub message: String,
 }
 
+// Uno por avistamiento por un canal: el tamaño del enum no importa (en Windows
+// `Sighting` supera el umbral de clippy por el tamaño de PathBuf).
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum SightingResult {
     Saved(Sighting),

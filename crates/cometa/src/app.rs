@@ -2412,13 +2412,17 @@ impl CometaApp {
     }
 
     fn draw_link(&mut self, ui: &mut Ui, rect: Rect) {
-        let (title, tone, text) = format::connection_summary(
+        let (title, mut tone, text) = format::connection_summary(
             Some(&self.snapshot),
             &self.banner_stage,
             &self.banner_text,
             self.video_live,
             self.fps,
         );
+        // Sesión simulada: nunca en verde, que se leería como un dron real.
+        if self.demo.is_some() {
+            tone = Tone::Warn;
+        }
         let short =
             format::chip_summary(&title, Some(&self.snapshot), &self.banner_stage, self.fps);
         let chip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 26.0));
@@ -2432,14 +2436,16 @@ impl CometaApp {
         } else {
             (text, MUT)
         };
-        let sub = theme_elide(ui, &sub, &mono(FONT_LABEL), rect.width() - 4.0);
-        p.text(
-            Pos2::new(rect.left() + 2.0, chip.bottom() + 9.0),
-            Align2::LEFT_CENTER,
-            sub,
-            mono(FONT_LABEL),
-            sub_color,
-        );
+        if !matches!(sub.trim(), "" | "—" | "–" | "-") {
+            let sub = theme_elide(ui, &sub, &mono(FONT_LABEL), rect.width() - 4.0);
+            p.text(
+                Pos2::new(rect.left() + 2.0, chip.bottom() + 9.0),
+                Align2::LEFT_CENTER,
+                sub,
+                mono(FONT_LABEL),
+                sub_color,
+            );
+        }
         let resp = ui.interact(rect, egui::Id::unique("link-chip"), Sense::click());
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -2675,214 +2681,239 @@ impl CometaApp {
         ui.label(RichText::new("VUELO").font(head(FONT_LABEL)).color(MUT));
         ui.add_space(2.0);
         let w = ui.available_width();
-        let link = self.link_up();
-        // ARMADO es ESTADO, no acción: si comparte relleno ámbar con ATERRIZAR,
-        // dos botones dicen «atención» y ninguno se distingue.
-        let (safe_kind, safe_sub) = if self.dry {
-            (Kind::Selected, "toca para armar")
-        } else if link {
-            (Kind::Ghost, "mandos activos")
+        let mut avail = ui.available_rect_before_wrap();
+        // El raíl recorta a su panel: el alto útil es hasta ahí, no hasta max_rect.
+        avail.max.y = avail.max.y.min(ui.clip_rect().bottom() - 10.0);
+        // Altura manda: a 960x600 el raíl compacta y reserva primero el bloque
+        // de ATERRIZAR, para que ATERRIZAR YA y su «MANTENER 1 s» nunca se corten.
+        let compact = avail.height() < 520.0;
+        let (mut h_arm, mut h_take, mut h_rth, h_land, h_ya) = if compact {
+            (48.0, 56.0, 48.0, 52.0, 60.0)
         } else {
-            (Kind::Normal, "sin enlace")
+            (64.0, 76.0, 60.0, 72.0, 72.0)
         };
-        if widgets::touch(
-            ui,
-            Vec2::new(w, 64.0),
-            if self.dry { "SEGURO" } else { "ARMADO" },
-            safe_sub,
-            safe_kind,
-            14.0,
-            0.0,
-            true,
-        )
-        .clicked()
-        {
-            self.request_dry(!self.dry);
-        }
-        ui.add_space(space(1));
+        let gap = space(1);
         let flying = self.flying();
         let block = self.preflight_block();
-        // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
-        // sí envuelve. El subtítulo solo indica el estado.
-        let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
-        // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
-        // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
-        // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
-        if flying {
-            let (r, _) = ui.allocate_exact_size(Vec2::new(w, 76.0), Sense::hover());
-            let p = ui.painter_at(r);
-            p.rect(
-                r,
-                egui::CornerRadius::same(RADIUS),
-                G3,
-                Stroke::new(1.0, G2),
-                StrokeKind::Inside,
-            );
-            p.text(
-                Pos2::new(r.center().x, r.center().y - 9.0),
-                Align2::CENTER_CENTER,
-                "En vuelo",
-                head(FONT_SUB),
-                GRN,
-            );
-            // El raíl mide 136 px: «aterriza para volver a despegar» se salía.
-            p.text(
-                Pos2::new(r.center().x, r.center().y + 12.0),
-                Align2::CENTER_CENTER,
-                "aterriza para repetir",
-                proportional(FONT_LABEL),
-                MUT,
-            );
-        } else {
-            let takeoff_sub = if no_gps_out {
-                "confirmar".to_string()
-            } else if block.is_some() {
-                "BLOQUEADO, ver motivo".into()
+        if !compact {
+            // Reparte el alto sobrante en los tres botones de arriba para que el
+            // hueco antes de ATERRIZAR no quede muerto; deja sitio al motivo.
+            let reserve = if block.is_some() { 40.0 } else { 0.0 };
+            let used = h_arm + h_take + h_rth + 56.0 + h_land + h_ya + 5.0 * gap + reserve;
+            let add = ((avail.height() - used).max(0.0) / 3.0).min(24.0);
+            h_arm = (h_arm + add).min(96.0);
+            h_take = (h_take + add).min(96.0);
+            h_rth = (h_rth + add).min(96.0);
+        }
+        let bottom_h = h_land + gap + h_ya;
+        let bottom_rect = Rect::from_min_max(
+            Pos2::new(avail.left(), avail.bottom() - bottom_h),
+            avail.right_bottom(),
+        );
+        let top_rect =
+            Rect::from_min_max(avail.min, Pos2::new(avail.right(), bottom_rect.top() - gap));
+        let sub = move |s: &'static str| if compact { "" } else { s };
+        ui.scope_builder(UiBuilder::new().max_rect(top_rect), |ui| {
+            let link = self.link_up();
+            // ARMADO es ESTADO, no acción: si comparte relleno ámbar con ATERRIZAR,
+            // dos botones dicen «atención» y ninguno se distingue.
+            let (safe_label, safe_kind, safe_sub) = if self.demo.is_some() {
+                ("SIMULADO", Kind::Normal, "sin dron")
+            } else if self.dry {
+                ("SEGURO", Kind::Selected, "toca para armar")
+            } else if link {
+                ("ARMADO", Kind::Ghost, "mandos activos")
             } else {
-                "Y · T".into()
+                ("ARMADO", Kind::Normal, "sin enlace")
             };
-            let resp = widgets::touch(
+            if widgets::touch(
                 ui,
-                Vec2::new(w, 76.0),
-                if no_gps_out {
-                    "DESPEGAR\nSIN GPS"
-                } else {
-                    "DESPEGAR"
-                },
-                &takeoff_sub,
-                if block.is_none() {
-                    Kind::Primary
-                } else if no_gps_out {
-                    Kind::Warn
-                } else {
-                    Kind::Normal
-                },
-                13.0,
+                Vec2::new(w, h_arm),
+                safe_label,
+                sub(safe_sub),
+                safe_kind,
+                14.0,
                 0.0,
                 true,
-            );
-            if resp.clicked() {
-                self.takeoff();
+            )
+            .clicked()
+            {
+                self.request_dry(!self.dry);
             }
-        }
-        // RECHAZO DEL DRON: el prevuelo puede estar limpio y el dron negarse
-        // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
-        // estado: va aquí, fijo, en rojo, bajo el botón que se acaba de pulsar.
-        let rechazo = self.snapshot.takeoff_refusal.clone();
-        if !rechazo.is_empty() && !flying && block.is_none() {
-            ui.add_space(space(1));
-            egui::Frame::new()
-                .fill(crate::theme::RED_BG)
-                .stroke(egui::Stroke::new(1.0, crate::theme::RED))
-                .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS))
-                .inner_margin(egui::Margin::same(6))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(&rechazo)
-                            .font(proportional(FONT_LABEL))
-                            .color(crate::theme::RED_HI),
-                    );
-                });
-        }
-        if let Some(why) = &block {
-            ui.add_space(2.0);
-            if no_gps_out
-                && widgets::touch(
+            ui.add_space(gap);
+            // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
+            // sí envuelve. El subtítulo solo indica el estado.
+            let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
+            // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
+            // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
+            // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
+            if flying {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(w, h_take), Sense::hover());
+                let p = ui.painter_at(r);
+                p.rect(
+                    r,
+                    egui::CornerRadius::same(RADIUS),
+                    G3,
+                    Stroke::new(1.0, G2),
+                    StrokeKind::Inside,
+                );
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    "En vuelo",
+                    head(FONT_SUB),
+                    GRN,
+                );
+            } else {
+                let takeoff_sub = if no_gps_out {
+                    "confirmar".to_string()
+                } else if compact {
+                    String::new()
+                } else if block.is_some() {
+                    "BLOQUEADO, ver motivo".into()
+                } else {
+                    "Y · T".into()
+                };
+                let resp = widgets::touch(
                     ui,
-                    Vec2::new(w, CONTROL_H_SM),
-                    "SIN GPS: ACTIVAR",
-                    "sin RTH",
-                    Kind::Warn,
-                    FONT_CAPTION,
+                    Vec2::new(w, h_take),
+                    if no_gps_out {
+                        "DESPEGAR\nSIN GPS"
+                    } else {
+                        "DESPEGAR"
+                    },
+                    &takeoff_sub,
+                    if block.is_none() {
+                        Kind::Primary
+                    } else if no_gps_out {
+                        Kind::Warn
+                    } else {
+                        Kind::Normal
+                    },
+                    13.0,
                     0.0,
                     true,
-                )
-                .clicked()
-            {
-                self.edit_settings(|st| st.allow_no_gps_flight = true);
-                self.toast(
+                );
+                if resp.clicked() {
+                    self.takeoff();
+                }
+            }
+            // RECHAZO DEL DRON: el prevuelo puede estar limpio y el dron negarse
+            // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
+            // estado: va aquí, fijo, en rojo, bajo el botón que se acaba de pulsar.
+            let rechazo = self.snapshot.takeoff_refusal.clone();
+            if !rechazo.is_empty() && !flying && block.is_none() {
+                ui.add_space(space(1));
+                egui::Frame::new()
+                    .fill(crate::theme::RED_BG)
+                    .stroke(egui::Stroke::new(1.0, crate::theme::RED))
+                    .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS))
+                    .inner_margin(egui::Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(&rechazo)
+                                .font(proportional(FONT_LABEL))
+                                .color(crate::theme::RED_HI),
+                        );
+                    });
+            }
+            if let Some(why) = &block {
+                ui.add_space(2.0);
+                if no_gps_out
+                    && widgets::touch(
+                        ui,
+                        Vec2::new(w, CONTROL_H_SM),
+                        "SIN GPS: ACTIVAR",
+                        "sin RTH",
+                        Kind::Warn,
+                        FONT_CAPTION,
+                        0.0,
+                        true,
+                    )
+                    .clicked()
+                {
+                    self.edit_settings(|st| st.allow_no_gps_flight = true);
+                    self.toast(
                     "VUELO SIN GPS activo: sin RTH ni geocerca (AJUSTES → SEGURIDAD lo desactiva)",
                     Tone::Warn,
                 );
+                }
+                ui.label(
+                    egui::RichText::new(why)
+                        .font(proportional(FONT_LABEL))
+                        .color(crate::theme::MUT),
+                );
             }
-            ui.label(
-                egui::RichText::new(why)
-                    .font(proportional(FONT_LABEL))
-                    .color(crate::theme::MUT),
+            ui.add_space(gap);
+            if widgets::touch(
+                ui,
+                Vec2::new(w, h_rth),
+                "VOLVER A CASA",
+                sub("RTH"),
+                Kind::Normal,
+                12.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.go_home();
+            }
+            ui.add_space(space(1));
+            // VISIÓN como un cubo compacto bajo VOLVER A CASA: enciende/apaga la
+            // detección y dice cuántos modelos hay activos, sin ocupar una pestaña.
+            self.draw_vision_cube(ui, w);
+        });
+        ui.scope_builder(UiBuilder::new().max_rect(bottom_rect), |ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(w, h_land),
+                "ATERRIZAR",
+                sub("B · L"),
+                // En vuelo destaca, pero sin robarle el peso al primario real
+                // (DESPEGAR en tierra / ATERRIZAR YA en emergencia).
+                if flying { Kind::Warn } else { Kind::Normal },
+                13.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.land();
+            }
+            ui.add_space(gap);
+            let progress = self.force_progress();
+            let resp = widgets::touch(
+                ui,
+                Vec2::new(w, h_ya),
+                "ATERRIZAR\nYA",
+                "MANTENER 1 s",
+                Kind::Alarm,
+                13.0,
+                progress,
+                // Es el botón más peligroso del rail: solo con el dron en el aire.
+                self.can_land()
+                    && self
+                        .snapshot
+                        .osd
+                        .as_ref()
+                        .map(|o| o.motor_on)
+                        .unwrap_or(false),
             );
-        }
-        ui.add_space(space(1));
-        if widgets::touch(
-            ui,
-            Vec2::new(w, 60.0),
-            "VOLVER A CASA",
-            "RTH",
-            Kind::Normal,
-            12.0,
-            0.0,
-            true,
-        )
-        .clicked()
-        {
-            self.go_home();
-        }
-        ui.add_space(space(1));
-        // VISIÓN como un cubo compacto bajo VOLVER A CASA: enciende/apaga la
-        // detección y dice cuántos modelos hay activos, sin ocupar una pestaña.
-        self.draw_vision_cube(ui, w);
-        ui.add_space(space(1));
-        let room = (ui.available_height() - 162.0).max(0.0);
-        if room > 0.0 {
-            ui.add_space(room);
-        }
-        if widgets::touch(
-            ui,
-            Vec2::new(w, 72.0),
-            "ATERRIZAR",
-            "B · L",
-            // En vuelo destaca, pero sin robarle el peso al primario real
-            // (DESPEGAR en tierra / ATERRIZAR YA en emergencia).
-            if flying { Kind::Warn } else { Kind::Normal },
-            13.0,
-            0.0,
-            true,
-        )
-        .clicked()
-        {
-            self.land();
-        }
-        ui.add_space(space(1));
-        let progress = self.force_progress();
-        let resp = widgets::touch(
-            ui,
-            Vec2::new(w, 72.0),
-            "ATERRIZAR\nYA",
-            "MANTENER 1 s",
-            Kind::Alarm,
-            13.0,
-            progress,
-            // Es el botón más peligroso del rail: solo con el dron en el aire.
-            self.can_land()
-                && self
-                    .snapshot
-                    .osd
-                    .as_ref()
-                    .map(|o| o.motor_on)
-                    .unwrap_or(false),
-        );
-        if resp.is_pointer_button_down_on() {
-            if self.force_btn_hold.is_none() {
-                self.force_btn_hold = Some(Instant::now());
+            if resp.is_pointer_button_down_on() {
+                if self.force_btn_hold.is_none() {
+                    self.force_btn_hold = Some(Instant::now());
+                }
+            } else if self.force_btn_hold.is_some() {
+                if self.force_progress() < 1.0 {
+                    self.toast("Mantén ATERRIZAR YA 1 s · no probado en vuelo", Tone::Warn);
+                }
+                self.force_btn_hold = None;
             }
-        } else if self.force_btn_hold.is_some() {
-            if self.force_progress() < 1.0 {
-                self.toast("Mantén ATERRIZAR YA 1 s · no probado en vuelo", Tone::Warn);
+            if progress > 0.0 {
+                draw_hold_ring(ui, resp.rect, progress);
             }
-            self.force_btn_hold = None;
-        }
-        if progress > 0.0 {
-            draw_hold_ring(ui, resp.rect, progress);
-        }
+        });
     }
 
     fn draw_right_rail(&mut self, ui: &mut Ui) {
@@ -2944,6 +2975,7 @@ impl CometaApp {
         self.draw_gimbal(ui, rect, &resp);
         ui.add_space(space(1));
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             let bw = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
                 ui,
@@ -3184,7 +3216,11 @@ impl CometaApp {
                 // El dato secundario solo se pinta si cabe entero: elidido
                 // («ho…») no comunica nada, y antes se salía de la celda.
                 let room = (cell.right() - 10.0 - (cell.left() + 14.0 + vw + 4.0)).max(0.0);
-                let unit_font = mono(FONT_LABEL);
+                let unit_font = if *label == "RUMBO" {
+                    proportional(FONT_LABEL)
+                } else {
+                    mono(FONT_LABEL)
+                };
                 let galley_u = p.layout_no_wrap((*unit).to_string(), unit_font.clone(), MUT);
                 if galley_u.size().x <= room {
                     p.galley(
@@ -3206,13 +3242,14 @@ impl CometaApp {
             self.key_axes,
             self.pad_mute,
         );
+        let no_pad = self.pad_reading.is_none() && !self.pad_mute;
         let p = ui.painter_at(rect);
         p.text(
             Pos2::new(rect.left() + 8.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
             &head_text,
             head(FONT_LABEL),
-            head_tone.fg(),
+            if no_pad { MUT } else { head_tone.fg() },
         );
         for i in 0..2 {
             let (sx, sy) = if i == 0 {
@@ -3221,8 +3258,8 @@ impl CometaApp {
                 (vals[2], vals[3])
             };
             let r = Rect::from_min_size(
-                Pos2::new(rect.left() + 4.0 + i as f32 * 56.0, rect.top() + 22.0),
-                Vec2::new(50.0, 34.0),
+                Pos2::new(rect.left() + 4.0 + i as f32 * 56.0, rect.top() + 20.0),
+                Vec2::new(50.0, 32.0),
             );
             p.rect(
                 r,
@@ -3252,13 +3289,16 @@ impl CometaApp {
             let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
             p.circle_filled(Pos2::new(px, py), 5.0, if moved { ACCENT } else { MUT });
         }
-        p.text(
-            Pos2::new(rect.left() + 8.0, rect.top() + 62.0),
-            Align2::LEFT_CENTER,
-            theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 16.0),
-            mono(FONT_LABEL),
-            detail_tone.fg(),
-        );
+        // Sin mando el pie solo diría «teclado»/«sticks al dron»: se omite salvo avisos.
+        if !(no_pad && detail_tone == Tone::Quiet) {
+            p.text(
+                Pos2::new(rect.left() + 8.0, rect.top() + 58.0),
+                Align2::LEFT_CENTER,
+                theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 16.0),
+                mono(FONT_LABEL),
+                detail_tone.fg(),
+            );
+        }
     }
 
     fn draw_center(&mut self, ui: &mut Ui, rect: Rect) {

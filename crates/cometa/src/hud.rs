@@ -191,9 +191,9 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         );
     }
 
-    // Badge FAUNA: bajo REC si existe, nunca solapado con él.
+    // Badge VISIÓN: bajo REC si existe, nunca solapado con él.
     if let Some(model) = info.fauna_model {
-        let label = format!("FAUNA · {model}");
+        let label = format!("VISIÓN · {model}");
         let font = mono(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
         let size = galley.size() + Vec2::new(16.0 * k, 12.0 * k);

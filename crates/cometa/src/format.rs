@@ -502,7 +502,7 @@ pub fn sticks_view(
     if let Some(s) = snap {
         if in_link(s.stage) {
             if s.dry {
-                return (phys, head, ("SEGURO · sin envío".into(), Tone::Info));
+                return (phys, head, ("no van al dron".into(), Tone::Info));
             }
             if s.awaiting_neutral {
                 return (phys, head, ("centra los sticks".into(), Tone::Warn));

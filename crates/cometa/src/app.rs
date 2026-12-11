@@ -2029,7 +2029,14 @@ impl CometaApp {
         }
         if new_count > 0 {
             self.toast(
-                format!("FAUNA: {new_count} avistamiento(s) · foto guardada"),
+                format!(
+                    "VISIÓN: {new_count} {} · foto guardada",
+                    if new_count == 1 {
+                        "avistamiento"
+                    } else {
+                        "avistamientos"
+                    }
+                ),
                 Tone::Warn,
             );
             if self.settings.detect_vibration {

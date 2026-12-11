@@ -690,6 +690,12 @@ impl Detector for FakeDetector {
     fn detect(&self, _data: &[u8], w: u32, h: u32, _conf: f64) -> Result<Vec<Box>, String> {
         let t = self.base.elapsed().as_secs_f64();
         let (bw, bh) = (w as f64 * 0.12, h as f64 * 0.15);
+        // La demo enseña fauna: etiqueta «animal» si el modo la tiene (Vigilancia
+        // la pone segunda), si no la primera clase del modo.
+        let class = DetectorClasses::shared()
+            .iter()
+            .position(|c| c == "animal")
+            .unwrap_or(0) as f64;
         let mut boxes = Vec::new();
         for (i, (ph, sp)) in [(0.0f64, 0.3f64), (2.0, 0.2)].into_iter().enumerate() {
             if i == 1 && ((t / 8.0) as u64) % 2 == 1 {
@@ -703,7 +709,7 @@ impl Detector for FakeDetector {
                 cx + bw / 2.0,
                 cy + bh / 2.0,
                 0.8 - 0.1 * i as f64,
-                0.0, // clase animal en la demo
+                class,
             ]);
         }
         Ok(boxes)

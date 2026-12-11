@@ -1350,7 +1350,9 @@ fn changelog_sections(md: &str) -> Vec<(String, &str)> {
         let block = &rest[i + 1..];
         let end = block[3..].find("\n## ").map_or(block.len(), |j| j + 3);
         let (head, body) = block[..end].split_once('\n').unwrap_or((&block[..end], ""));
+        // trim_end: un checkout de Windows con autocrlf deja «\r» al final.
         let title = head
+            .trim_end()
             .trim_start_matches("## ")
             .replace(['[', ']'], "")
             .replace(" — ", " · ");
@@ -1378,7 +1380,19 @@ fn markdown_lines(ui: &mut Ui, md: &str) {
 /// ACERCA DE: versión, entorno, novedades de cada versión y licencias.
 fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Acerca de", |ui| {
-        let env = crate::app::env_lines();
+        // Lee directorios: como mucho cada 5 s, no a 60 fps.
+        static ENV: Mutex<Option<(std::time::Instant, Vec<String>)>> = Mutex::new(None);
+        let env = {
+            let mut cache = lock(&ENV);
+            match &*cache {
+                Some((t, v)) if t.elapsed() < std::time::Duration::from_secs(5) => v.clone(),
+                _ => {
+                    let v = crate::app::env_lines();
+                    *cache = Some((std::time::Instant::now(), v.clone()));
+                    v
+                }
+            }
+        };
         ui.label(
             egui::RichText::new(&env[0])
                 .font(medium(FONT_CAPTION))
@@ -1399,6 +1413,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
             "https://github.com/josete734/cometa",
         );
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             if widgets::touch(
                 ui,
                 Vec2::new(200.0, CONTROL_H_SM),
@@ -1439,9 +1454,11 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
             egui::CollapsingHeader::new("Novedades de cada versión")
                 .default_open(true)
                 .show(ui, |ui| {
-                    for (i, (title, body)) in changelog_sections(CHANGELOG).into_iter().enumerate()
-                    {
-                        egui::CollapsingHeader::new(title)
+                    static SECS: std::sync::OnceLock<Vec<(String, &'static str)>> =
+                        std::sync::OnceLock::new();
+                    let secs = SECS.get_or_init(|| changelog_sections(CHANGELOG));
+                    for (i, (title, body)) in secs.iter().enumerate() {
+                        egui::CollapsingHeader::new(title.as_str())
                             .default_open(i == 0)
                             .show(ui, |ui| markdown_lines(ui, body));
                     }

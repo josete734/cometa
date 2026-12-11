@@ -68,8 +68,14 @@ jobs:
           $exe = "target\release\cometa.exe"
           & $exe --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          & $exe --selftest
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $exe --selftest 2>&1 | Out-Host
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            "selftest salió con $code (0x{0:X8})" -f $code
+            Get-Content "$env:LOCALAPPDATA\cometa-rs\crash.log" -ErrorAction SilentlyContinue
+            Get-ChildItem "$env:LOCALAPPDATA\cometa-rs" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
+            exit 1
+          }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

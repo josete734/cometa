@@ -1793,7 +1793,12 @@ mod tests {
         let warnings = buffer
             .recent(100)
             .iter()
-            .filter(|l| l.text.contains("baja latencia no disponible"))
+            // El sink es global: otros tests en paralelo (con la API real) también
+            // avisan; solo cuentan los avisos con el error de esta API falsa.
+            .filter(|l| {
+                l.text
+                    .contains("baja latencia no disponible: WlanOpenHandle rc=1062")
+            })
             .count();
         assert_eq!(warnings, 1);
         assert!(api.calls.lock().unwrap().is_empty());

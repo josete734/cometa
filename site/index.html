@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cometa — Pilota un DJI Neo desde tu PC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&family=Geist:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #000000;
+    --bezel: #030303;
+    --bezel-ring: #1a1a1b;
+    --panel: #0d0d0e;
+    --video-bg: #060607;
+    --photo-bg: #020202;
+
+    --ink-white: #ffffff;
+    --ink-btn: #080808;
+    --ink-lead: #929292;
+    --ink-nav: #999999;
+    --ink-sub: #888888;
+    --ink-tag: #777777;
+    --ink-pill: #cccccc;
+
+    --rule-header: #303030;
+    --rule-inner: #242424;
+    --rule-section: #252525;
+    --rule-table: #262626;
+
+    --cockpit-amber-line: #8c6a3d;
+    --cockpit-amber-text: #bb915a;
+    --cockpit-sage-line: #385343;
+    --cockpit-sage-text: #86b99a;
+    --cockpit-panel-line: #3b3b3c;
+    --cockpit-btn-line: #333333;
+    --cockpit-inactive: #555555;
+    --cockpit-track: #8a8a8a;
+
+    --sig-rust: #8b5429;
+    --sig-sage: #6b9f82;
+    --sig-leader: #7c5a3a;
+
+    --danger-fill: #a33b3b;
+    --danger-line: #b55555;
+
+    --det-box: rgba(185, 138, 68, 0.6);
+    --det-tag-line: #9f7c3a;
+
+    --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    background-color: var(--bg);
+    color: var(--ink-white);
+    font-family: var(--font-mono);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink-white);
+    overflow-x: hidden;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .container {
+    max-width: 1154px;
+    margin: 0 auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  /* Header */
+  .site-header {
+    position: relative;
+    width: 100%;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+  }
+
+  .site-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 1px;
+    background: var(--rule-header);
+    transform-origin: left center;
+    transform: scaleX(0);
+    animation: drawRule 400ms linear forwards;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-wordmark {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink-white);
+    letter-spacing: -0.2px;
+  }
+
+  .header-nav {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .header-nav a {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-nav);
+    transition: color 120ms ease;
+  }
+
+  .header-nav a:hover,
+  .header-nav a:focus-visible {
+    color: var(--ink-white);
+    outline: none;
+  }
+
+  .version-pill {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-pill);
+    border: 1px solid var(--ink-tag);
+    border-radius: 9999px;
+    padding: 2px 9px;
+    line-height: 16px;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+
+  .version-pill:hover {
+    border-color: var(--ink-white);
+    color: var(--ink-white);
+  }
+
+  /* Hero */
+  .hero {
+    padding-top: 90px;
+    padding-bottom: 84px;
+    text-align: center;
+  }
+
+  .hero-title {
+    font-family: var(--font-sans);
+    font-size: 56px;
+    line-height: 60px;
+    font-weight: 500;
+    letter-spacing: -2px;
+    color: var(--ink-white);
+  }
+
+  .hero-line-wrap {
+    display: block;
+    overflow: hidden;
+  }
+
+  .hero-line {
+    display: block;
+    transform: translateY(105%);
+    animation: uncoverLine 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .hero-line.line-2 {
+    animation-delay: 90ms;
+  }
+
+  .hero-lead {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--ink-lead);
+    max-width: 680px;
+    margin: 18px auto 0;
+    opacity: 0;
+    animation: fadeUp 300ms ease forwards;
+    animation-delay: 240ms;
+  }
+
+  .hero-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 28px;
+    opacity: 0;
+    animation: fadeUp 300ms ease forwards;
+    animation-delay: 240ms;
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-btn);
+    background: var(--ink-white);
+    border-radius: 2px;
+    padding: 8px 14px;
+    line-height: 18px;
+    transition: background-color 120ms ease, transform 80ms ease;
+  }
+
+  .btn-primary:hover {
+    background: #cccccc;
+  }
+
+  .btn-primary:active {
+    transform: translateY(1px);
+  }
+
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-white);
+    background: transparent;
+    border: 1px solid var(--ink-tag);
+    border-radius: 6px;
+    padding: 7px 14px;
+    line-height: 18px;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+
+  .btn-secondary:hover {
+    background: #242424;
+  }
+
+  .hero-note {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink-tag);
+    margin-top: 18px;
+    opacity: 0;
+    animation: fadeUp 300ms ease forwards;
+    animation-delay: 240ms;
+  }
+
+  /* Cockpit */
+  .cockpit-section {
+    padding-bottom: 112px;
+  }
+
+  .cockpit-bezel {
+    width: 100%;
+    max-width: 1106px;
+    margin: 0 auto;
+    background: var(--bezel);
+    border: 1px solid var(--bezel-ring);
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8), 0 0 0 1px #222222;
+    opacity: 0;
+    animation: fadeIn 350ms ease forwards;
+    animation-delay: 450ms;
+  }
+
+  .demo-video { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+  .demo-note { margin: 12px 4px 0; font-family: 'Geist Mono', monospace; font-size: 12px; color: #737373; }
+  .demo-note code { color: #a1a1a1; }
+
+  .cockpit-frame {
+    background: var(--panel);
+    border: 1px solid var(--rule-inner);
+    border-radius: 8px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Cockpit Top Bar */
+  .cockpit-topbar {
+    display: grid;
+    grid-template-columns: 134px 1.2fr 1fr 0.9fr 1fr 0.85fr 1.1fr 0.75fr 0.75fr;
+    gap: 6px;
+    min-height: 42px;
+  }
+
+  .top-cell {
+    background: var(--panel);
+    border: 1px solid var(--cockpit-btn-line);
+    border-radius: 5px;
+    padding: 4px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    opacity: 0;
+    animation: bootLight 220ms ease forwards;
+  }
+
+  .top-cell:nth-child(1) { animation-delay: 520ms; align-items: flex-start; text-align: left; }
+  .top-cell:nth-child(2) { animation-delay: 560ms; border-color: var(--cockpit-amber-line); }
+  .top-cell:nth-child(3) { animation-delay: 600ms; }
+  .top-cell:nth-child(4) { animation-delay: 640ms; border-color: var(--cockpit-sage-line); }
+  .top-cell:nth-child(5) { animation-delay: 680ms; }
+  .top-cell:nth-child(6) { animation-delay: 720ms; }
+  .top-cell:nth-child(7) { animation-delay: 760ms; }
+  .top-cell:nth-child(8) { animation-delay: 800ms; }
+  .top-cell:nth-child(9) { animation-delay: 840ms; }
+
+  .top-brand-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .top-brand-name {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-white);
+    line-height: 1.1;
+  }
+
+  .top-brand-sub {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--ink-sub);
+    line-height: 1.1;
+    margin-top: 2px;
+  }
+
+  .top-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-white);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    line-height: 1.2;
+  }
+
+  .top-hint {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--ink-sub);
+    line-height: 1.2;
+    margin-top: 2px;
+  }
+
+  .top-label.amber { color: var(--cockpit-amber-text); }
+  .top-label.sage { color: var(--cockpit-sage-text); }
+  .top-label.inactive { color: var(--cockpit-inactive); }
+
+  .dot-amber {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--cockpit-amber-text);
+    display: inline-block;
+  }
+
+  /* Cockpit Body */
+  .cockpit-body {
+    display: grid;
+    grid-template-columns: 134px 1fr 132px;
+    gap: 8px;
+    min-height: 512px;
+  }
+
+  .cockpit-side {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    opacity: 0;
+    animation: bootLight 280ms ease forwards;
+    animation-delay: 980ms;
+  }
+
+  .side-btn {
+    background: var(--panel);
+    border: 1px solid var(--cockpit-panel-line);
+    border-radius: 6px;
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    cursor: default;
+    transition: border-color 100ms ease;
+  }
+
+  .side-btn.interactive:hover {
+    border-color: #555555;
+  }
+
+  .side-btn.sage-text .side-btn-title {
+    color: var(--cockpit-sage-text);
+  }
+
+  .side-btn.amber-box {
+    border-color: var(--cockpit-amber-line);
+  }
+
+  .side-btn.amber-box .side-btn-title,
+  .side-btn.amber-box .side-btn-hint {
+    color: var(--cockpit-amber-text);
+  }
+
+  .side-btn.danger-box {
+    background: var(--danger-fill);
+    border-color: var(--danger-line);
+  }
+
+  .side-btn.danger-box .side-btn-title,
+  .side-btn.danger-box .side-btn-hint {
+    color: var(--ink-white);
+    font-size: 11px;
+  }
+
+  .side-btn-title {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-white);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    line-height: 1.2;
+  }
+
+  .side-btn-hint {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--ink-sub);
+    margin-top: 3px;
+    line-height: 1.2;
+  }
+
+  .side-spacer {
+    flex: 1;
+  }
+
+  /* Video Frame */
+  .cockpit-video-wrap {
+    position: relative;
+    height: 478px;
+    align-self: center;
+    width: 100%;
+    background: var(--video-bg);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .cockpit-video-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    clip-path: inset(0 0 100% 0);
+    animation: uncoverVideo 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation-delay: 700ms;
+  }
+
+  .hud-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    animation: fadeIn 300ms ease forwards;
+    animation-delay: 950ms;
+  }
+
+  .hud-chip-tl {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    background: rgba(0, 0, 0, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10px;
+    color: var(--ink-white);
+  }
+
+  .hud-rec-tr {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: rgba(0, 0, 0, 0.65);
+    border: 1px solid rgba(187, 145, 90, 0.45);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 10px;
+    color: var(--cockpit-amber-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .rec-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #d94848;
+  }
+
+  .hud-compass {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .hud-compass-nums {
+    display: flex;
+    gap: 56px;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  }
+
+  .hud-compass-box {
+    background: rgba(0, 0, 0, 0.72);
+    border: 1px solid #555555;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 12px;
+    color: var(--ink-white);
+  }
+
+  .hud-reticle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 240px;
+    height: 180px;
+  }
+
+  /* Right Panel Gimbal */
+  .gimbal-box {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--cockpit-panel-line);
+    border-radius: 6px;
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .gimbal-title {
+    font-size: 10px;
+    color: var(--ink-sub);
+  }
+
+  .gimbal-track-wrap {
+    position: relative;
+    height: 220px;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gimbal-scale {
+    position: absolute;
+    left: 14px;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-size: 9px;
+    color: var(--ink-sub);
+  }
+
+  .gimbal-track {
+    width: 2px;
+    height: 100%;
+    background: var(--cockpit-track);
+    position: relative;
+  }
+
+  .gimbal-handle {
+    position: absolute;
+    top: 32%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 18px;
+    height: 8px;
+    background: var(--ink-white);
+    border-radius: 2px;
+  }
+
+  .gimbal-presets {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .gimbal-preset {
+    flex: 1;
+    border: 1px solid var(--cockpit-btn-line);
+    border-radius: 4px;
+    padding: 4px 0;
+    text-align: center;
+    font-size: 10px;
+    color: var(--ink-white);
+  }
+
+  /* Cockpit Bottom Bar */
+  .cockpit-bottom {
+    display: grid;
+    grid-template-columns: 134px repeat(6, 1fr);
+    gap: 6px;
+    min-height: 82px;
+    opacity: 0;
+    animation: bootLight 280ms ease forwards;
+    animation-delay: 1120ms;
+  }
+
+  .bottom-cell {
+    background: var(--panel);
+    border: 1px solid var(--cockpit-panel-line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .bottom-label {
+    font-size: 9px;
+    color: var(--ink-sub);
+    margin-bottom: 4px;
+  }
+
+  .bottom-val {
+    font-size: 21px;
+    color: var(--ink-white);
+    line-height: 1.1;
+  }
+
+  .bottom-val.sage {
+    color: var(--cockpit-sage-text);
+  }
+
+  .bottom-unit {
+    font-size: 9px;
+    color: var(--ink-sub);
+    margin-left: 3px;
+  }
+
+  .mando-pills {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .mando-pill {
+    flex: 1;
+    height: 14px;
+    border: 1px solid var(--cockpit-btn-line);
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mando-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink-white);
+  }
+
+  /* App Captions */
+  .cockpit-captions {
+    max-width: 1106px;
+    margin: 16px auto 0;
+    display: grid;
+    grid-template-columns: 138px 1fr 138px;
+    gap: 24px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .cap-tag {
+    display: inline-block;
+    font-size: 10px;
+    color: var(--ink-tag);
+    border: 1px solid var(--ink-tag);
+    border-radius: 9999px;
+    padding: 1px 8px;
+    margin-bottom: 10px;
+  }
+
+  .cap-title {
+    color: var(--ink-white);
+    margin-bottom: 4px;
+  }
+
+  .cap-desc {
+    color: var(--ink-lead);
+  }
+
+  .cap-center {
+    color: var(--ink-lead);
+    text-align: center;
+    align-self: center;
+  }
+
+  /* Sections & Splits */
+  .ruled-section {
+    border-top: 1px solid var(--rule-section);
+    padding-top: 112px;
+    padding-bottom: 96px;
+  }
+
+  .split-grid {
+    display: grid;
+    grid-template-columns: 1fr 530px;
+    gap: 84px;
+    align-items: start;
+  }
+
+  .section-tag {
+    display: inline-block;
+    font-size: 10px;
+    color: var(--ink-tag);
+    border: 1px solid var(--ink-tag);
+    border-radius: 9999px;
+    padding: 2px 9px;
+    margin-bottom: 14px;
+  }
+
+  .section-tag.rust {
+    color: var(--sig-rust);
+    border-color: var(--sig-rust);
+  }
+
+  .section-title {
+    font-family: var(--font-sans);
+    font-size: 28px;
+    line-height: 34px;
+    font-weight: 500;
+    letter-spacing: -0.8px;
+    color: var(--ink-white);
+  }
+
+  .section-sub {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink-sub);
+    margin-top: 8px;
+  }
+
+  /* Feature List */
+  .feature-list {
+    margin-top: 34px;
+  }
+
+  .feature-row {
+    position: relative;
+    padding: 17px 0;
+  }
+
+  .feature-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: var(--rule-section);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .feature-list.in-view .feature-row::before {
+    transform: scaleX(1);
+  }
+
+  .feature-list.in-view .feature-row:nth-child(2)::before { transition-delay: 80ms; }
+  .feature-list.in-view .feature-row:nth-child(3)::before { transition-delay: 160ms; }
+  .feature-list.in-view .feature-row:nth-child(4)::before { transition-delay: 240ms; }
+
+  .feature-title {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.3px;
+    color: var(--ink-white);
+    margin-bottom: 16px;
+  }
+
+  .feature-desc {
+    font-size: 13px;
+    line-height: 19.5px;
+    color: var(--ink-sub);
+  }
+
+  /* Photos */
+  .photo-frame {
+    background: var(--photo-bg);
+    overflow: hidden;
+    border-radius: 6px;
+    position: relative;
+  }
+
+  .photo-portrait {
+    width: 100%;
+    height: 636px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .photo-settle {
+    transform: scale(1.03);
+    transition: transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .photo-frame.in-view .photo-settle {
+    transform: scale(1);
+  }
+
+  /* Safety Band */
+  .safety-band {
+    border-top: 1px solid var(--rule-section);
+    padding: 96px 8px 110px;
+  }
+
+  .safety-grid {
+    max-width: 1106px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 64px;
+    align-items: start;
+  }
+
+  .safety-copy p {
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--ink-lead);
+  }
+
+  .safety-copy p + p {
+    margin-top: 16px;
+  }
+
+  /* VISIÓN Detection Photo */
+  .vision-frame {
+    position: relative;
+    height: 478px;
+    background: var(--photo-bg);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .vision-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .yolo-tag {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    font-size: 10px;
+    color: var(--cockpit-amber-text);
+    border: 1px dotted var(--det-tag-line);
+    border-radius: 9999px;
+    padding: 2px 8px;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .det-box {
+    position: absolute;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  .det-box-1 {
+    top: 32%;
+    left: 59%;
+    width: 14%;
+    height: 15%;
+  }
+
+  .det-box-2 {
+    top: 56%;
+    left: 58%;
+    width: 13%;
+    height: 15%;
+  }
+
+  .det-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .det-rect {
+    fill: none;
+    stroke: var(--det-box);
+    stroke-width: 1.5;
+    stroke-dasharray: 400;
+    stroke-dashoffset: 400;
+    transition: stroke-dashoffset 450ms ease;
+  }
+
+  .vision-frame.in-view .det-box-1 .det-rect {
+    stroke-dashoffset: 0;
+  }
+
+  .vision-frame.in-view .det-box-2 .det-rect {
+    stroke-dashoffset: 0;
+    transition-delay: 150ms;
+  }
+
+  .det-label {
+    position: absolute;
+    top: -18px;
+    left: 0;
+    background: rgba(0, 0, 0, 0.72);
+    color: var(--ink-white);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 2px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 150ms ease;
+    transition-delay: 420ms;
+  }
+
+  .det-box-2 .det-label {
+    transition-delay: 570ms;
+  }
+
+  .vision-frame.in-view .det-label {
+    opacity: 1;
+  }
+
+  /* Recording Leaders */
+  .leader-list {
+    margin-top: 68px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .leader-row {
+    display: flex;
+    align-items: baseline;
+    gap: 24px;
+    font-size: 13px;
+    line-height: 19.5px;
+  }
+
+  .leader-label {
+    color: var(--ink-lead);
+    white-space: nowrap;
+  }
+
+  .leader-line {
+    flex: 1;
+    height: 1px;
+    border-bottom: 1px dotted var(--sig-leader);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .leader-list.in-view .leader-line {
+    transform: scaleX(1);
+  }
+
+  .leader-list.in-view .leader-row:nth-child(2) .leader-line { transition-delay: 60ms; }
+  .leader-list.in-view .leader-row:nth-child(3) .leader-line { transition-delay: 120ms; }
+  .leader-list.in-view .leader-row:nth-child(4) .leader-line { transition-delay: 180ms; }
+  .leader-list.in-view .leader-row:nth-child(5) .leader-line { transition-delay: 240ms; }
+
+  .leader-val {
+    color: var(--ink-tag);
+    white-space: nowrap;
+  }
+
+  .recording-note {
+    margin-top: 48px;
+    font-size: 13px;
+    line-height: 19.5px;
+    color: var(--ink-sub);
+  }
+
+  /* Status Table */
+  .status-section {
+    border-top: 1px solid var(--rule-section);
+    padding-top: 110px;
+    padding-bottom: 96px;
+  }
+
+  .status-intro {
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--ink-lead);
+    margin-top: 18px;
+    margin-bottom: 32px;
+  }
+
+  .status-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 19.5px;
+  }
+
+  .status-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 180px 1fr 160px auto;
+    gap: 20px;
+    padding: 17px 0;
+    align-items: baseline;
+  }
+
+  .status-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: var(--rule-table);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .status-table.in-view .status-row::before {
+    transform: scaleX(1);
+  }
+
+  .status-table.in-view .status-row:nth-child(2)::before { transition-delay: 50ms; }
+  .status-table.in-view .status-row:nth-child(3)::before { transition-delay: 100ms; }
+  .status-table.in-view .status-row:nth-child(4)::before { transition-delay: 150ms; }
+  .status-table.in-view .status-row:nth-child(5)::before { transition-delay: 200ms; }
+  .status-table.in-view .status-row:nth-child(6)::before { transition-delay: 250ms; }
+  .status-table.in-view .status-row:nth-child(7)::before { transition-delay: 300ms; }
+
+  .st-module { color: var(--ink-tag); }
+  .st-item { color: var(--ink-white); }
+  .st-state {
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .status-table.in-view .st-state { opacity: 1; transition-delay: 280ms; }
+  .status-table.in-view .status-row:nth-child(2) .st-state { transition-delay: 330ms; }
+  .status-table.in-view .status-row:nth-child(3) .st-state { transition-delay: 380ms; }
+  .status-table.in-view .status-row:nth-child(4) .st-state { transition-delay: 430ms; }
+  .status-table.in-view .status-row:nth-child(5) .st-state { transition-delay: 480ms; }
+  .status-table.in-view .status-row:nth-child(6) .st-state { transition-delay: 530ms; }
+  .status-table.in-view .status-row:nth-child(7) .st-state { transition-delay: 580ms; }
+
+  .st-state.sage { color: var(--sig-sage); }
+  .st-state.rust { color: var(--sig-rust); }
+  .st-note { color: var(--ink-sub); text-align: right; }
+
+  /* Footer */
+  .site-footer {
+    border-top: 1px solid var(--rule-section);
+    padding-top: 64px;
+    padding-bottom: 42px;
+  }
+
+  .footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+
+  .footer-meta {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    font-size: 13px;
+    color: var(--ink-sub);
+    flex-wrap: wrap;
+  }
+
+  .footer-meta a:hover {
+    color: var(--ink-white);
+  }
+
+  .footer-ai {
+    color: var(--ink-tag);
+  }
+
+  /* Keyframes */
+  @keyframes drawRule {
+    to { transform: scaleX(1); }
+  }
+
+  @keyframes uncoverLine {
+    to { transform: translateY(0); }
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes fadeIn {
+    to { opacity: 1; }
+  }
+
+  @keyframes bootLight {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes uncoverVideo {
+    to { clip-path: inset(0 0 0 0); }
+  }
+
+  /* Responsive <= 1080px */
+  @media (max-width: 1080px) {
+    .hero-title {
+      font-size: 44px;
+      line-height: 48px;
+    }
+    .hero-lead {
+      font-size: 13px;
+      line-height: 20px;
+    }
+    .cockpit-body {
+      grid-template-columns: 108px 1fr 108px;
+    }
+    .cockpit-topbar {
+      grid-template-columns: 108px 1.2fr 1fr 0.9fr 1fr 0.85fr 1.1fr 0.75fr 0.75fr;
+    }
+    .cockpit-bottom {
+      grid-template-columns: 108px repeat(6, 1fr);
+    }
+    .cockpit-captions {
+      grid-template-columns: 1fr 1fr;
+    }
+    .cap-center {
+      grid-column: 1 / -1;
+      order: -1;
+    }
+    .split-grid {
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+    }
+    .safety-grid {
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+    }
+    .safety-copy p {
+      font-size: 13px;
+      line-height: 20px;
+    }
+    .status-row {
+      grid-template-columns: 160px 1fr 160px;
+    }
+    .st-note {
+      display: none;
+    }
+  }
+
+  /* Responsive <= 720px */
+  @media (max-width: 720px) {
+    .site-header {
+      flex-wrap: wrap;
+      padding: 10px 16px;
+      gap: 10px;
+    }
+    .header-nav {
+      order: 3;
+      width: 100%;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 6px;
+      border-top: 1px solid #181818;
+    }
+    .hero {
+      padding-top: 60px;
+      padding-bottom: 44px;
+    }
+    .hero-title {
+      font-size: 34px;
+      line-height: 38px;
+      letter-spacing: -1px;
+    }
+    .cockpit-topbar {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .cockpit-body {
+      grid-template-columns: 1fr;
+      min-height: auto;
+    }
+    .cockpit-video-wrap {
+      order: -1;
+      height: 240px;
+    }
+    .cockpit-side-left {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .cockpit-side-right {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .cockpit-bottom {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .cockpit-captions,
+    .split-grid,
+    .safety-grid {
+      grid-template-columns: 1fr;
+    }
+    .photo-portrait,
+    .vision-frame {
+      height: 380px;
+    }
+    .status-row {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    .st-note {
+      display: block;
+      text-align: left;
+    }
+  }
+
+  /* Reduced Motion */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+    }
+    .hero-line {
+      transform: none;
+    }
+    .cockpit-video-img {
+      clip-path: none;
+    }
+    .feature-row::before,
+    .leader-line,
+    .status-row::before,
+    .site-header::after {
+      transform: scaleX(1);
+    }
+    .det-rect {
+      stroke-dashoffset: 0;
+    }
+    .det-label,
+    .st-state,
+    .top-cell,
+    .cockpit-side,
+    .cockpit-bottom,
+    .cockpit-bezel,
+    .hud-overlay,
+    .hero-lead,
+    .hero-actions,
+    .hero-note {
+      opacity: 1;
+    }
+    .photo-settle {
+      transform: none;
+    }
+  }
+</style>
+<meta name="description" content="Cometa: estación de tierra para drones en Rust. Pilota un DJI Neo desde tu PC con vídeo 1080p30, HUD de vuelo y failsafes. Código abierto, GPL-3.0.">
+<meta property="og:title" content="Cometa — Pilota un DJI Neo desde tu PC">
+<meta property="og:description" content="Vídeo HEVC 1080p30, HUD de vuelo, mando y telemetría en una sola ventana. Siempre arranca en SEGURO. Código abierto, GPL-3.0.">
+<meta property="og:image" content="https://josete734.github.io/cometa/img/social-preview.jpg">
+<meta property="og:url" content="https://josete734.github.io/cometa/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="icon.png">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="header-left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+      </svg>
+      <span class="brand-wordmark">Cometa</span>
+    </div>
+    <nav class="header-nav" aria-label="Navegación principal">
+      <a href="#video-en-vivo">Video en vivo</a>
+      <a href="#seguridad">Seguridad</a>
+      <a href="#vision">VISIÓN</a>
+      <a href="#estado-honesto">Estado honesto</a>
+    </nav>
+    <span class="version-pill">v0.5.0</span>
+  </header>
+
+  <main>
+    <section class="hero container">
+      <h1 class="hero-title">
+        <span class="hero-line-wrap"><span class="hero-line">Pilota un DJI Neo desde tu PC.</span></span>
+        <span class="hero-line-wrap"><span class="hero-line line-2">Sin DJI Fly.</span></span>
+      </h1>
+      <p class="hero-lead">
+        Vídeo HEVC 1080p30, HUD de vuelo, mando y telemetría en una sola ventana.<br>
+        Un solo ejecutable para Windows, pensado para la Lenovo Legion Go.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" href="https://github.com/josete734/cometa/releases/latest">Descargar para Windows</a>
+        <a class="btn-secondary" href="https://github.com/josete734/cometa">Ver en GitHub</a>
+      </div>
+      <p class="hero-note">Windows · Bluetooth · DLL de FFmpeg junto al exe · GPL-3.0</p>
+    </section>
+
+    <section class="cockpit-section container" aria-label="Interfaz de Cometa">
+      <div class="cockpit-bezel">
+        <div class="cockpit-frame">
+          <video class="demo-video" src="img/demo.mp4" poster="img/demo-poster.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Demo de Cometa: HUD de vuelo sobre vídeo aéreo"></video>
+        </div>
+        <p class="demo-note">Modo <code>--demo</code> con un vídeo aéreo de ejemplo generado con IA. Sin dron, la telemetría es simulada.</p>
+      </div>
+
+      <div class="cockpit-captions">
+        <div>
+          <span class="cap-tag">VIDEO EN VIVO</span>
+          <p class="cap-title">DJI Neo a través del PC</p>
+          <p class="cap-desc">El vídeo se decodifica en la GPU (D3D11VA) y el HUD se dibuja encima, sin depender de DJI Fly.</p>
+        </div>
+        <p class="cap-center">Estación de tierra para drones, de código abierto. Hoy, el DJI Neo. Mando, vídeo y seguridad en una sola ventana.</p>
+        <div>
+          <span class="cap-tag">SEGURIDAD</span>
+          <p class="cap-title">Frena antes de mandar</p>
+          <p class="cap-desc">Arranca en SEGURO. Failsafes reales y un banco de pruebas sin dron.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Video en vivo -->
+    <section id="video-en-vivo" class="ruled-section container">
+      <div class="split-grid">
+        <div>
+          <span class="section-tag">VIDEO EN VIVO</span>
+          <h2 class="section-title">Video en vivo</h2>
+          <p class="section-sub">HEVC 1080p30 decodificado en la GPU</p>
+
+          <div class="feature-list js-reveal">
+            <div class="feature-row">
+              <h3 class="feature-title">Bluetooth QuickConnect</h3>
+              <p class="feature-desc">Empareja el DJI Neo por Bluetooth y Cometa se une a su Wi-Fi por ti. Sin abrir DJI Fly ni tocar la app oficial del dron.</p>
+            </div>
+            <div class="feature-row">
+              <h3 class="feature-title">Decodificación HEVC en la GPU</h3>
+              <p class="feature-desc">El vídeo se decodifica con D3D11VA sobre DirectX. Si tu GPU no lo soporta, Cometa cae a decodificación por software sin que tengas que cambiar nada.</p>
+            </div>
+            <div class="feature-row">
+              <h3 class="feature-title">HUD de vuelo en tiempo real</h3>
+              <p class="feature-desc">Altitud, velocidad, velocidad vertical, distancia, rumbo, GPS y batería, con cinta de rumbo y horizonte, encima del vídeo en directo.</p>
+            </div>
+            <div class="feature-row">
+              <h3 class="feature-title">Telemetría y grabación</h3>
+              <p class="feature-desc">Graba vídeo, hace fotos y guarda la telemetría en CSV. Al parar la sesión escribe un informe del vuelo; REPLAY dibuja las gráficas de altitud, batería y enlace.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="photo-frame js-reveal">
+          <img
+            class="photo-portrait photo-settle"
+            src="img/ia-campo.jpg"
+            data-img="2"
+            alt="Operador sosteniendo una consola portátil con la interfaz de Cometa frente a un dron en el bosque"
+          >
+        </div>
+      </div>
+    </section>
+
+    <!-- Seguridad -->
+    <section id="seguridad" class="safety-band">
+      <div class="safety-grid">
+        <div>
+          <span class="section-tag rust">SEGURIDAD</span>
+          <h2 class="section-title">Seguridad primero</h2>
+          <p class="section-sub">Cometa no envía un solo stick hasta que lo pidas.</p>
+        </div>
+        <div class="safety-copy">
+          <p>Cometa siempre arranca en SEGURO: no envía ningún stick al dron hasta que lo apagues. Y antes de despegar por GPS exige 12 satélites estables durante 10 segundos (configurable); sin GPS, te pregunta cada vez.</p>
+          <p>Failsafes de enlace perdido, batería baja, geocerca y pérdida de mando, probados en un banco simulado (aún no en vuelo libre). Y ATERRIZAR YA, manteniendo 1 s, siempre a la vista.</p>
+          <p>Banco de pruebas de failsafes: cometa --firefight ejecuta el motor real de failsafes sin dron, para verificar cada escenario antes de volar.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISIÓN -->
+    <section id="vision" class="ruled-section container">
+      <div class="split-grid">
+        <div>
+          <span class="section-tag rust">VISIÓN</span>
+          <h2 class="section-title">Detección de personas, animales y vehículos</h2>
+          <p class="section-sub">ONNX sobre el vídeo en vivo · DirectML en Windows</p>
+
+          <div class="feature-list js-reveal">
+            <div class="feature-row">
+              <h3 class="feature-title">Modelos ONNX locales</h3>
+              <p class="feature-desc">Detección de personas, animales y vehículos sobre el vídeo en vivo con modelos ONNX. Todo se ejecuta en tu equipo, sin nube ni servicios externos.</p>
+            </div>
+            <div class="feature-row">
+              <h3 class="feature-title">Solo informa, nunca pilota</h3>
+              <p class="feature-desc">VISIÓN no toca el vuelo. Muestra lo que ve y guarda los avistamientos con foto, GPS y JSON para revisarlos después.</p>
+            </div>
+            <div class="feature-row">
+              <h3 class="feature-title">Off por defecto</h3>
+              <p class="feature-desc">Es experimental y viene apagada. Se activa en la pestaña VISIÓN (F2), y los modelos no van en la release.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="vision-frame js-vision">
+          <img
+            class="vision-photo"
+            src="img/vision.jpg"
+            data-img="3"
+            alt="Vista aérea de dos ciervos en un claro con detección de objetos"
+          >
+          
+      </div>
+    </section>
+
+    <!-- Cómo grabar y reproducir -->
+    <section class="ruled-section container">
+      <div class="split-grid">
+        <div>
+          <span class="section-tag">REGISTRO</span>
+          <h2 class="section-title">Cómo grabar y reproducir</h2>
+          <p class="section-sub">Vídeo, fotos y telemetría de cada vuelo</p>
+
+          <div class="leader-list js-reveal">
+            <div class="leader-row">
+              <span class="leader-label">Grabación de vídeo</span>
+              <span class="leader-line"></span>
+              <span class="leader-val">REC</span>
+            </div>
+            <div class="leader-row">
+              <span class="leader-label">Fotografía</span>
+              <span class="leader-line"></span>
+              <span class="leader-val">PNG del fotograma</span>
+            </div>
+            <div class="leader-row">
+              <span class="leader-label">Telemetría</span>
+              <span class="leader-line"></span>
+              <span class="leader-val">CSV por vuelo</span>
+            </div>
+            <div class="leader-row">
+              <span class="leader-label">Informe</span>
+              <span class="leader-line"></span>
+              <span class="leader-val">.md al parar la sesión</span>
+            </div>
+            <div class="leader-row">
+              <span class="leader-label">Actualizaciones</span>
+              <span class="leader-line"></span>
+              <span class="leader-val">SHA-256 verificado</span>
+            </div>
+          </div>
+
+          <p class="recording-note">El changelog y las licencias viven dentro de la app, en AJUSTES › Acerca de.</p>
+        </div>
+
+        <div class="photo-frame">
+          <img
+            class="photo-portrait"
+            src="img/ia-dron.jpg"
+            data-img="4"
+            alt="Dron DJI Neo posado sobre una roca con musgo en el bosque"
+          >
+        </div>
+      </div>
+    </section>
+
+    <!-- Estado honesto -->
+    <section id="estado-honesto" class="status-section container">
+      <span class="section-tag">ESTADO HONESTO</span>
+      <h2 class="section-title">Estado honesto</h2>
+      <p class="status-intro">Esto está verificado y esto aún no.</p>
+
+      <div class="status-table js-reveal" role="table" aria-label="Estado honesto de funciones">
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">DJI Neo</span>
+          <span class="st-item" role="cell">Conexión Bluetooth + Wi-Fi</span>
+          <span class="st-state sage" role="cell">VERIFICADO EN SUELO</span>
+          <span class="st-note" role="cell">Probado con el dron en el suelo</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">DJI Neo</span>
+          <span class="st-item" role="cell">Vídeo HEVC 1080p30</span>
+          <span class="st-state sage" role="cell">VERIFICADO EN SUELO</span>
+          <span class="st-note" role="cell">Decodificado en la GPU</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">DJI Neo</span>
+          <span class="st-item" role="cell">Telemetría y HUD</span>
+          <span class="st-state sage" role="cell">VERIFICADO EN SUELO</span>
+          <span class="st-note" role="cell">Datos en vivo sobre el vídeo</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">DJI Neo</span>
+          <span class="st-item" role="cell">Vuelo libre</span>
+          <span class="st-state rust" role="cell">PENDIENTE</span>
+          <span class="st-note" role="cell">Aún no validado</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">ELRS/CRSF</span>
+          <span class="st-item" role="cell">Protocolo y bind</span>
+          <span class="st-state rust" role="cell">SIN HARDWARE</span>
+          <span class="st-note" role="cell">Implementado, sin testear con receptor real</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">Betaflight</span>
+          <span class="st-item" role="cell">Driver</span>
+          <span class="st-state rust" role="cell">PRÓXIMO</span>
+          <span class="st-note" role="cell">Driver en el núcleo; «próximamente» en la app</span>
+        </div>
+        <div class="status-row" role="row">
+          <span class="st-module" role="cell">MAVLink</span>
+          <span class="st-item" role="cell">Driver</span>
+          <span class="st-state rust" role="cell">PRÓXIMO</span>
+          <span class="st-note" role="cell">Driver en el núcleo; «próximamente» en la app</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <div class="footer-inner">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Cometa">
+        <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+      </svg>
+      <div class="footer-meta">
+        <span>GPL-3.0 · hecho en Rust · <a href="https://github.com/josete734/cometa">github.com/josete734/cometa</a></span>
+        <span>380+ tests</span>
+        <span class="footer-ai">Fotos de campo: ilustraciones de IA</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      if (!('IntersectionObserver' in window)) {
+        document.querySelectorAll('.js-reveal, .js-vision').forEach(function (el) {
+          el.classList.add('in-view');
+        });
+        return;
+      }
+
+      var revealObserver = new IntersectionObserver(function (entries, observer) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in-view');
+            observer.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.15 });
+
+      document.querySelectorAll('.js-reveal').forEach(function (el) {
+        revealObserver.observe(el);
+      });
+
+      var visionEl = document.querySelector('.js-vision');
+      if (visionEl) {
+        var visionObserver = new IntersectionObserver(function (entries, observer) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('in-view');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.5 });
+        visionObserver.observe(visionEl);
+      }
+    })();
+  </script>
+</body>
+</html>

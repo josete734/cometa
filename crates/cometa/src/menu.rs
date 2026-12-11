@@ -195,15 +195,6 @@ pub enum LogFilter {
 }
 
 impl LogFilter {
-    fn label(self) -> &'static str {
-        match self {
-            LogFilter::All => "TODOS",
-            LogFilter::Info => "INFO",
-            LogFilter::Warn => "AVISOS",
-            LogFilter::Error => "ERRORES",
-        }
-    }
-
     fn min_level(self) -> cometa_core::logbuf::Level {
         use cometa_core::logbuf::Level;
         match self {
@@ -1599,42 +1590,36 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn log(app: &mut CometaApp, ui: &mut Ui) {
+    let (warns, errs) = app.log_counts;
+    let filtros: Vec<(String, LogFilter)> = [
+        (LogFilter::All, "TODOS".to_string()),
+        (LogFilter::Info, "INFO".to_string()),
+        (LogFilter::Warn, format!("AVISOS {warns}")),
+        (LogFilter::Error, format!("ERRORES {errs}")),
+    ]
+    .into_iter()
+    .map(|(f, l)| (l, f))
+    .rev() // right_to_left invierte el orden visual
+    .collect();
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new("REGISTRO")
                 .font(head(FONT_TITLE))
                 .color(TXT),
         );
-        let (warns, errs) = app.log_counts;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} aviso{} · {} error{}",
-                    warns,
-                    if warns == 1 { "" } else { "s" },
-                    errs,
-                    if errs == 1 { "" } else { "es" }
-                ))
-                .font(proportional(FONT_CAPTION))
-                .color(if errs + warns > 0 { AMB } else { MUT }),
-            );
+            if let Some(f) =
+                widgets::segmented_sized(ui, &filtros, app.log_filter, 92.0, CONTROL_H_SM)
+            {
+                app.log_filter = f;
+            }
         });
     });
-    let filtros: Vec<(String, LogFilter)> = [
-        LogFilter::All,
-        LogFilter::Info,
-        LogFilter::Warn,
-        LogFilter::Error,
-    ]
-    .into_iter()
-    .map(|f| (f.label().to_string(), f))
-    .collect();
-    if let Some(f) = widgets::segmented_sized(ui, &filtros, app.log_filter, 92.0, CONTROL_H_SM) {
-        app.log_filter = f;
-    }
     ui.add_space(space(1));
-    // Reserva espacio para el margen del marco (12 px) + separación (6 px) + fila de botones (46 px) + margen inferior.
-    let body_h = (ui.available_height() - 80.0).max(120.0);
+    // Fila de acciones (CONTROL_H) + 2 separaciones + margen del marco (2 × 6).
+    let body_h = (ui.available_height()
+        - (CONTROL_H + 2.0 * space(1) + 12.0 + 2.0 * ui.spacing().item_spacing.y))
+        .max(120.0);
     let body = egui::Frame::new()
         .fill(G0)
         .corner_radius(CornerRadius::same(RADIUS))
@@ -1646,6 +1631,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             .auto_shrink([false, false])
             .max_height(body_h)
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 let min = app.log_filter.min_level();
                 let shown = app.log_lines.iter().filter(|l| l.level >= min).count();
                 if shown == 0 {
@@ -1669,37 +1655,35 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                         cometa_core::logbuf::Level::Warn => AMB,
                         _ => RED_HI,
                     };
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().interact_size.y = 18.0;
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.label(
-                            egui::RichText::new(&line.stamp)
-                                .font(mono(FONT_LABEL))
-                                .color(MUT),
-                        );
-                        ui.label(
-                            egui::RichText::new(&line.text)
-                                .font(mono(FONT_SMALL))
-                                .color(color),
-                        );
-                    });
+                    let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = ui.available_width();
+                    job.append(
+                        &format!("{}  ", line.stamp),
+                        0.0,
+                        egui::TextFormat::simple(mono(FONT_LABEL), MUT),
+                    );
+                    job.append(
+                        &line.text,
+                        0.0,
+                        egui::TextFormat::simple(mono(FONT_SMALL), color),
+                    );
+                    ui.label(job);
                 }
             });
     });
     ui.add_space(space(1));
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = 18.0;
-        for (label, sub) in [
-            ("COPIAR", "al portapapeles"),
-            ("GUARDAR", "diagnóstico .txt"),
-            ("CARPETA", "de logs"),
-            ("LIMPIAR", "la vista"),
+    ui.horizontal(|ui| {
+        for (label, tip) in [
+            ("COPIAR", "Copia el registro al portapapeles"),
+            ("GUARDAR", "Guarda un diagnóstico .txt"),
+            ("CARPETA", "Abre la carpeta de ajustes y logs"),
+            ("LIMPIAR", "Vacía la vista del registro"),
         ] {
             if widgets::touch(
                 ui,
-                Vec2::new(120.0, CONTROL_H_LG),
+                Vec2::new(110.0, CONTROL_H),
                 label,
-                sub,
+                "",
                 if label == "LIMPIAR" {
                     Kind::Ghost
                 } else {
@@ -1709,6 +1693,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                 0.0,
                 true,
             )
+            .on_hover_text(tip)
             .clicked()
             {
                 match label {
@@ -1762,30 +1747,45 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             app.pick_replay();
         }
         if let Some(view) = &app.replay {
+            let xs = &view.data.ts;
+            let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
             ui.label(
-                egui::RichText::new(&view.name)
-                    .font(mono(FONT_SMALL))
-                    .color(MUT),
+                egui::RichText::new(format!(
+                    "Vuelo: {} · {} · {} muestras",
+                    view.name,
+                    cometa_core::telemetry::fmt_clock(Some(duration)),
+                    xs.len()
+                ))
+                .font(mono(FONT_SMALL))
+                .color(MUT),
             );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(96.0, CONTROL_H_SM),
+                    "CERRAR",
+                    "",
+                    Kind::Ghost,
+                    FONT_SMALL,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.replay = None;
+                }
+            });
         }
     });
     ui.add_space(space(1));
     // Las gráficas son opcionales: sin CSV la pestaña NO puede quedar muda ni
     // esconder los avistamientos (que no dependen de ningún fichero).
     match app.replay.as_ref() {
-        None => {
-            ui.label(
-                egui::RichText::new(
-                    "Elige un CSV de telemetría (telemetria-*.csv) para ver altitud, \
-                     batería y enlace.",
-                )
-                .font(proportional(FONT_CAPTION))
-                .color(MUT),
-            );
-        }
+        None => {}
         Some(view) if view.data.is_empty() => {
             ui.label(
                 egui::RichText::new("El CSV está vacío o no tiene el formato esperado.")
+                    .font(proportional(FONT_SMALL))
                     .color(RED_HI),
             );
         }
@@ -1795,16 +1795,6 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
             plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
             plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
-            let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} · {} muestras",
-                    cometa_core::telemetry::fmt_clock(Some(duration)),
-                    xs.len()
-                ))
-                .font(mono(FONT_LABEL))
-                .color(MUT),
-            );
         }
     }
     ui.add_space(space(2));
@@ -2777,79 +2767,100 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
                     .font(mono(FONT_LABEL))
                     .color(MUT),
             );
-            if widgets::touch(
-                ui,
-                Vec2::new(140.0, CONTROL_H_SM),
-                "ABRIR CARPETA",
-                "",
-                Kind::Ghost,
-                FONT_SMALL,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.open_flights_dir();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(140.0, CONTROL_H_SM),
+                    "ABRIR CARPETA",
+                    "",
+                    Kind::Ghost,
+                    FONT_SMALL,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.open_flights_dir();
+                }
+            });
         });
         ui.add_space(space(1));
 
         let items = list_flights(&dir);
         if items.is_empty() {
             ui.label(
-                egui::RichText::new(
-                    "Aún no hay vuelos guardados. La telemetría CSV y los vídeos \
-                     aparecen aquí al grabar.",
-                )
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
+                egui::RichText::new("Aún no hay vuelos guardados.")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
             );
             return;
         }
+        let abierto = app.replay.as_ref().map(|v| v.name.clone());
         egui::ScrollArea::vertical()
             .max_height(height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for f in items.iter().take(40) {
                     let (name, bytes, es_csv) = (&f.name, &f.bytes, &f.is_csv);
-                    ui.horizontal(|ui| {
-                        // Un CSV vacío o recién creado mide <1 KB: decir "0 KB"
-                        // parece un fichero roto.
-                        let tam = match *bytes {
-                            0..=999 => format!("{bytes} B"),
-                            b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
-                            _ => format!("{:.1} MB", *bytes as f64 / (1024.0 * 1024.0)),
-                        };
-                        ui.label(
-                            egui::RichText::new(format!("{name}  ·  {tam}"))
-                                .font(mono(FONT_SMALL))
-                                .color(TXT),
-                        );
-                        if *es_csv
-                            && widgets::touch(
-                                ui,
-                                Vec2::new(96.0, CONTROL_H_SM),
-                                "VER",
-                                "",
-                                Kind::Normal,
-                                FONT_SMALL,
-                                0.0,
-                                true,
-                            )
-                            .clicked()
-                        {
-                            match load_replay(&dir.join(name)) {
-                                Some(view) => {
-                                    app.replay = Some(view);
-                                    app.toast("Vuelo cargado en REPLAY", Tone::Ok);
+                    let activo = abierto.as_deref() == Some(name.as_str());
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), CONTROL_H_SM),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if *es_csv
+                                && widgets::touch(
+                                    ui,
+                                    Vec2::new(96.0, CONTROL_H_SM),
+                                    "VER",
+                                    "",
+                                    Kind::Normal,
+                                    FONT_SMALL,
+                                    0.0,
+                                    true,
+                                )
+                                .clicked()
+                            {
+                                match load_replay(&dir.join(name)) {
+                                    Some(view) => {
+                                        app.replay = Some(view);
+                                        app.toast("Vuelo cargado en REPLAY", Tone::Ok);
+                                    }
+                                    None => app.toast(
+                                        "El CSV está vacío o no tiene el formato esperado",
+                                        Tone::Danger,
+                                    ),
                                 }
-                                None => app.toast(
-                                    "El CSV está vacío o no tiene el formato esperado",
-                                    Tone::Danger,
-                                ),
                             }
-                        }
-                    });
+                            // Un CSV vacío o recién creado mide <1 KB: decir "0 KB"
+                            // parece un fichero roto.
+                            let tam = match *bytes {
+                                0..=999 => format!("{bytes} B"),
+                                b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
+                                _ => format!("{:.1} MB", *bytes as f64 / (1024.0 * 1024.0)),
+                            };
+                            ui.label(egui::RichText::new(tam).font(mono(FONT_SMALL)).color(MUT));
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(name)
+                                                .font(mono(FONT_SMALL))
+                                                .color(if activo { ACCENT } else { TXT }),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                        },
+                    );
+                }
+                if items.len() > 40 {
+                    ui.label(
+                        egui::RichText::new(format!("y {} más en la carpeta", items.len() - 40))
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
                 }
             });
     });
@@ -2861,23 +2872,27 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
 fn sightings_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
     widgets::section(ui, "Avistamientos de la sesión", |ui| {
         let Some(store) = &app.sightings else {
-            ui.label(egui::RichText::new("sin almacén de avistamientos").color(MUT));
-            return;
-        };
-        let items = store.list();
-        if items.is_empty() {
             ui.label(
-                egui::RichText::new("Ninguno todavía: se guardan foto, miniatura y JSON con GPS")
+                egui::RichText::new("Sin almacén de avistamientos disponible.")
                     .font(proportional(FONT_SMALL))
                     .color(MUT),
             );
             return;
-        }
+        };
+        let items = store.list();
         ui.label(
             egui::RichText::new(store.folder.display().to_string())
                 .font(mono(FONT_LABEL))
                 .color(MUT),
         );
+        if items.is_empty() {
+            ui.label(
+                egui::RichText::new("Aún no hay avistamientos.")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            return;
+        }
         egui::ScrollArea::vertical()
             .max_height(height)
             .show(ui, |ui| {
@@ -2886,13 +2901,16 @@ fn sightings_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
                         (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
                         _ => "sin GPS".into(),
                     };
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "#{:03} · {} · conf {:.2} · {gps} · {}",
-                            s.id, s.ts, s.conf, s.source
-                        ))
-                        .font(mono(FONT_SMALL))
-                        .color(TXT),
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "#{:03} · {} · conf {:.2} · {gps} · {}",
+                                s.id, s.ts, s.conf, s.source
+                            ))
+                            .font(mono(FONT_SMALL))
+                            .color(TXT),
+                        )
+                        .wrap(),
                     );
                 }
             });

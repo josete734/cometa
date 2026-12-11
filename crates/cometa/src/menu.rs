@@ -339,21 +339,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                             ui,
                             Vec2::new(w, item_h),
                             tab.label(),
-                            if compact { "" } else { &fkey },
+                            &fkey,
                             kind,
                             FONT_BODY,
                             0.0,
                             true,
                         );
-                        if compact {
-                            ui.painter_at(resp.rect).text(
-                                Pos2::new(resp.rect.right() - SPACE_2, resp.rect.center().y),
-                                Align2::RIGHT_CENTER,
-                                &fkey,
-                                proportional(FONT_LABEL),
-                                MUT,
-                            );
-                        }
                         if resp.clicked() {
                             app.menu_tab = tab;
                         }
@@ -633,64 +624,68 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         &format::checklist_items(Some(&app.snapshot), &app.banner_stage),
     );
     ui.add_space(SPACE_3);
-    widgets::section(ui, "Conexión manual (Wi-Fi)", |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("SSID")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            widgets::text_field_ex(
-                ui,
-                &mut app.ssid,
-                "DJI-NEO-XXXX",
-                f32::INFINITY,
-                true,
-                false,
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("CLAVE")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            widgets::text_field_ex(ui, &mut app.psk, "", f32::INFINITY, true, true);
-        });
-        ui.horizontal(|ui| {
-            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
-            if widgets::touch(
-                ui,
-                Vec2::new(w, 50.0),
-                "WI-FI + UDP",
-                "con SSID y clave",
-                Kind::Normal,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.connect(ConnectKind::Wifi {
-                    ssid: app.ssid.trim().to_string(),
-                    psk: app.psk.trim().to_string(),
+    widgets::dense(ui, |ui| {
+        egui::CollapsingHeader::new("Conexión manual (Wi-Fi)")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("SSID")
+                            .font(proportional(FONT_LABEL))
+                            .color(MUT),
+                    );
+                    widgets::text_field_ex(
+                        ui,
+                        &mut app.ssid,
+                        "DJI-NEO-XXXX",
+                        f32::INFINITY,
+                        true,
+                        false,
+                    );
                 });
-            }
-            if widgets::touch(
-                ui,
-                Vec2::new(w, 50.0),
-                "SOLO UDP",
-                "ya en su Wi-Fi",
-                Kind::Normal,
-                12.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.connect(ConnectKind::Udp);
-            }
-        });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("CLAVE")
+                            .font(proportional(FONT_LABEL))
+                            .color(MUT),
+                    );
+                    widgets::text_field_ex(ui, &mut app.psk, "", f32::INFINITY, true, true);
+                });
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
+                    if widgets::touch(
+                        ui,
+                        Vec2::new(w, 50.0),
+                        "WI-FI + UDP",
+                        "con SSID y clave",
+                        Kind::Normal,
+                        12.0,
+                        0.0,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.connect(ConnectKind::Wifi {
+                            ssid: app.ssid.trim().to_string(),
+                            psk: app.psk.trim().to_string(),
+                        });
+                    }
+                    if widgets::touch(
+                        ui,
+                        Vec2::new(w, 50.0),
+                        "SOLO UDP",
+                        "ya en su Wi-Fi",
+                        Kind::Normal,
+                        12.0,
+                        0.0,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.connect(ConnectKind::Udp);
+                    }
+                });
+            });
     });
 }
 
@@ -699,13 +694,18 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
-    tab_title(ui, "AJUSTES", "Se guardan solos al cambiar");
     ui.horizontal(|ui| {
-        let w = ui.available_width().min(420.0);
+        ui.label(
+            egui::RichText::new("AJUSTES")
+                .font(head(FONT_TITLE))
+                .color(TXT),
+        );
+        ui.add_space(space(2));
+        let w = (ui.available_width() - 100.0).clamp(160.0, 420.0);
         widgets::text_field(
             ui,
             &mut app.settings_query,
-            "Buscar ajuste: ganancia, batería, geocerca, vídeo, mando…",
+            "Buscar: ganancia, batería, geocerca…",
             w,
         );
         if !app.settings_query.is_empty()
@@ -724,7 +724,6 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.settings_query.clear();
         }
     });
-    ui.add_space(SPACE_2);
     let q = fold(app.settings_query.trim());
     let show = |keys: &str| {
         q.is_empty() || {
@@ -734,11 +733,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     };
     let groups: [SettingsGroup; 7] = [
         (
-            "perfil presets primeros vuelos fauna visión bosque guardar perfil",
+            "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil",
             settings_profiles,
         ),
         (
-            "sticks mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll",
+            "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll",
             settings_sticks,
         ),
         (
@@ -747,7 +746,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_safety,
         ),
         (
-            "vídeo captura hud pcap telemetría csv grabar render hevc fill pantalla completa pixelado rápido",
+            "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido",
             settings_video,
         ),
         (
@@ -759,7 +758,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_capture,
         ),
         (
-            "sesión administrar salir logs carpeta atajos teclas despegar aterrizar foto keyframe sport hud menu pantalla completa",
+            "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa",
             settings_shortcuts,
         ),
     ];
@@ -824,7 +823,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                         .map(|p| p.name.as_str())
                         .unwrap_or("—"),
                 )
-                .width(200.0_f32.min(ui.available_width() * 0.5))
+                .width(160.0_f32.min(ui.available_width() * 0.3))
                 .show_ui(ui, |ui| {
                     for (i, p) in app.profiles.iter().enumerate() {
                         // Elegir y aplicar en el mismo gesto: dos pasos para algo
@@ -844,7 +843,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 .unwrap_or_default();
             if widgets::touch(
                 ui,
-                Vec2::new(140.0, CONTROL_H),
+                Vec2::new(110.0, CONTROL_H),
                 "APLICAR",
                 "",
                 Kind::Primary,
@@ -855,6 +854,40 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             .clicked()
             {
                 aplicar = true;
+            }
+            let w = (ui.available_width() - 120.0).clamp(110.0, 200.0);
+            widgets::text_field(ui, &mut app.profile_name, "guardar como perfil…", w);
+            let name = app.profile_name.trim().to_string();
+            let ok = !name.is_empty();
+            if widgets::touch(
+                ui,
+                Vec2::new(110.0, CONTROL_H_SM),
+                "GUARDAR",
+                "",
+                Kind::Normal,
+                11.0,
+                0.0,
+                ok,
+            )
+            .clicked()
+            {
+                match cometa_core::settings::save_custom_profile(
+                    &app.settings,
+                    &app.settings_path,
+                    &name,
+                ) {
+                    Ok(profiles) => {
+                        app.profiles = profiles;
+                        app.profile_sel = app
+                            .profiles
+                            .iter()
+                            .position(|p| p.name == name)
+                            .unwrap_or(0);
+                        app.profile_name.clear();
+                        app.toast(format!("Perfil «{name}» guardado"), Tone::Ok);
+                    }
+                    Err(e) => app.toast(format!("No se pudo guardar: {e}"), Tone::Danger),
+                }
             }
         });
         let sel = app.profiles.get(app.profile_sel).cloned();
@@ -894,44 +927,6 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 app.toast(format!("Perfil «{}» aplicado", p.name), Tone::Ok);
             }
         }
-        ui.add_space(space(1));
-        // Guardar como perfil, también en una línea: la etiqueta suelta encima
-        // solo añadía altura.
-        ui.horizontal(|ui| {
-            widgets::text_field(ui, &mut app.profile_name, "guardar como perfil…", 170.0);
-            let name = app.profile_name.trim().to_string();
-            let ok = !name.is_empty();
-            if widgets::touch(
-                ui,
-                Vec2::new(170.0, CONTROL_H_SM),
-                "GUARDAR",
-                "",
-                Kind::Normal,
-                11.0,
-                0.0,
-                ok,
-            )
-            .clicked()
-            {
-                match cometa_core::settings::save_custom_profile(
-                    &app.settings,
-                    &app.settings_path,
-                    &name,
-                ) {
-                    Ok(profiles) => {
-                        app.profiles = profiles;
-                        app.profile_sel = app
-                            .profiles
-                            .iter()
-                            .position(|p| p.name == name)
-                            .unwrap_or(0);
-                        app.profile_name.clear();
-                        app.toast(format!("Perfil «{name}» guardado"), Tone::Ok);
-                    }
-                    Err(e) => app.toast(format!("No se pudo guardar: {e}"), Tone::Danger),
-                }
-            }
-        });
     });
 }
 

@@ -1,265 +1,138 @@
-# Drivers — guía de verificación por dron
+# Drivers
 
-Estado de los drivers de Cometa y cómo verificarlos en banco. El contrato
-común es el trait `DroneDriver` (`crates/core/src/driver.rs`): modelo,
-capabilities, `fly()` y sesión.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Todo lo de aquí está comprobado contra el código de la versión 0.5.0; donde algo no se ha probado con hardware real, se dice.
 
-| Driver | Modelo | Capabilities | Estado |
+Volver al [README](../README.md) · Pruebas de MAVLink sin dron: [SITL.md](SITL.md) · Estructura general: [arquitectura.md](arquitectura.md)
+
+## Estado de un vistazo
+
+| Driver | Enlace | Estado | Conectable desde la app |
 |---|---|---|---|
-| DJI Neo | `dji-neo-1` | telemetría + sticks + commands + vídeo + RTH + gimbal + REC | ✅ verificado en campo |
-| Betaflight/MSP | `betaflight` | telemetría básica + sticks + land | 🧪 código completo y probado contra FC mock; **banco físico pendiente** |
-| MAVLink | `mavlink-ardupilot` | telemetría + sticks + commands | 🧪 probado contra mock/SITL (ver plan §4) |
-| Banca | `test-loopback` | (sesión real del Neo en seco) | ✅ para tests |
+| DJI Neo | Wi-Fi + UDP (BLE para emparejar) | Verificado en campo | Sí (CONEXIÓN › DJI Neo) |
+| ELRS / CRSF | Puerto serie al módulo | Probado en código y con un módulo simulado; sin hardware real | Sí (CONEXIÓN › ELRS) |
+| Capturadora HDMI | Dispositivo UVC (vídeo externo) | Probado solo en formatos y constantes; sin prueba con dispositivo | Sí (dentro del panel ELRS y en AJUSTES) |
+| Betaflight (MSP) | USB serie | Probado en código contra un controlador simulado; sin banco real | No: «próximamente» |
+| MAVLink (ArduPilot / PX4) | UDP | Probado en código contra un vehículo simulado en proceso; sin SITL ni hardware | No: «próximamente» |
 
----
+Cómo leer la tabla:
 
-## Betaflight / MSP (plan sección 3)
+- **Verificado en campo**: se ha usado con el dron real. Solo el DJI Neo, y aun así los vuelos libres siguen pendientes de validar; ver [primer-vuelo.md](primer-vuelo.md).
+- **Probado en código**: hay tests automáticos, pero ninguno con el aparato real.
+- **No cableado a la UI**: el driver existe en `cometa-core`, pero la aplicación no tiene camino para conectarlo.
 
-### Qué implementa v0.3.1
+## Cómo encaja un driver en el controlador
 
-- **Transporte**: USB serial (`serialport`, baud 115200) con autodetección de
-  puertos por VID:PID de FCs conocidos (`betaflight_msp::FC_VID_PIDS`): STM32
-  VCP (0483:5740), AT32 (2E3C), GD32 (28E9), APM32 (314B), RP2350 (2E8A),
-  puentes CP210x (10C4:EA60…), FTDI (0403), CH34x (1A86), PL2303 (067B),
-  MCP2221 (04D8), ESP32-S3 (303A:1001).
-- **Handshake** de identificación (INAV-style): `MSP_API_VERSION` →
-  `MSP_FC_VARIANT` (se exige `BTFL` para Betaflight) → `MSP_FC_VERSION`.
-  Codec MSP v2 por defecto con **fallback a v1** si el firmware no responde
-  en v2 (crate `msp_protocol` 0.1.2, parser streaming ambos).
-- **Telemetría** (polling round-robin 20 Hz): `MSP_ATTITUDE` (roll/pitch/yaw),
-  `MSP_RAW_GPS` (fix, sats, lat/lon, alt, velocidad), `MSP_ALTITUDE`,
-  `MSP_ANALOG` (vbat 0.1 V, mAh, rssi, amperaje) y `MSP_STATUS` (bit ARM).
-- **Sticks**: `MSP_SET_RAW_RC` a 20 Hz en µs AETR (1000–2000, centro 1500).
-  El throttle NO se escala con el gain de actitud (igual que el Neo).
-- **Land**: throttle sostenido a 1000 µs.
-- **Watchdog**: 500 ms sin RX del FC → enlace perdido y sin autoridad de
-  control (plan §3).
-- **Watchdog del arm**: 300 ms sin respuesta STATUS → reintento hasta 3
-  intentos (plan §3).
+El contrato está en `crates/core/src/driver.rs`:
 
-### Corrección al plan (importante)
+- `DroneDriver` describe el aparato: modelo, nombre visible y `Capabilities` (telemetría, sticks, comandos, vídeo, RTH, gimbal, grabación).
+- `DriverSession` es la sesión viva. La UI solo habla con ella a través de un `Snapshot` y de los métodos del trait (SEGURO, ganancia, perfil de mando, límites de seguridad, despegar, aterrizar, ATERRIZAR YA, grabar, CSV, pcap, gimbal, RTH…).
+- Solo `request_takeoff`, `snapshot`, `shared`, `start`, `stop` e `is_running` son obligatorios; el resto tiene valor por defecto (vacío; `set_record_path` devuelve false).
 
-El plan mencionaba "MSP_ARM / codes 185 arm, 186 disarm". **Verificado en el
-código fuente de Betaflight (`msp_protocol.h`)**: 185 = `MSP_SET_BEEPER_CONFIG`
-y 186 = `MSP_SET_TX_INFO` — no son arm/disarm. Betaflight no tiene un comando
-MSP dedicado a armar: la guía oficial
-["Controlling Betaflight From a Companion Computer Over MSP"](https://betaflight.com/docs/wiki/guides/current/MSP-Companion-Computer-Control)
-dice que el control companion se hace con `MSP_SET_RAW_RC` (código 200)
-llevando el canal AUX mapeado a ARM arriba (>1800 µs) o abajo (≤1000 µs). Es
-lo que este driver hace (AUX1 por defecto, canal 4 AETR).
+El controlador (`crates/cometa/src/controller.rs`) elige el camino según `ConnectKind`, que hoy solo tiene cuatro variantes: BLE, Wi-Fi, UDP y CRSF.
 
-### Verificación en banco (cuando llegue el FC, ~30 € Matek F411 o similar)
+- **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
+- **ELRS / CRSF**: `start_crsf_session` detiene la sesión anterior, construye la configuración (método `crsf`, estado de SEGURO actual, ganancia y ajustes) y arranca `CrsfDriver`. No pasa por BLE ni Wi-Fi y no tiene reintento en frío.
+- **Betaflight y MAVLink**: no hay variante de `ConnectKind`, ni indicador de línea de órdenes, ni ruta en el controlador. Los ajustes `betaflight_serial` y `mavlink_endpoint` existen en `settings.json` (se cargan y se guardan en `settings.rs`), pero ningún driver ni pantalla los usa.
+- La insignia de driver de la barra superior se decide por el método de la sesión: `msp` → BETAFLIGHT, `mavlink` → MAVLINK, `ble`/`wifi`/`udp` → DJI NEO, vacío → SIN DRON. `crsf` no está en la lista, así que una sesión ELRS muestra la insignia «DJI NEO».
 
-1. **Flashear Betaflight**: con el configurator oficial, target del FC,
-   firmware estable actual (4.6.x o 2025.12+). props OFF, batería desconectada,
-   solo USB.
-2. **Configurar el receptor MSP** (consola CLI del configurator):
-   ```
-   feature RX_MSP
-   save
-   ```
-   Esto hace que el FC toma los sticks del puerto MSP (USB VCP) y nada más.
-   Y mapear el arm en el canal AUX1 (Procedures → Modes: ARM en AUX1).
-3. **Conectar USB** y comprobar que el dispositivo aparece:
-   - Windows: un nuevo COM en el Administrador de dispositivos
-     ("STM32 Virtual COM Port" / "CP210x…").
-   - macOS: `/dev/tty.usbmodem*` o `/dev/tty.usbserial*`.
-   - Linux: `/dev/ttyACM0` (con las reglas udev de betaflight) o `/dev/ttyUSB0`.
-4. **Prueba con Cometa**: abrir el driver "Betaflight / MSP". El badge del
-   HUD en la esquina superior izquierda debe pasar de `DJI NEO` a
-   `BETAFLIGHT` y la telemetría (attitude, sats si hay GPS, batería) debe
-   pintarse en el HUD VUELO. El log debe mostrar:
-   `[msp] FC: BTFL API 1.x … (MSP v2)`.
-5. **Arming con props OFF**: pulsar DESPEGAR (o asfaltarlos con mando). El
-   log debe decir `ARMADO (AUX ARM arriba, STATUS confirma bit ARM)`; los
-   motores arrancan en idle. Desarmar con SEGURO/land debe cortarlos en
-   <100 ms.
-6. **Sticks con props OFF**: mover gamepad/teclado y oír/ver los motores
-   responder (banca sin hélices). Si no responden: checkear `feature RX_MSP`
-   y el mapa de canales AETR vs TAER del FC (`map TAER` es común en build
-   nueva — el driver habla AETR).
-7. **Rangos**: ajustar gain/deadzone en ajustes; el mapeo es [-1,1] →
-   1000–2000 µs por canal.
+Para añadir un driver nuevo: implementar `DroneDriver` y `DriverSession`, añadir una variante a `ConnectKind`, una rama en el controlador y un panel en CONEXIÓN. Los gates de despegue de la UI (`format.rs`) saltan las comprobaciones de home y GPS cuando el método es `msp` o `mavlink`.
 
-### Failsafes NO implementados en v0.3.1 (TODO)
+## DJI Neo
 
-- Sin `MSP_SET_ARMING_DISABLED` (bloqueo total de arming por GCS).
-- Sin failsafe por pérdida de RX_MSP del lado Betaflight (el FC entra solo;
-  documenta el `failsafe_throttle` del FC antes de volar en campo).
-- Sin geofence/alt-hold: vuela en ACRO/ANGLE según el perfil del FC.
-- Sin BATTERY_STATE (soc %) ni celda a celda — solo vbat agregada.
-Estos quedan para v0.4 con el FC de banco listo.
+Es el único driver verificado con el dron real.
 
-### Mock (/tests sin hardware)
+**Capacidades declaradas**: todas (telemetría, sticks, comandos, vídeo, RTH, gimbal, grabación). Declaradas no significa validadas en vuelo libre; ver [primer-vuelo.md](primer-vuelo.md).
 
-`crates/core/src/drivers/betaflight_mock.rs` monta un FC virtual por UDP que
-responde MSP v2 (BTFL 4.6.2, actitud, GPS Madrid, batería 11.8 V) y registra
-los SET_RAW_RC recibidos. Los 11 tests del driver pasan sin hardware: handshake,
-encoding de tramas, decoders, arming con AUX correcto, desarmado, watchdog de
-telemetría, gates del despegue y listado de puertos.
+**Protocolo**:
 
----
+- **Emparejado por BLE** (QuickConnect): servicio GATT `0xFFF0`, notificación en `0xFFF4`, escritura en `0xFFF5`. El dron devuelve SSID, clave y BSSID del AP oculto. En Windows va por WinRT propio (MTU negociada hasta 510); en macOS y Linux, por `btleplug`.
+- **Wi-Fi**: AP oculto de red 192.168.2.x. En Windows se gestiona con `netsh wlan` (perfil sin administrador, pausa y restaura los perfiles automáticos). En macOS, `networksetup`. En Linux no hay Wi-Fi automático: hay que usar `--no-wifi`.
+- **Transporte**: SWUDP, UDP contra 192.168.2.1:9003 con cabecera de 8 bytes y retransmisión propia. Encima van tramas DUML v1 (SOF `0x55`, CRC-8 y CRC-16).
+- **Sesión**: HELLO, INIT de 8 tramas, serial del dron y enganche WLM. Después, un lazo con ACK a ~30 Hz, keepalive a 2 Hz, presencia a 5 Hz y sticks a 20 Hz (canales de 11 bits, rango 364–1684, centro 1024).
+- **Vídeo**: HEVC Annex-B por UDP, reensamblado y decodificado con FFmpeg (D3D11VA en Windows con caída a software).
+- **Aterrizaje**: el Neo 1 no desciende con el comando de aterrizaje automático, así que Cometa mantiene throttle mínimo (hasta 15 s). No es una orden de aterrizaje del dron.
 
-## DJI Neo (sin cambios)
+**Seguridad**: SEGURO arranca siempre activo, la interfaz bloquea el despegue por GPS, batería y enlace, y el motor aplica los failsafes (enlace, batería, geocerca), que solo se han comprobado en banco simulado, no en vuelo. Detalle y límites en [primer-vuelo.md](primer-vuelo.md).
 
-Driver canónico verificado en campo (v0.1–v0.3). Documentado en el README
-principal. `getDeviceType` no aplica: el Neo se descubre por BLE GATT 0xFFF0
-y las credenciales Wi-Fi por USB-C DUML VID 0x2CA3 (nada que ver con los
-VID:PID de FC de Betaflight).
+**Sin verificar con el dron**:
 
----
+- ATERRIZAR YA (FORCE_LANDING; ver también `neo.rs:716`): no se ha probado en vuelo con el dron real.
+- El arranque en frío (conmutación Wi-Fi WLM desde modo SDR) está implementado pero no se ha probado con el dron real.
+- Los failsafes se han comprobado solo en el banco simulado (`--firefight`) y en tests de loopback, no en vuelo.
 
-## MAVLink (ArduPilot/PX4)
+**Tests**: 35 unitarios en `neo.rs`, 5 casos del banco `--firefight`, y tests de integración `e2e_loopback`, `real_captures` y `video_reassembly`.
 
-Stub con mock por UDP en `drivers/mavlink.rs` (plan §4): telemetría,
-arm/disarm con COMMAND_ACK y MAV_CMD_NAV_LAND. SITL de ArduPilot en
-`udpin:127.0.0.1:14550` es el banco gratis.
+## ELRS / CRSF
 
-## Driver CRSF / ELRS (módulo 2,4 GHz por serie)
+Se conecta hoy desde CONEXIÓN › ELRS con el botón CONECTAR ELRS, pero **no se ha probado con hardware real** (CHANGELOG 0.4.0).
 
-Última actualización: 2026-12-10.
+**Cómo se conecta**: se elige el puerto serie (se selecciona solo si hay uno), el canal de ARM (CH5–CH8, por defecto CH5) y la velocidad (400k por defecto, 921k rápida).
 
-### Qué es
+**Protocolo**:
 
-Un módulo ELRS externo (BETAFPV ELRS Micro TX 2,4 GHz, RadioMaster Ranger,
-BetaFPV Nano TX…) es un **enlace de radio**, no un dron. Cometa habla con el
-módulo por su puerto USB/serie y el módulo con el receptor del cuadricóptero,
-usando el protocolo **CRSF** (Crossfire).
+- Serie a 400 000 baudios por defecto (921 600 en modo rápido). El comentario antiguo de `crates/core/src/crsf.rs` que habla de 420 000 está desfasado.
+- Trama RC de tipo `0x16`: 16 canales de 11 bits (centro 992, recorrido 820) cada 10 ms (100 Hz). Sync `0xC8` de salida; entrada `0xC8` o `0xEE`. CRC-8 con polinomio `0xD5`.
+- Mapa de canales AETR: alerón y elevador en el stick derecho, gas y guiñada en el izquierdo. Expo, zona muerta, inversión y modo salen de los ajustes.
+- Con SEGURO activo al abrir la sesión, los ejes van al centro y el canal de ARM baja; con SEGURO apagado, ARM sube. Cambiarlo después no se propaga al driver (ver el aviso sobre SEGURO más abajo).
 
-Verificado en la documentación del fabricante y del proyecto ExpressLRS:
+**Telemetría que se lee**: actitud (`0x1E`), batería (`0x08`, solo voltaje y porcentaje), GPS (`0x02`) y estadísticas de enlace (`0x14`, mostradas como «ELRS LQ % · RSSI dBm» y usadas en la salud del enlace). La trama de modo de vuelo (`0x21`) está definida pero no se usa.
 
-- El Micro TX V2 entrega y recibe CRSF por su UART.
-- ExpressLRS y Betaflight usan **420 000 baudios, 8N1, sin inversión**.
-- Trama: `[sync] [len] [type] [payload] [crc8]`, CRC-8 poly `0xD5`, sync
-  `0xC8` (al emitir) o `0xEE` (EdgeTX).
+**Capacidades**: solo telemetría y sticks. No hay comandos, ni vídeo propio, ni RTH, ni gimbal, ni grabación.
 
-### Qué puede y qué no
+**Límites**:
 
-| Función | Estado |
-|---|---|
-| Sticks (16 canales, 11 bits) | Sí, 100 Hz |
-| Canal AUX de ARM (CH5-CH8 configurable) | Sí |
-| Telemetría de vuelta (actitud, batería, GPS, estadísticas de enlace) | Sí, si el receptor la manda |
-| SEGURO de Cometa (ejes al centro + ARM abajo) | Sí |
-| Vídeo en directo | **No**: CRSF no transporta vídeo |
-| RTH / geocerca | **No**: el enlace no puede volver a casa |
-| Gimbal, REC, CSV, pcap | **No** |
+- ATERRIZAR sí actúa: deja el gas al mínimo (`land_hold`) hasta cerrar la sesión; no hay forma de cancelarlo sin reconectar. No es un aterrizaje del dron.
+- DESPEGAR no despega: devuelve «CRSF no puede despegar: arma con el AUX del modelo o el interruptor del mando». El armado va por el canal AUX.
+- No hay RTH, geocerca ni aterrizaje automático por batería.
+- Si el módulo no emite durante 500 ms, la etapa pasa a «esperando tramas del módulo». A los 3 s sin tramas la sesión termina con error «El módulo CRSF no responde (¿USB desconectado?)». Al salir se escribe una última trama con ejes centrados y ARM abajo.
+- REC no graba en sesiones CRSF (no implementan `set_record_path`). FOTO sí funciona sobre vídeo externo.
+- El informe de vuelo `.md` solo lo escribe el motor del Neo.
 
-### Seguridad
+**Aviso conocido sobre SEGURO**: solo la sesión del Neo implementa `set_dry`, `set_gain`, `set_control_profile` y `set_safety` a través del contrato `DriverSession`. La sesión CRSF no, así que tocar SEGURO o la ganancia después de conectar no cambia nada en el driver: La sesión CRSF toma el estado de SEGURO que tenga la app al pulsar CONECTAR ELRS y no lo vuelve a leer. Si estaba activo, quitarlo después no envía sticks. Si estaba apagado, ARM sube desde el primer tick y reactivarlo no lo baja. El indicador SEGURO de la interfaz sigue el valor de la app, no el del driver.
 
-- Con SEGURO activo los ejes van al centro y el AUX de ARM **abajo**: el FC no
-  puede armar.
-- Si el módulo deja de mandar tramas durante 3 s, Cometa **deja de enviar** y
-  cierra la sesión: no se sigue pilotando a ciegas. El failsafe que actúe es el
-  del FC y el del módulo; aquí no se finge un aterrizaje que el enlace no puede
-  ordenar.
-- Al cerrar la app se manda **una** trama final con los canales al centro y el
-  ARM abajo.
-- Despegar no es una acción de este driver: se arma con el AUX del modelo o con
-  el interruptor del mando, y Cometa lo dice en pantalla en vez de fallar en
-  silencio.
+**Tests**: 6 unitarios en `drivers/crsf.rs`, 9 en `crsf.rs` y 4 de integración en `tests/crsf_sim.rs` (módulo simulado sobre un par de sockets Unix; solo se ejecutan en Unix). No existe prueba con un ELRS real.
 
-### Cómo se conecta
+## Capturadora HDMI (vídeo externo)
 
-CONEXIÓN → *Enlace ELRS (módulo CRSF)*: **BUSCAR** lista los puertos serie,
-se elige el canal ARM y **CONECTAR ELRS**. También aparece en AJUSTES con la
-búsqueda «elrs» o «betafpv».
+Para ver el vídeo de un receptor analógico o digital a través de una capturadora USB (UVC). No es un driver de vuelo: solo trae imagen.
 
-### Límites honestos
+- Se abre desde el panel ELRS de CONEXIÓN o buscando «capturadora» en AJUSTES. BUSCAR lista los dispositivos (`dshow` en Windows, `avfoundation` en macOS, `v4l2` en Linux).
+- Prueba 1920×1080@60, 1920×1080@30 y 1280×720@60; si la apertura falla, reintenta cada ~2 s. Si el dispositivo desaparece con la captura ya abierta, no se reabre sola: hay que cerrar y abrir de nuevo el vídeo externo.
+- Los fotogramas van al mismo hueco de vídeo que el decodificador, así que el HUD y la detección de VISIÓN funcionan encima. FOTO guarda el último fotograma mostrado, a resolución de pantalla (con aviso «resolución de pantalla»), tras esperar hasta 2 s a un fotograma nativo de la sesión, si la hay.
+- REC no graba este vídeo: solo graba el flujo HEVC de una sesión del Neo.
+- Necesita la característica `ffmpeg` (activa por defecto). Sin ella, la UI avisa «Esta build no incluye ffmpeg: no puede abrir una capturadora».
+- Los 5 tests existentes cubren formatos y constantes; no hay prueba con un dispositivo real.
 
-- **No probado con hardware real**: no hay módulo ELRS en esta máquina. El
-  protocolo está cubierto con tests de empaquetado, CRC y un **módulo simulado
-  sobre socketpair** que ejercita el lazo completo (canales de ida, telemetría
-  de vuelta, corte al quedarse mudo).
-- La telemetría depende de lo que el receptor reenvíe; sin FC detrás, solo
-  llegarán las estadísticas del enlace.
-- El nombre del puerto en Windows suele ser `COMx`; si el módulo expone un
-  puerto CDC y aparece y desaparece, conviene BUSCAR con el módulo conectado.
+## Betaflight (MSP) — no cableado a la UI
 
----
+El driver existe en `cometa-core` (`drivers/betaflight.rs`), pero en CONEXIÓN la ficha dice «próximamente» y no hay botón de conexión, puerto ni campo alguno. La app no lo instancia.
 
-# Preparar el vuelo con ELRS + VRX externo (compra dic-2026)
+- **Enlace**: USB serie a 115 200 baudios.
+- **Protocolo**: MSP. Handshake `API_VERSION` → `FC_VARIANT` → `FC_VERSION`, con v2 y caída a v1.
+- **Lazo**: tick de 50 ms (sticks a 20 Hz) con sondeo de telemetría en turnos de 5, y vigilancia de 500 ms.
+- **Armado**: canal AUX índice 4 a 1900 µs (1000 µs para desarmar), con espera de 300 ms por confirmación en STATUS y 3 reintentos. Método de sesión `msp`.
+- **Gates de despegue**: SEGURO, telemetría fresca, batería y GPS (mínimo de satélites acotado a 6).
+- **Capacidades**: telemetría, sticks y comandos.
+- **Tests**: 12: 4 contra un FC simulado por UDP (`MockFc`), 7 de decoders, mapeo de sticks, capacidades y watchdog sin FC, y `never_disarms_while_flying`.
 
-Equipo comprado: **BETAFPV ELRS Micro TX 2.4 GHz 1 W** (mando) y **BETAFPV P1 HD
-VRX Standard** (vídeo, ArtLynk). Investigado y verificado el 2026-12-10 contra
-documentación oficial; lo no comprobado se marca como tal.
+## MAVLink (ArduPilot / PX4) — no cableado a la UI
 
-## Lo primero: las dos compras no vuelan solas
+El driver existe (`drivers/mavlink.rs`), pero la ficha de CONEXIÓN dice «próximamente» y no hay camino para conectarlo: ni variante en el controlador, ni indicador de línea de órdenes. El ajuste `mavlink_endpoint` (`udpin:127.0.0.1:14550` por defecto) no lo lee nadie.
 
-| Pieza | Para qué sirve | Qué falta |
-|---|---|---|
-| Micro TX 1 W | Enlace de mando CRSF | Un **receptor ELRS** en el dron y un FC Betaflight |
-| P1 HD VRX | Recibe **vídeo digital ArtLynk** y lo saca por mini-HDMI | El **P1 Air Unit HD VTX** en el dron (no comprado) |
+- **Enlace**: UDP, endpoint configurable en el driver.
+- **Lazo**: tick de 50 ms; HEARTBEAT de la estación a 1 Hz, solo con el enlace vivo; `MANUAL_CONTROL` con intervalo mínimo de 50 ms (hasta ~20 Hz; el comentario del código dice ~10 Hz y está desfasado); enlace perdido a los 4 s sin telemetría; espera de `COMMAND_ACK` de 3 s.
+- **Comandos**: ARM siempre envía `param2 = 21196` (salta las comprobaciones previas del piloto automático); aterrizar es `MAV_CMD_NAV_LAND` en la posición actual. Desarmar no es alcanzable desde las acciones de la UI.
+- **Pendiente antes de exponerlo**: el motor envía `MANUAL_CONTROL` aunque SEGURO esté activo (hoy es latente porque el driver no se conecta); `target_system` está fijado a 1.
+- **Capacidades**: telemetría, sticks y comandos.
+- **Tests**: 5: 3 contra un vehículo simulado por UDP (telemetría, ida y vuelta de COMMAND_ACK, parada con streaming), uno sin vehículo (`fly()` es false) y uno de etiquetas de modo. No hay ejecución contra ArduPilot SITL en el repo; la guía de [SITL.md](SITL.md) describe una ruta que la app aún no puede recorrer.
 
-El **Neo no usa ninguna de las dos**: su control es Wi-Fi/SWUDP y su vídeo llega
-directo a Cometa por HEVC. Sigue volando como hasta hoy, sin tocar nada.
+## Hoja de ruta
 
-## Cableado del Micro TX para hablar CRSF desde el PC
+Betaflight y MAVLink en la interfaz son una fase planificada, no una promesa de fecha. El orden previsto:
 
-Conector **JST-GH 1,25 mm de 3 pines**, rotulado en el manual como
-`GND, 5V, CRSF`. **Una sola línea de datos bidireccional** (half-duplex): la
-misma que usa la radio.
+1. Pruebas en banco con hardware real (controladora de vuelo por USB con las hélices quitadas; ArduPilot SITL), antes de tocar la UI.
+2. Corregir lo anotado arriba: SEGURO y ganancia en las sesiones que no son del Neo, y el comportamiento de `MANUAL_CONTROL` en SEGURO.
+3. Cablear `ConnectKind`, el controlador y el panel de CONEXIÓN, y solo entonces retirar el «próximamente».
+4. Verificar ELRS con un módulo real antes de llamarlo verificado.
 
-- Adaptador USB-serie **TTL a 3,3 V** (CP210x preferido; FTDI/CH340 también),
-  8N1, **sin inversión**. Une TX y RX del adaptador al pin CRSF.
-- **Baudios: 400 000** (hasta 250 Hz) o **921 600** (hasta 500 Hz).
-  ⚠️ **420 000 es el baud de Crossfire clásico, NO de ELRS**: el firmware ELRS
-  solo acepta su tabla (400k, 921k, 1.87M, 2.25M, 3.75M…). El código de Cometa
-  ya usa 400k por defecto.
-- Alimentación: 5–12 V. El pin de 5 V del conector sirve; para 1 W conviene una
-  fuente estable de ~2 A. **Nunca 3S o más por XT30** (el manual dice que se
-  daña la alimentación de forma permanente).
-- **Nunca enciendas sin la antena puesta**: se quema la etapa de potencia.
-- El **USB-C** del módulo es para firmware. Puede que también exponga el UART
-  (se usa así para flashear y para MAVLink), pero **no está documentado para
-  CRSF de mando**: pruébalo antes de soldar nada. Puerta de entrada: el
-  apartado «Enlace ELRS» de CONEXIÓN en Cometa.
-
-## Vídeo del P1 HD VRX en Cometa
-
-El VRX **no habla con el PC**: su salida es **mini-HDMI**. Para verlo en Cometa:
-
-1. VRX por mini-HDMI a una **capturadora HDMI-USB** (UVC: Windows la ve como
-   cámara, sin drivers). Recomendadas por latencia medida: UGREEN MS2130
-   (~20–25 ms, 30–60 €) o Elgato HD60 X (~134–200 €). Evita capturadoras
-   USB 2.0: caen a 1080p30.
-2. En Cometa: **AJUSTES → busca «capturadora» → BUSCAR → ABRIR VÍDEO EXTERNO**.
-3. La imagen entra por el mismo canal que el vídeo del Neo, así que el HUD, la
-   detección FAUNA y la grabación funcionan encima.
-
-**Sé honesto con el retardo.** El VRX declara ~60 ms de cristal a cristal
-(mediciones independientes: 65–80 ms) y la capturadora añade 20–65 ms más el
-render del PC. Total, **por encima de 100 ms**: vale para una segunda pantalla,
-para el HUD, la detección y grabar; **no para pilotar**. Las gafas siguen siendo
-el pilotaje.
-
-**Rango:** la ficha oficial dice >400 m. El P1 Air Unit real transmite a
-**200 mW** (CE: <25 mW), con 1080p60 y ~60 ms. No esperes los 5 km de la ficha
-de marketing.
-
-## Firmware, antes de volar
-
-- **Micro TX**: ExpressLRS oficial (target `BETAFPV 2.4GHz 1W Micro TX`), por
-  USB con los DIP 1-2 en ON o por WiFi. TX y receptor deben estar en la *misma*
-  versión mayor o no hacen bind.
-- **VRX + Air Unit**: deben coincidir; la pareja de BETAFPV pide ≥ 2.1.3 y
-  **V2 no es compatible con V1**.
-
-## FC Betaflight (cuando llegue el dron)
-
-Cometa ya trae el driver MSP, pero **no ha visto hardware**. Lo verificado en
-la documentación:
-
-- No existe comando MSP de «despegar»: se arma poniendo el **AUX de ARM** por
-  `MSP_SET_RAW_RC`, y el despegue es subir gas. No hay despegue automático.
-- Si el companion deja de enviar, Betaflight hace **Stage 1** (~150 ms) y
-  **Stage 2** (1,5 s): DROP (cae) o AUTO-LAND, según configuración. En modo
-  «MSP override» con receptor real, según versión: 4.5.x mantiene el último
-  valor indefinidamente (malo), 2026.6+ devuelve el control al receptor a los
-  300 ms.
-- El OSD se ve por el Air Unit con **MSP DisplayPort en modo canvas**.
-
-## Aviso legal
-
-AESA: nada de volar en España hasta tener el registro de operador y la
-categoría abierta resueltos. Esto es hardware de banco hasta entonces.
+Hasta entonces, la única vía verificada para volar es el DJI Neo. ELRS se puede conectar, pero no se ha probado con un módulo real y SEGURO no actúa en mitad de la sesión: no lo uses con un aparato armado ni con hélices montadas. El historial de cambios está en [CHANGELOG.md](../CHANGELOG.md).

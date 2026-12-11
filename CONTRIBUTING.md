@@ -1,4 +1,25 @@
-# Contribuir a Cometa
+# Contributing to Cometa
+
+[En castellano](#en-castellano)
+
+Cometa has two Rust crates. `crates/cometa` contains the desktop UI, and `crates/core` contains the drivers, flight engine, video and detection code. `port-base/` preserves the old Python reference.
+
+## Set up and check a change
+
+Install stable Rust, rustfmt, Clippy, the FFmpeg development libraries and Clang. Use the shared FFmpeg build pinned in the [release workflow](.github/workflows/release.yml) on Windows. Set `FFMPEG_DIR` and `LIBCLANG_PATH` to your local installations. On macOS, install FFmpeg and pkg-config with Homebrew.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo run -p cometa --release -- --demo
+```
+
+In the PR, explain the behavior that changes and how you tested it. If you change a driver or flight logic, describe the simulated or bench tests and the affected models. Keep real credentials, flight positions and device identifiers out of public logs and captures. Send flight-safety and security reports through the [private reporting channel](SECURITY.md).
+
+Use English for code and commit messages. Put English first in public docs, with links to their Spanish counterparts. Keep in-app labels in Spanish until the interface supports language selection.
+
+## En castellano
 
 Gracias por querer mejorar Cometa. Esta guía explica cómo preparar el entorno, qué comprobaciones debe pasar un cambio, qué reglas aplican al código de vuelo y cómo se publica una versión.
 

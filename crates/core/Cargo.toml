@@ -1,6 +1,6 @@
 [package]
 name = "cometa-core"
-description = "Cometa: DJI Neo 1 flight core — DUML, SWUDP, WLM 0x51, HEVC video, BLE QuickConnect, Wi-Fi, driver trait"
+description = "Flight drivers, telemetry, video and detection for the Cometa ground station"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

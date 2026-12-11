@@ -1,4 +1,4 @@
-//! Cometa: controlador y visor del DJI Neo 1 con UI egui. Port de ally-neo 1.7.2.
+//! Cometa: estación de tierra para drones con UI egui. Port de ally-neo 1.7.2.
 //!
 //! Arranque: CLI → (selftest/demo) → instancia única → recuperación de perfiles Wi-Fi →
 //! ajustes → ventana (o modo headless). Nunca se vuelca argv al registro: lleva la PSK.

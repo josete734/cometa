@@ -1,6 +1,6 @@
 [package]
 name = "cometa"
-description = "Cometa — cockpit universal de drones (driver DJI Neo 1, UI egui/eframe)"
+description = "Open-source drone ground station with live video, telemetry and gamepad controls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

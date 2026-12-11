@@ -10,7 +10,7 @@ Cometa arranca siempre en SEGURO (la única excepción es `--demo`, que no tiene
 
 De izquierda a derecha:
 
-- **Cometa** y la insignia del driver (DJI NEO, BETAFLIGHT, MAVLINK o SIN DRON). Una sesión ELRS muestra hoy la insignia DJI NEO.
+- **Cometa** y la insignia de la sesión (DEMO, DJI NEO, ELRS, BETAFLIGHT, MAVLINK o SIN DRON).
 - Chip de **enlace**, con la salud del enlace debajo.
 - **VUELO mm:ss**: cronómetro de vuelo.
 - Chip de **GPS** (`N sat`).

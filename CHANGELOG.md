@@ -3,6 +3,10 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## Sin publicar
+
+- La barra superior identifica la demo como DEMO y las conexiones CRSF como ELRS.
+
 ## [0.5.0] — 2026-12-11
 
 ### Añadido

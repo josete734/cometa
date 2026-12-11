@@ -2560,17 +2560,7 @@ impl CometaApp {
             head(FONT_SUB),
             TXT,
         );
-        // Badge del driver activo según el método de la sesión (mspockets
-        // = Betaflight/MSP; udp/ble/wifi = el DJI Neo de toda la vida).
-        // Por método de enlace, no por suposición: MAVLink salía rotulado
-        // «DJI NEO» porque la rama no existía.
-        let badge = match self.snapshot.method.as_str() {
-            "msp" => "BETAFLIGHT",
-            "mavlink" => "MAVLINK",
-            "ble" | "wifi" | "udp" => "DJI NEO",
-            "" => "SIN DRON",
-            _ => "DJI NEO",
-        };
+        let badge = format::driver_badge(&self.snapshot.method, self.demo.is_some());
         p.text(
             Pos2::new(rect.left() + 32.0, rect.center().y + 9.0),
             Align2::LEFT_CENTER,

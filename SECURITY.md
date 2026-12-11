@@ -1,4 +1,14 @@
-# Política de seguridad
+# Security policy
+
+[En castellano](#en-castellano)
+
+Cometa accepts software security reports and flight-safety reports through [GitHub private vulnerability reporting](https://github.com/josete734/cometa/security/advisories/new). The latest published version receives fixes.
+
+Use the private form for issues that can cause unexpected aircraft movement, defeat a safety check, leak credentials or install a tampered update. Include the app version (**Ajustes › Acerca de**), what you expected, what happened, and whether you saw it in demo, on a bench or with hardware. Before attaching diagnostics, remove credentials and real flight positions.
+
+The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench. The Windows executable is unsigned. The updater verifies its SHA-256 against the checksum in the same GitHub release.
+
+## En castellano
 
 Cometa es una estación de control de dron: lo que falla aquí puede mover una máquina con hélices. Por eso esta política trata por igual las vulnerabilidades clásicas y los **fallos de seguridad de vuelo**.
 

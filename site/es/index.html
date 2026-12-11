@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cometa | Estación de tierra de código abierto para drones</title>
+  <meta name="description" content="Cometa es una estación de tierra de código abierto para Windows. Vídeo en directo, telemetría y mando en una ventana. Consulta la compatibilidad de tu dron.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:title" content="Cometa | Estación de tierra de código abierto para drones">
+  <meta property="og:description" content="Una cabina de vuelo para PC y consolas portátiles con Windows. Vídeo en directo, telemetría y mando en una sola ventana.">
+  <meta property="og:image" content="https://josete734.github.io/cometa/img/social-preview-es.jpg">
+  <meta property="og:image:alt" content="Cometa sobre un paisaje de bosque y roca caliza">
+  <meta property="og:url" content="https://josete734.github.io/cometa/es/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://josete734.github.io/cometa/es/">
+  <link rel="alternate" hreflang="en" href="https://josete734.github.io/cometa/">
+  <link rel="alternate" hreflang="es" href="https://josete734.github.io/cometa/es/">
+  <link rel="alternate" hreflang="x-default" href="https://josete734.github.io/cometa/">
+  <link rel="icon" href="../icon.png" type="image/png">
+  <link rel="stylesheet" href="../cometa.css">
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <header class="site-header frame">
+    <a class="brand" href="./"><img src="../icon.png" width="30" height="30" alt="">Cometa</a>
+    <nav aria-label="Navegación principal">
+      <a href="#flight-deck">Cabina</a>
+      <a href="#compatibility">Compatibilidad</a>
+      <a href="https://github.com/josete734/cometa/blob/main/README.es.md#documentación">Guías</a>
+    </nav>
+    <a class="locale" href="../" hreflang="en" lang="en">English</a>
+  </header>
+
+  <main id="main">
+    <section class="frame hero" aria-labelledby="headline">
+      <h1 id="headline">Estación de tierra para drones</h1>
+      <p class="lead">Vídeo en directo, telemetría y mando en una cabina de código abierto para Windows. Diseñada para integrar distintos ecosistemas de drones.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/josete734/cometa/releases/latest">Descargar para Windows</a>
+        <a class="button secondary" href="#compatibility">Consultar drones compatibles</a>
+      </div>
+    </section>
+
+    <section class="frame deck-section" id="flight-deck" aria-label="Demo de Cometa">
+      <figure class="deck">
+        <video width="1440" height="900" controls muted loop playsinline preload="none" poster="../img/demo-poster.jpg" aria-label="Cabina de Cometa en modo demo">
+          <source src="../img/demo.mp4" type="video/mp4">
+          <a href="../img/demo.mp4">Descargar el vídeo de la demo</a>
+        </video>
+        <figcaption class="media-caption">Cometa en modo demo. Telemetría simulada e imagen aérea generada con IA.</figcaption>
+      </figure>
+
+      <div class="features">
+        <article>
+          <h2 id="video-en-vivo">Vídeo en directo e instrumentos</h2>
+          <p>Consulta rumbo, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC por hardware cuando está disponible.</p>
+        </article>
+        <article>
+          <h2>Graba y revisa</h2>
+          <p>Guarda vídeo, fotos y telemetría con los drivers que lo admiten. Replay muestra las gráficas de altitud, batería y calidad del enlace.</p>
+        </article>
+        <article>
+          <h2 id="seguridad">Arranque en SEGURO</h2>
+          <p>Cometa arranca en <strong>SEGURO</strong>, su modo solo vídeo. El banco simulado comprueba los failsafes sin dron.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="frame section compatibility" id="compatibility" aria-labelledby="estado-honesto">
+      <div class="section-head">
+        <h2 id="estado-honesto">Compatibilidad de drones</h2>
+        <p>Conexiones disponibles y alcance de las pruebas en la app de Windows.</p>
+      </div>
+      <dl class="model-list">
+        <div class="model">
+          <dt>DJI Neo <small>Primera generación</small></dt>
+          <dd class="status tested">Probado y compatible</dd>
+          <dd>Conexión, vídeo, telemetría, fotos y grabación probados en tierra. Falta validar los failsafes en vuelo.</dd>
+        </div>
+        <div class="model">
+          <dt>FPV con Betaflight <small>MSP · Incluye modelos BETAFPV que usan Betaflight</small></dt>
+          <dd class="status development">En desarrollo</dd>
+          <dd>Driver probado con una controladora simulada. La app aún no conecta por MSP.</dd>
+        </div>
+        <div class="model">
+          <dt>MAVLink <small>ArduPilot / PX4</small></dt>
+          <dd class="status development">En desarrollo</dd>
+          <dd>Driver probado con un vehículo simulado. La app aún no conecta por MAVLink.</dd>
+        </div>
+        <div class="model">
+          <dt>ExpressLRS <small>CRSF por puerto serie</small></dt>
+          <dd class="status experimental">Conexión experimental</dd>
+          <dd>La app ofrece conexión por puerto serie. Las pruebas usan un módulo simulado. Falta validar con hardware.</dd>
+        </div>
+      </dl>
+      <a class="text-link" href="https://github.com/josete734/cometa/blob/main/docs/DRIVERS.md#estado-de-un-vistazo">Ver la guía de compatibilidad</a>
+    </section>
+
+    <section class="frame section split" id="vision" aria-labelledby="vision-title">
+      <div class="split-copy">
+        <h2 id="vision-title">Detección en tu equipo</h2>
+        <p>Visión ejecuta modelos ONNX de forma local y muestra las detecciones sobre el vídeo. Puedes guardar una imagen y la posición, si está disponible, para revisar cada avistamiento.</p>
+        <p>Visión es experimental y viene desactivada. Instala los modelos por separado para usarla.</p>
+        <a class="text-link" href="https://github.com/josete734/cometa/blob/main/docs/vision.md">Configurar Visión</a>
+      </div>
+      <figure class="feature-media">
+        <img src="../img/vision.jpg" width="1600" height="1000" loading="lazy" decoding="async" alt="Cajas de detección simulada de Cometa sobre dos ciervos en un claro">
+        <figcaption class="media-caption">Detecciones simuladas sobre una escena generada con IA.</figcaption>
+      </figure>
+    </section>
+
+    <section class="frame section split field" aria-labelledby="start-title">
+      <figure class="feature-media">
+        <img src="../img/ia-campo.jpg" width="960" height="1200" loading="lazy" decoding="async" alt="Manos con una consola portátil sin marca ante un valle arbolado">
+        <figcaption class="media-caption">Ilustración de campo generada con IA.</figcaption>
+      </figure>
+      <div class="split-copy">
+        <h2 id="start-title">Prueba la cabina sin dron</h2>
+        <p>Copia las bibliotecas de FFmpeg junto al ejecutable y ejecuta <code>cometa.exe --demo</code> para explorar los mandos y los instrumentos.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/josete734/cometa/releases/latest">Descargar Cometa</a>
+          <a class="button secondary" href="https://github.com/josete734/cometa/blob/main/docs/instalar.md">Guía de instalación</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="frame site-footer">
+    <a class="brand" href="./"><img src="../icon.png" width="26" height="26" alt="">Cometa</a>
+    <div><a href="https://github.com/josete734/cometa">GitHub</a> <a href="https://github.com/josete734/cometa/blob/main/LICENSE">GPL-3.0</a> <a href="../" hreflang="en" lang="en">English</a></div>
+  </footer>
+</body>
+</html>

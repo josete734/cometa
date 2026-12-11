@@ -1,16 +1,16 @@
-## Qué cambia
+## What changed
 
-<!-- Una o dos frases. Enlaza el issue si lo hay. -->
+<!-- Summarize the change and link any related issue. -->
 
-## Cómo se ha probado
+## How it was tested
 
 - [ ] `cargo fmt --all --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
-- [ ] Probado en `--demo` (si toca la interfaz)
-- [ ] Probado con el dron o en banco (si toca vuelo, enlace o failsafes): describe cómo
+- [ ] Demo mode checked for UI changes
+- [ ] Simulator or bench tests documented for flight, link or failsafe changes
 
-## Seguridad de vuelo
+## Flight safety
 
-- [ ] No debilita SEGURO, el gate de GPS ni los failsafes, o lo explico aquí y añado tests
-- [ ] Entrada nueva en `CHANGELOG.md` si el cambio se nota al usar la app
+- [ ] Safe mode, GPS checks and failsafes are preserved, or the change is explained and tested
+- [ ] User-visible changes are recorded in `CHANGELOG.md`

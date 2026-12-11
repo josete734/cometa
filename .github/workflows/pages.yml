@@ -23,12 +23,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Montar el sitio
+      - name: Assemble the site
         run: |
-          mkdir -p _site
+          mkdir -p _site/fonts
           cp -r site/. _site/
           cp -r docs/img _site/img
           cp crates/cometa/assets/icon.png _site/icon.png
+          cp crates/cometa/assets/fonts/{Geist-Regular.ttf,Geist-Bold.ttf,GeistMono-Regular.ttf,OFL.txt} _site/fonts/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

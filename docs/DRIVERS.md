@@ -2,17 +2,19 @@
 
 Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Todo lo de aquí está comprobado contra el código de la versión 0.5.0; donde algo no se ha probado con hardware real, se dice.
 
-Volver al [README](../README.md) · Pruebas de MAVLink sin dron: [SITL.md](SITL.md) · Estructura general: [arquitectura.md](arquitectura.md)
+[Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
 ## Estado de un vistazo
 
 | Driver | Enlace | Estado | Conectable desde la app |
 |---|---|---|---|
-| DJI Neo | Wi-Fi + UDP (BLE para emparejar) | Verificado en campo | Sí (CONEXIÓN › DJI Neo) |
+| DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
 | ELRS / CRSF | Puerto serie al módulo | Probado en código y con un módulo simulado; sin hardware real | Sí (CONEXIÓN › ELRS) |
 | Capturadora HDMI | Dispositivo UVC (vídeo externo) | Probado solo en formatos y constantes; sin prueba con dispositivo | Sí (dentro del panel ELRS y en AJUSTES) |
-| Betaflight (MSP) | USB serie | Probado en código contra un controlador simulado; sin banco real | No: «próximamente» |
-| MAVLink (ArduPilot / PX4) | UDP | Probado en código contra un vehículo simulado en proceso; sin SITL ni hardware | No: «próximamente» |
+| FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Driver probado con una controladora simulada | Aún no |
+| MAVLink (ArduPilot / PX4) | UDP | En desarrollo. Driver probado con un vehículo simulado en proceso | Aún no |
+
+BETAFPV es un fabricante. Betaflight es el firmware que usan algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa aún no ha validado ese dron ni otros modelos Betaflight con hardware.
 
 Cómo leer la tabla:
 
@@ -33,7 +35,7 @@ El controlador (`crates/cometa/src/controller.rs`) elige el camino según `Conne
 - **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
 - **ELRS / CRSF**: `start_crsf_session` detiene la sesión anterior, construye la configuración (método `crsf`, estado de SEGURO actual, ganancia y ajustes) y arranca `CrsfDriver`. No pasa por BLE ni Wi-Fi y no tiene reintento en frío.
 - **Betaflight y MAVLink**: no hay variante de `ConnectKind`, ni indicador de línea de órdenes, ni ruta en el controlador. Los ajustes `betaflight_serial` y `mavlink_endpoint` existen en `settings.json` (se cargan y se guardan en `settings.rs`), pero ningún driver ni pantalla los usa.
-- La insignia de driver de la barra superior se decide por el método de la sesión: `msp` → BETAFLIGHT, `mavlink` → MAVLINK, `ble`/`wifi`/`udp` → DJI NEO, vacío → SIN DRON. `crsf` no está en la lista, así que una sesión ELRS muestra la insignia «DJI NEO».
+- La barra superior identifica la sesión activa. Muestra DEMO en sesiones simuladas, ELRS para CRSF y el driver correspondiente para BLE, Wi-Fi, UDP, MSP y MAVLink. Sin sesión muestra SIN DRON.
 
 Para añadir un driver nuevo: implementar `DroneDriver` y `DriverSession`, añadir una variante a `ConnectKind`, una rama en el controlador y un panel en CONEXIÓN. Los gates de despegue de la UI (`format.rs`) saltan las comprobaciones de home y GPS cuando el método es `msp` o `mavlink`.
 

@@ -1,22 +1,22 @@
-name: Idea o mejora
-description: Propón una función o un cambio
+name: Feature request
+description: Suggest a feature or an improvement
 labels: [idea]
 body:
   - type: textarea
     id: problema
     attributes:
-      label: Qué problema resuelve
-      description: Cuéntalo desde el uso en campo, no desde la solución.
+      label: Problem this would solve
+      description: Describe the situation where you need it. English and Spanish are welcome.
     validations:
       required: true
   - type: textarea
     id: propuesta
     attributes:
-      label: Propuesta
+      label: Proposed change
   - type: checkboxes
     id: seguridad
     attributes:
-      label: Seguridad
+      label: Flight safety
       options:
-        - label: La propuesta no debilita SEGURO, el gate de GPS ni ningún failsafe
+        - label: The proposal preserves safe mode, GPS checks and failsafes
           required: true

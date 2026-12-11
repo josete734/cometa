@@ -31,6 +31,21 @@ pub fn in_link(stage: Stage) -> bool {
     LINK_STAGES.contains(&stage)
 }
 
+pub fn driver_badge(method: &str, simulated: bool) -> &'static str {
+    if simulated {
+        return "DEMO";
+    }
+
+    match method {
+        "ble" | "wifi" | "udp" => "DJI NEO",
+        "crsf" => "ELRS",
+        "msp" => "BETAFLIGHT",
+        "mavlink" => "MAVLINK",
+        "" => "SIN DRON",
+        _ => "ENLACE",
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckState {
     Ok,
@@ -712,6 +727,16 @@ mod tests {
     use cometa_core::demo::demo_snapshot;
     use cometa_core::flight::decode_osd;
 
+    #[test]
+    fn driver_badge_describes_active_session() {
+        assert_eq!(driver_badge("ble", true), "DEMO");
+        assert_eq!(driver_badge("crsf", false), "ELRS");
+        assert_eq!(driver_badge("unknown", false), "ENLACE");
+        assert_eq!(driver_badge("", false), "SIN DRON");
+        assert_eq!(driver_badge("ble", false), "DJI NEO");
+        assert_eq!(driver_badge("msp", false), "BETAFLIGHT");
+        assert_eq!(driver_badge("mavlink", false), "MAVLINK");
+    }
     fn keys(list: &[Key]) -> HashSet<Key> {
         list.iter().copied().collect()
     }

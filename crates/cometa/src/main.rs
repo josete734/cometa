@@ -3,9 +3,9 @@
 //! Arranque: CLI → (selftest/demo) → instancia única → recuperación de perfiles Wi-Fi →
 //! ajustes → ventana (o modo headless). Nunca se vuelca argv al registro: lleva la PSK.
 //!
-//! Sin `windows_subsystem = "windows"` a propósito: `--headless` y `--selftest` son útiles
-//! desde una terminal. El coste es que el doble clic abre una consola detrás de la ventana;
-//! el acceso directo crea el ejecutable con `/SUBSYSTEM:GUI` vía `#GUI` (ver cli subcomando).
+//! En release el exe es de subsistema GUI (sin consola detrás de la ventana): `--version`,
+//! `--selftest` y `--headless` escriben en stdout solo si se redirige, y PowerShell no los
+//! espera con `&` (usar `Start-Process -Wait` o un .bat).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;

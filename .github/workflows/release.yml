@@ -65,17 +65,15 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: |
-          $exe = "target\release\cometa.exe"
-          & $exe --version
-          $code = $LASTEXITCODE
-          if ($code -ne 0) { "--version salió con $code (0x{0:X8})" -f $code; exit 1 }
-          & $exe --selftest 2>&1 | Out-Host
-          $code = $LASTEXITCODE
-          if ($code -ne 0) {
-            "selftest salió con $code (0x{0:X8})" -f $code
-            Get-Content "$env:LOCALAPPDATA\cometa-rs\crash.log" -ErrorAction SilentlyContinue
-            Get-ChildItem "$env:LOCALAPPDATA\cometa-rs" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
-            exit 1
+          # El exe de release es de subsistema GUI: PowerShell no lo espera con "&".
+          foreach ($arg in "--version", "--selftest") {
+            $p = Start-Process target\release\cometa.exe -ArgumentList $arg -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            Get-Content out.txt, err.txt
+            if ($p.ExitCode -ne 0) {
+              "$arg salió con $($p.ExitCode)"
+              Get-Content "$env:LOCALAPPDATA\cometa-rs\crash.log" -ErrorAction SilentlyContinue
+              exit 1
+            }
           }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

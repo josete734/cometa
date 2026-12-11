@@ -432,7 +432,9 @@ mod tests {
             |stats| Box::new(crate::video::NullDecoder { stats }),
             1,
         ));
-        let err = CaptureSource::start("nada".into(), worker).unwrap_err();
+        let Err(err) = CaptureSource::start("nada".into(), worker) else {
+            panic!("start sin ffmpeg debería fallar");
+        };
         assert!(err.contains("ffmpeg"), "{err}");
     }
 }

@@ -467,16 +467,21 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         app.video_live,
         app.fps,
     );
-    // Selector de enlace: cada marca lleva a SU panel. Antes todo era un único
-    // flujo «DJI» con el ELRS escondido más abajo.
-    widgets::section(ui, "Qué vas a conectar", |ui| {
-        let mut cambio = false;
-        // Cuatro marcas: el ancho se reparte para que la última no se salga del
-        // panel (antes MAVLink quedaba cortado por el borde).
+    // Selector de enlace: cada marca lleva a SU panel. Cambiar de marca no
+    // reconecta: solo cambia el panel visible.
+    {
+        // Cuatro marcas en fila; por debajo de ~170 px por tarjeta, rejilla 2x2.
         let total = ui.available_width();
         let gap = SPACE_2;
-        let w = ((total - 3.0 * gap) / 4.0).max(96.0);
-        ui.horizontal(|ui| {
+        let cols = if (total - 3.0 * gap) / 4.0 >= 170.0 {
+            4.0
+        } else {
+            2.0
+        };
+        let w = ((total - (cols - 1.0) * gap) / cols).max(96.0);
+        ui.spacing_mut().item_spacing = Vec2::splat(gap);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 76.0;
             for (key, label, sub) in [
                 ("dji", "DJI Neo", "Wi-Fi"),
                 ("betafpv", "ELRS", "CRSF"),
@@ -486,7 +491,10 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 let sel = app.connect_brand == key;
                 let kind = if sel { Kind::Selected } else { Kind::Ghost };
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 76.0), Sense::click());
-                let (fill, line, fg) = widgets::kind_colors(kind);
+                let (mut fill, line, fg) = widgets::kind_colors(kind);
+                if !sel && (resp.hovered() || resp.is_pointer_button_down_on()) {
+                    fill = G4;
+                }
                 let p = ui.painter_at(rect);
                 p.rect(
                     rect,
@@ -505,7 +513,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 p.text(
                     Pos2::new(rect.left() + 52.0, rect.center().y - 9.0),
                     Align2::LEFT_CENTER,
-                    label,
+                    elide(ui, label, &head(FONT_CAPTION), rect.width() - 58.0),
                     head(FONT_CAPTION),
                     fg,
                 );
@@ -518,70 +526,51 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 );
                 if resp.clicked() && !sel {
                     app.connect_brand = key.to_string();
-                    cambio = true;
                 }
-                ui.add_space(gap);
             }
         });
-        if cambio {
-            // Cambiar de marca no reconecta: solo cambia el panel visible.
-            app.toast("Enlace elegido: usa su botón para conectar", Tone::Quiet);
-        }
-    });
+    }
     ui.add_space(SPACE_3);
     if app.connect_brand == "betafpv" {
         settings_elrs(app, ui);
+        ui.add_space(SPACE_3);
+        settings_capture(app, ui);
         return;
     }
     if app.connect_brand == "betaflight" || app.connect_brand == "mavlink" {
-        widgets::section(ui, "Este enlace aún no está disponible", |ui| {
-            ui.label(
-                egui::RichText::new(if app.connect_brand == "betaflight" {
-                    "Betaflight necesita un FC por USB. El driver existe y tiene tests, \
-                     pero no ha visto hardware real todavía: sin FC conectado no hay nada \
-                     que abrir."
+        let betaflight = app.connect_brand == "betaflight";
+        widgets::section(
+            ui,
+            if betaflight { "Betaflight" } else { "MAVLink" },
+            |ui| {
+                ui.label(
+                egui::RichText::new(if betaflight {
+                    "Conecta un controlador de vuelo por USB. Aún sin pruebas con hardware real."
                 } else {
-                    "MAVLink necesita ArduPilot o PX4 al otro lado (o SITL). Configura el \
-                     endpoint en AJUSTES cuando tengas el vehículo."
+                    "Necesita ArduPilot o PX4 (o SITL). El endpoint se configura en AJUSTES."
                 })
                 .font(proportional(FONT_SMALL))
                 .color(MUT),
             );
-        });
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), CONTROL_H_LG),
+                    "ABRIR AJUSTES",
+                    "",
+                    Kind::Ghost,
+                    12.0,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.menu_tab = Tab::Settings;
+                }
+            },
+        );
         return;
     }
-    widgets::section(ui, "Estado", |ui| {
-        ui.label(
-            egui::RichText::new(title)
-                .font(head(FONT_TITLE))
-                .color(tone.fg()),
-        );
-        ui.label(
-            egui::RichText::new(text)
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-        );
-        ui.add_space(space(1));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 18.0;
-            for (name, ok) in
-                format::pipeline_states(Some(&app.snapshot), &app.banner_stage, app.video_live)
-            {
-                widgets::chip(
-                    ui,
-                    &format!("● {name}"),
-                    if ok { Tone::Ok } else { Tone::Off },
-                    24.0,
-                    head(FONT_LABEL),
-                );
-            }
-        });
-        ui.add_space(space(1));
-        widgets::checklist(
-            ui,
-            &format::checklist_items(Some(&app.snapshot), &app.banner_stage),
-        );
-    });
+    // DJI: la acción principal va primero, luego el estado y lo manual.
     widgets::section(ui, "Conectar", |ui| {
         if widgets::touch(
             ui,
@@ -630,7 +619,46 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         });
     });
     ui.add_space(SPACE_3);
-    widgets::section(ui, "Opciones avanzadas", |ui| {
+    ui.label(
+        egui::RichText::new(title)
+            .font(head(FONT_TITLE))
+            .color(tone.fg()),
+    );
+    ui.label(
+        egui::RichText::new(text)
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+    );
+    ui.add_space(space(1));
+    widgets::checklist(
+        ui,
+        &format::checklist_items(Some(&app.snapshot), &app.banner_stage),
+    );
+    ui.add_space(SPACE_3);
+    widgets::section(ui, "Conexión manual (Wi-Fi)", |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("SSID")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
+            widgets::text_field_ex(
+                ui,
+                &mut app.ssid,
+                "DJI-NEO-XXXX",
+                f32::INFINITY,
+                true,
+                false,
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("CLAVE")
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
+            );
+            widgets::text_field_ex(ui, &mut app.psk, "", f32::INFINITY, true, true);
+        });
         ui.horizontal(|ui| {
             let w = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
@@ -665,39 +693,6 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 app.connect(ConnectKind::Udp);
             }
         });
-    });
-    ui.add_space(SPACE_3);
-    widgets::section(ui, "Wi-Fi del dron", |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("SSID")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            widgets::text_field_ex(
-                ui,
-                &mut app.ssid,
-                "DJI-NEO-XXXX",
-                f32::INFINITY,
-                true,
-                false,
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("CLAVE")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-            widgets::text_field_ex(ui, &mut app.psk, "", f32::INFINITY, true, true);
-        });
-        if !cfg!(windows) {
-            ui.label(
-                egui::RichText::new("Teclado en pantalla: solo Windows")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
-            );
-        }
     });
 }
 
@@ -1346,8 +1341,7 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Enlace ELRS (módulo CRSF)", |ui| {
         ui.label(
             egui::RichText::new(
-                "Módulo ELRS externo por USB/serie (BETAFPV Micro TX, Ranger…). \
-             Lleva sticks y recibe telemetría; no hay vídeo ni RTH por este enlace.",
+                "Módulo CRSF por USB/serie. Sticks y telemetría; sin vídeo ni RTH.",
             )
             .font(proportional(FONT_LABEL))
             .color(MUT),
@@ -1402,11 +1396,12 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             ui.label(
                 egui::RichText::new("Canal ARM")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
+                    .font(medium(FONT_CAPTION))
+                    .color(TXT),
             );
             for ch in [5u8, 6, 7, 8] {
                 let kind = if app.crsf_arm_channel == ch {
@@ -1430,9 +1425,9 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
             ui.label(
-                egui::RichText::new("baudios")
-                    .font(proportional(FONT_LABEL))
-                    .color(MUT),
+                egui::RichText::new("Velocidad (baudios)")
+                    .font(medium(FONT_CAPTION))
+                    .color(TXT),
             );
             // 420k es Crossfire clásico; el firmware ELRS acepta 400k y 921k.
             for (baud, label) in [

@@ -758,6 +758,9 @@ pub fn brand(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color
         }
         // BetaFPV / ELRS: onda de radio saliendo de una base.
         "betafpv" => {
+            // Subido 0.13·s: el glifo queda centrado óptico en la tarjeta.
+            let c = c - Vec2::new(0.0, 0.13 * s);
+            let k = |x: f32, y: f32| c + Vec2::new(x * s, y * s);
             painter.circle_filled(k(0.0, 0.55), 0.16 * s, color);
             for (i, r) in [0.4f32, 0.7, 1.0].iter().enumerate() {
                 let r = r * s;

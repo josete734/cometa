@@ -201,13 +201,13 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
     let states = pipeline_states(snap, banner_stage, false);
     let auth = snap.and_then(|s| s.authority);
     let video_ok = snap.map(|s| s.video_synced).unwrap_or(false);
-    let mut out = vec![
+    let out = vec![
         (
-            "Dron encendido y autochequeo superado".to_string(),
+            "Enciende el Neo y espera el autochequeo".to_string(),
             CheckState::Info,
         ),
         (
-            "Autorizando por Bluetooth".to_string(),
+            "Bluetooth autorizado".to_string(),
             if states[0].1 {
                 CheckState::Ok
             } else {
@@ -215,7 +215,7 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
         (
-            "Uniendo Wi-Fi del dron (192.168.2.x)".to_string(),
+            "Wi-Fi del dron unido".to_string(),
             if states[1].1 {
                 CheckState::Ok
             } else {
@@ -223,7 +223,7 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
         (
-            "Abriendo el enlace de datos (UDP)".to_string(),
+            "Enlace de datos (UDP) abierto".to_string(),
             if states[2].1 {
                 CheckState::Ok
             } else {
@@ -231,7 +231,7 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
         (
-            "Recibiendo datos del dron (serial real)".to_string(),
+            "Telemetría recibida".to_string(),
             if states[3].1 {
                 CheckState::Ok
             } else {
@@ -239,7 +239,7 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
         (
-            "Enlace Wi-Fi del dron (baliza)".to_string(),
+            "Control concedido".to_string(),
             match auth {
                 Some(cometa_core::flight::LinkState::Granted) => CheckState::Ok,
                 Some(cometa_core::flight::LinkState::Denied) => CheckState::Warn,
@@ -247,7 +247,7 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
         (
-            "Imagen HEVC en vivo".to_string(),
+            "Vídeo HEVC en vivo".to_string(),
             if video_ok {
                 CheckState::Ok
             } else {
@@ -255,7 +255,6 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
             },
         ),
     ];
-    out.retain(|_| true);
     out
 }
 

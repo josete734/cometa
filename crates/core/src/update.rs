@@ -166,6 +166,15 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("cliente HTTP: {e}"))
 }
 
+/// GitHub limita a 60 consultas por hora sin cuenta: ese 403 no es un fallo de Cometa.
+fn http_error(code: u16) -> String {
+    match code {
+        403 | 429 => "GitHub limita las consultas: prueba de nuevo dentro de un rato".into(),
+        404 => "GitHub no tiene esa versión publicada".into(),
+        _ => format!("GitHub respondió {code}"),
+    }
+}
+
 async fn get_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     let resp = c.get(url).send().await.map_err(|e| {
         if e.is_connect() || e.is_timeout() {
@@ -175,7 +184,7 @@ async fn get_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
         }
     })?;
     if !resp.status().is_success() {
-        return Err(format!("GitHub respondió {}", resp.status()));
+        return Err(http_error(resp.status().as_u16()));
     }
     if resp.content_length().is_some_and(|n| n > MAX_BYTES) {
         return Err("la descarga es demasiado grande".into());
@@ -302,6 +311,12 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rate_limit_is_explained() {
+        assert!(http_error(403).contains("limita"));
+        assert!(http_error(500).contains("500"));
+    }
 
     #[test]
     fn versions_compare_numerically() {

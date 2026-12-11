@@ -22,15 +22,16 @@ Rust · egui · Windows / macOS / Linux
 **Cometa** es un controlador y visor en vivo para **dron** escrito en
 **Rust**. Empareja por BLE, entra en la Wi-Fi oculta del dron, decodifica el
 vídeo HEVC 1080p30 y lo pinta con un HUD de vuelo sobre egui — todo en un solo
-ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.
+ejecutable de ~17 MB, sin DJI Fly, sin Android, sin Python.
 
 - **BLE QuickConnect** con el dron (GATT 0xFFF0) → extrae SSID/PSK → entra en
   el AP oculto → sesión DUML/SWUDP → **vídeo y control en directo**. En
   Windows el BLE corre sobre [WinRT propio](crates/core/src/winrt_ble.rs)
   (btleplug negocia MTU 20 y trocea los frames del pairing; aquí la MTU real
   del GattSession, un write por frame).
-- **Multi-dron**: DJI Neo (verificado en campo) y drivers ELRS/CRSF,
-  Betaflight/MSP y MAVLink (ArduPilot/PX4), con selector de marca en CONEXIÓN.
+- **Multi-dron**: DJI Neo (verificado en campo) y ELRS/CRSF. Los drivers
+  Betaflight/MSP y MAVLink (ArduPilot/PX4) están en el núcleo, pero aún no se
+  pueden conectar desde CONEXIÓN.
 - **VISIÓN**: detección en vivo con uno o varios ONNX propios (DirectML en Windows, CPU si
   no), cajas sobre el vídeo con hold antiparpadeo, avistamientos con foto, GPS
   y JSON, galería y vibración del mando.
@@ -52,7 +53,7 @@ ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.
 
 | | Cometa Python (1.7.2) | Cometa Rust |
 |---|---|---|
-| Distribución | PyInstaller 43 MB | un `.exe` de ~10 MB |
+| Distribución | PyInstaller 43 MB | un `.exe` de ~17 MB |
 | Lazo de vuelo | 1 proceso, GIL | hilo de sesión a 3 ms, sin GIL |
 | UI | Tkinter + PIL (~40 ms/frame) | egui sobre GPU (60 fps, textura de vídeo) |
 | Vídeo | PyAV en hilo | FFmpeg en hilo propio + swscale; **D3D11VA por GPU en Windows** con fallback a software |

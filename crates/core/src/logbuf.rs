@@ -195,11 +195,17 @@ pub fn install_crash_hook(config_dir: &Path) {
         let now = chrono::Local::now();
         let thread = std::thread::current();
         let msg = format!(
-            "{} [crash] hilo {:?}: {}\n",
+            "{} [crash] Cometa {} hilo {:?}: {}\n{}\n",
             now.format("%Y-%m-%d %H:%M:%S%.3f"),
+            crate::VERSION,
             thread.name(),
-            info
+            info,
+            std::backtrace::Backtrace::force_capture()
         );
+        // Un bucle de pánicos no debe llenar el disco: a partir de 1 MB se aparta.
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
+            let _ = std::fs::rename(&path, path.with_extension("log.1"));
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

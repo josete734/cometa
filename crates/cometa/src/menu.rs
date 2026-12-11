@@ -474,8 +474,8 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             for (key, label, sub) in [
                 ("dji", "DJI Neo", "Wi-Fi"),
                 ("betafpv", "ELRS", "CRSF"),
-                ("betaflight", "Betaflight", "USB"),
-                ("mavlink", "MAVLink", "UDP"),
+                ("betaflight", "Betaflight", "próximamente"),
+                ("mavlink", "MAVLink", "próximamente"),
             ] {
                 let sel = app.connect_brand == key;
                 let kind = if sel { Kind::Selected } else { Kind::Ghost };
@@ -533,14 +533,16 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             if betaflight { "Betaflight" } else { "MAVLink" },
             |ui| {
                 ui.label(
-                egui::RichText::new(if betaflight {
-                    "Conecta un controlador de vuelo por USB. Aún sin pruebas con hardware real."
-                } else {
-                    "Necesita ArduPilot o PX4 (o SITL). El endpoint se configura en AJUSTES."
-                })
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
+                    egui::RichText::new(if betaflight {
+                        "Todavía no se puede conectar desde Cometa: el driver USB existe, \
+                     pero falta conectarlo a la app y probarlo en banco."
+                    } else {
+                        "Todavía no se puede conectar desde Cometa: el driver (ArduPilot, PX4 \
+                     o SITL) existe, pero falta conectarlo a la app y probarlo en banco."
+                    })
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+                );
                 if widgets::touch(
                     ui,
                     Vec2::new(ui.available_width(), CONTROL_H_LG),

@@ -14,12 +14,10 @@
 //! macOS y Linux siguen con btleplug.
 
 use crate::ble::{
-    pair_and_read, parse_bssid_reply, parse_counted_string_reply, BleExchange, BleOptions,
-    BleWriter, FlowError, StatusFn, PAIR_MODEL_PRIMARY,
+    pair_and_read, BleExchange, BleOptions, BleWriter, FlowError, StatusFn, PAIR_MODEL_PRIMARY,
 };
 use crate::cred::{self, WifiCredentials};
 use std::collections::BTreeMap;
-use std::future::IntoFuture as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -200,9 +198,7 @@ impl WinRtLink {
                 GattValueChangedEventArgs,
             >::new(move |_c, args| {
                 let Ok(args) = args.ok() else { return Ok(()) };
-                let v = args
-                    .CharacteristicValue()
-                    .map_err(windows::core::Error::from)?;
+                let v = args.CharacteristicValue()?;
                 channel_bytes_from_value(&v, &tx2);
                 Ok(())
             }))

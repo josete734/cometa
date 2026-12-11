@@ -61,7 +61,7 @@ USO: cometa [opciones]
   --ssid <ssid>         SSID del dron (DJI-NEO-XXXX)
   --psk <clave>         contraseña Wi-Fi del dron
   --no-wifi             no tocar la Wi-Fi del SO (ya conectado al dron)
-  --dry                 modo seguro: solo vídeo + telemetría (sin despegue)
+  --dry                 sin efecto: Cometa siempre arranca en SEGURO (se mantiene por compatibilidad)
   --gain <0.1-1.0>      ganancia de sticks (por defecto 0.60 o settings.json)
   --record <fichero>    guardar el stream HEVC crudo en un .hevc
   --ip <ip>             IP del dron (por defecto 192.168.2.1)

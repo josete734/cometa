@@ -22,6 +22,16 @@ fn tmp_home(tag: &str) -> PathBuf {
     d
 }
 
+/// Los tests de este fichero lanzan procesos que compiten por la instancia única
+/// y `clear_cometa_processes` mata cualquier cometa.exe: en paralelo se matarían
+/// entre ellos (en la CI de Windows). Se ejecutan de uno en uno.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear_cometa_processes();
+    guard
+}
+
 /// Los E2E de proceso necesitan la instancia única libre: cerrar Cometas ajenas
 /// que puedan estar abiertas en el puesto (p. ej. el Cometa Python del usuario).
 fn clear_cometa_processes() {
@@ -37,7 +47,7 @@ fn clear_cometa_processes() {
 
 #[test]
 fn cli_version_help_and_error_exit_codes() {
-    clear_cometa_processes();
+    let _serial = serial();
     let ver = Command::new(bin()).arg("--version").output().unwrap();
     assert!(ver.status.success());
     let ver_txt = String::from_utf8_lossy(&ver.stdout);
@@ -75,7 +85,7 @@ fn cli_version_help_and_error_exit_codes() {
 
 #[test]
 fn cli_selftest_succeeds() {
-    clear_cometa_processes();
+    let _serial = serial();
     let home = tmp_home("selftest");
     let out = Command::new(bin())
         .env("COMETA_HOME", &home)
@@ -92,7 +102,7 @@ fn cli_selftest_succeeds() {
 
 #[test]
 fn single_instance_lock_rejects_second_process_with_exit_code_3() {
-    clear_cometa_processes();
+    let _serial = serial();
     let home = tmp_home("single-instance");
     let mut first = Command::new(bin())
         .env("COMETA_HOME", &home)
@@ -119,7 +129,7 @@ fn single_instance_lock_rejects_second_process_with_exit_code_3() {
 
 #[test]
 fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
-    clear_cometa_processes();
+    let _serial = serial();
     let home = tmp_home("headless-udp");
     let drone = UdpSocket::bind("127.0.0.1:0").unwrap();
     drone.set_nonblocking(true).unwrap();

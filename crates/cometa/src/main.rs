@@ -354,7 +354,9 @@ fn run_headless(
                         *ok,
                         &args.ip,
                         args.port,
-                        args.dry,
+                        // Siempre SEGURO: en headless no hay forma de quitarlo con
+                        // confirmación, así que nunca manda mandos al dron.
+                        true,
                         settings.gain,
                         &settings,
                         args.record.clone(),

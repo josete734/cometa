@@ -295,46 +295,25 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
         nav.min,
         Pos2::new(nav.right(), (close_rect.top() - close_gap).max(nav.top())),
     );
-    let needed =
-        Tab::NAV.len() as f32 * TAB_ITEM_H + (Tab::NAV.len().saturating_sub(1)) as f32 * SPACE_2;
-    let clipped = needed > tabs_area.height();
-    let tabs_rect = if clipped {
-        Rect::from_min_max(
-            tabs_area.min,
-            Pos2::new(
-                tabs_area.right(),
-                (tabs_area.bottom() - CONTROL_H_SM).max(tabs_area.top()),
-            ),
-        )
-    } else {
-        tabs_area
-    };
-    if clipped {
-        // El corte de la lista no puede ser mudo: se dice que hay más abajo.
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    Pos2::new(nav.left(), tabs_rect.bottom()),
-                    Pos2::new(nav.right(), tabs_area.bottom()),
-                ))
-                .layout(egui::Layout::centered_and_justified(
-                    egui::Direction::LeftToRight,
-                )),
-            |ui| {
-                ui.label(
-                    egui::RichText::new("más pestañas: desplaza")
-                        .font(proportional(FONT_LABEL))
-                        .color(MUT),
-                );
-            },
-        );
-    }
+    // Cabeceras + pestañas; si no caben a la altura normal, versión compacta
+    // (atajo en la misma línea) en vez de scroll con texto.
+    let n = Tab::NAV.len() as f32;
+    let headers = 3.0 * (FONT_LABEL + 2.0 * SPACE_1 + 2.0 * SPACE_2);
+    let needed = n * TAB_ITEM_H + (n - 1.0) * SPACE_2 + headers;
+    let compact = needed > tabs_area.height();
+    let item_h = if compact { 36.0 } else { TAB_ITEM_H };
+    let gap = if compact { SPACE_1 } else { SPACE_2 };
+    let tabs_rect = tabs_area;
+    let prev_id = ui.scope_id().with("menu_prev_tab");
+    let prev_tab: Option<Tab> = ui.data(|d| d.get_temp(prev_id));
+    let tab_changed = prev_tab != Some(app.menu_tab);
+    ui.data_mut(|d| d.insert_temp(prev_id, app.menu_tab));
     ui.scope_builder(
         egui::UiBuilder::new()
             .max_rect(tabs_rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_2;
+            ui.spacing_mut().item_spacing.y = gap;
             ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -346,9 +325,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                             group = tab.group();
                             ui.add_space(SPACE_1);
                             ui.label(
-                                egui::RichText::new(group)
-                                    .font(mono_bold(FONT_LABEL))
-                                    .color(DIM),
+                                egui::RichText::new(group.to_uppercase())
+                                    .font(medium(FONT_LABEL))
+                                    .color(MUT),
                             );
                             ui.add_space(SPACE_1);
                         }
@@ -357,19 +336,31 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                         } else {
                             Kind::Ghost
                         };
-                        if widgets::touch(
+                        let fkey = tab.hint_fkey();
+                        let resp = widgets::touch(
                             ui,
-                            Vec2::new(w, TAB_ITEM_H),
+                            Vec2::new(w, item_h),
                             tab.label(),
-                            &tab.hint_fkey(),
+                            if compact { "" } else { &fkey },
                             kind,
                             FONT_BODY,
                             0.0,
                             true,
-                        )
-                        .clicked()
-                        {
+                        );
+                        if compact {
+                            ui.painter_at(resp.rect).text(
+                                Pos2::new(resp.rect.right() - SPACE_2, resp.rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                &fkey,
+                                proportional(FONT_LABEL),
+                                MUT,
+                            );
+                        }
+                        if resp.clicked() {
                             app.menu_tab = tab;
+                        }
+                        if tab_changed && app.menu_tab == tab {
+                            resp.scroll_to_me(None);
                         }
                     }
                 });
@@ -403,21 +394,17 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             ui.set_height(body.height());
             egui::Frame::new()
                 .fill(G1)
-                .stroke(Stroke::new(1.0, G2))
                 .corner_radius(CornerRadius::same(RADIUS_PANEL))
-                .inner_margin(egui::Margin::same(16))
+                .inner_margin(egui::Margin::same(SPACE_3 as i8))
                 .show(ui, |ui| {
-                    // Hueco reservado al pie del contenido para la franja de
-                    // «Desplaza». Se descuenta al medir, o en una pestaña que
-                    // cabe entera también aparecía la pista.
-                    let spacer = 40.0;
+                    let spacer = 0.0;
                     let out = ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .scroll_bar_visibility(
-                            egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                         )
                         .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
+                            ui.set_max_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = SPACE_3;
                             match app.menu_tab {
                                 Tab::Connection => connection(app, ui),
@@ -428,9 +415,6 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                                 Tab::Fauna => fauna(app, ui),
                                 Tab::Assistant => assistant(app, ui),
                             }
-                            // Hueco para la franja de «Desplaza»: así el último
-                            // control puede subir por encima y no queda tapado.
-                            ui.add_space(spacer);
                         });
                     // Barra siempre visible + degradado al pie cuando queda
                     // contenido: antes la pantalla «terminaba» a media sección
@@ -439,25 +423,29 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                         has_hidden_content(out.content_size.y, out.inner_rect.height(), spacer);
                     let below = out.inner_rect.bottom() < out.content_size.y + out.inner_rect.top();
                     if more && below {
+                        // Degradado sin texto: la barra sigue visible y no tapa filas.
                         let r = out.inner_rect;
-                        let h = 26.0;
                         let band = Rect::from_min_max(
-                            Pos2::new(r.left(), r.bottom() - h),
-                            Pos2::new(r.right(), r.bottom()),
+                            Pos2::new(r.left(), r.bottom() - 16.0),
+                            r.right_bottom(),
                         );
-                        // Franja OPACA, no texto encima de texto: la primera
-                        // versión ponía «Desplaza» sobre «Opciones avanzadas» y
-                        // quedaba ilegible.
-                        let p = ui.painter_at(r);
-                        p.rect_filled(band, CornerRadius::ZERO, G1);
-                        p.hline(r.x_range(), band.top(), Stroke::new(1.0, G2));
-                        p.text(
-                            Pos2::new(band.center().x, band.center().y),
-                            Align2::CENTER_CENTER,
-                            "Desplaza para ver más",
-                            proportional(FONT_LABEL),
-                            MUT,
-                        );
+                        let mut mesh = egui::Mesh::default();
+                        let (top, bot) = (G1.gamma_multiply(0.0), G1);
+                        let uv = egui::epaint::WHITE_UV;
+                        for (p, c) in [
+                            (band.left_top(), top),
+                            (band.right_top(), top),
+                            (band.right_bottom(), bot),
+                            (band.left_bottom(), bot),
+                        ] {
+                            mesh.vertices.push(egui::epaint::Vertex {
+                                pos: p,
+                                uv,
+                                color: c,
+                            });
+                        }
+                        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+                        ui.painter_at(r).add(egui::Shape::mesh(mesh));
                     }
                 });
         },
@@ -1648,7 +1636,6 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     let body_h = (ui.available_height() - 80.0).max(120.0);
     let body = egui::Frame::new()
         .fill(G0)
-        .stroke(Stroke::new(1.0, G2))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(egui::Margin::same(6));
     body.show(ui, |ui| {
@@ -1736,7 +1723,8 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
 
 /// Cabecera estándar de una pestaña: título y una línea de qué hace.
 fn tab_title(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
         ui.label(egui::RichText::new(title).font(head(FONT_TITLE)).color(TXT));
         ui.add_space(space(2));
         ui.label(
@@ -1755,7 +1743,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     tab_title(
         ui,
         "REPLAY",
-        "Gráficas de un vuelo grabado y avistamientos de la sesión",
+        "Gráficas de un vuelo grabado y sus avistamientos",
     );
     ui.horizontal(|ui| {
         if widgets::touch(
@@ -2207,11 +2195,7 @@ pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
 
 /// FAUNA: detección YOLO experimental y avistamientos guardados en la sesión.
 fn fauna(app: &mut CometaApp, ui: &mut Ui) {
-    tab_title(
-        ui,
-        "VISIÓN",
-        "Qué ve el dron en el vídeo: informa, nunca toca el vuelo",
-    );
+    tab_title(ui, "VISIÓN", "Qué ve el dron: informa, nunca toca el vuelo");
     widgets::section(ui, "Detección en vivo (experimental)", |ui| {
         if let Some(on) = widgets::switch(
             ui,
@@ -2923,11 +2907,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     // ("ve a AJUSTES → ASISTENTE"), con el estado en una pestaña y el ajuste en
     // otra. Ahora todo el copiloto está en una casa.
     if !listo {
-        tab_title(
-            ui,
-            "Asistente",
-            "Copiloto de sesión: solo informa y explica, nunca toca el vuelo",
-        );
+        tab_title(ui, "ASISTENTE", "Copiloto de sesión: informa, nunca vuela");
         ui.add_space(space(1));
         widgets::section(ui, "Configurar el asistente", |ui| {
             ui.label(

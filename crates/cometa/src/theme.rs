@@ -121,7 +121,7 @@ pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
 pub const FONT_BODY: f32 = 13.0;
 pub const FONT_TITLE: f32 = 16.0;
 /// Altura de cada pestaña en la columna del menú (>44 px: legible a 2 m).
-pub const TAB_ITEM_H: f32 = 52.0;
+pub const TAB_ITEM_H: f32 = 44.0;
 
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

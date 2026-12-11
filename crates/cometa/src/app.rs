@@ -2722,8 +2722,13 @@ impl CometaApp {
             let link = self.link_up();
             // ARMADO es ESTADO, no acción: si comparte relleno ámbar con ATERRIZAR,
             // dos botones dicen «atención» y ninguno se distingue.
+            // En demo el clic sigue alternando SEGURO/ARMADO: el estado tiene que verse.
             let (safe_label, safe_kind, safe_sub) = if self.demo.is_some() {
-                ("SIMULADO", Kind::Normal, "sin dron")
+                if self.dry {
+                    ("SEGURO", Kind::Selected, "simulado")
+                } else {
+                    ("ARMADO", Kind::Ghost, "simulado")
+                }
             } else if self.dry {
                 ("SEGURO", Kind::Selected, "toca para armar")
             } else if link {

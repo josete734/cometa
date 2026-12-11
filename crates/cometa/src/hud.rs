@@ -469,7 +469,13 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
     let rad = (-roll as f32).to_radians();
     let (cos, sin) = (rad.cos(), rad.sin());
     let ppd = rect.height() / 60.0;
-    let painter = &painter.with_clip_rect(rect);
+    // Por debajo de la cinta de rumbo y su caja (que acaba en ~top + 73 k): si no, los
+    // peldaños de ±20° la cruzan cuando el vídeo es apaisado y el rect, bajo.
+    let below_heading = (rect.top() + 76.0 * k).min(rect.bottom());
+    let painter = &painter.with_clip_rect(Rect::from_min_max(
+        Pos2::new(rect.left(), below_heading),
+        rect.max,
+    ));
 
     let seg = |offset: f64, x_in: f32, x_out: f32, width: f32, label: &str| {
         let dy = offset as f32 * ppd;

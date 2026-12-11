@@ -17,6 +17,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 ### Arreglado
 - Con «Vuelo sin GPS» activo, DESPEGAR despegaba sin GPS **sin pedir
   confirmación**. Ahora siempre la pide.
+- El botón Y del mando tampoco despega sin GPS: sin GPS solo se despega desde
+  la pantalla, con su confirmación.
+- El modo sin ventana (`--headless`) también arranca en SEGURO; `--dry` queda
+  sin efecto.
 - Un 403 de GitHub (límite de consultas) se explica en vez de mostrar el código.
 - `crash.log` guarda la versión y la traza, y se aparta al pasar de 1 MB.
 

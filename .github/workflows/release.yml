@@ -15,7 +15,10 @@ jobs:
     permissions:
       contents: read
     env:
-      FFMPEG_ZIP: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip
+      # Build fechado y verificado: "latest" cambia a diario. BtbN poda los
+      # autobuild antiguos; si este desaparece, fijar el siguiente con su sha256.
+      FFMPEG_ZIP: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip
+      FFMPEG_SHA256: 27eb5461e1ac4375b491de664a405882d1fb60186f4ed74f21cb180847379780
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +42,8 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest $env:FFMPEG_ZIP -OutFile ffmpeg.zip
+          $got = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $env:FFMPEG_SHA256) { throw "sha256 de FFmpeg: $got" }
           Expand-Archive ffmpeg.zip -DestinationPath C:\ffmpeg
           $dir = (Get-ChildItem C:\ffmpeg -Directory | Select-Object -First 1).FullName
           "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
@@ -48,15 +53,6 @@ jobs:
       - name: Build
         run: cargo build --release -p cometa --locked
 
-      - name: Smoke test
-        shell: pwsh
-        run: |
-          $exe = "target\release\cometa.exe"
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          & $exe --selftest
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
       - name: Exe y sha256
         shell: pwsh
         run: |
@@ -65,6 +61,15 @@ jobs:
           $h = (Get-FileHash dist\cometa.exe -Algorithm SHA256).Hash.ToLower()
           "$h  cometa.exe" | Out-File -Encoding ascii -NoNewline dist\cometa.exe.sha256
           Get-Content dist\cometa.exe.sha256
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $exe = "target\release\cometa.exe"
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $exe --selftest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

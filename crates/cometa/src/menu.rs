@@ -686,11 +686,13 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                     .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
-            ui.add(
-                egui::TextEdit::singleline(&mut app.ssid)
-                    .font(mono(FONT_BODY))
-                    .desired_width(f32::INFINITY)
-                    .hint_text("DJI-NEO-XXXX"),
+            widgets::text_field_ex(
+                ui,
+                &mut app.ssid,
+                "DJI-NEO-XXXX",
+                f32::INFINITY,
+                true,
+                false,
             );
         });
         ui.horizontal(|ui| {
@@ -699,12 +701,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                     .font(proportional(FONT_LABEL))
                     .color(MUT),
             );
-            ui.add(
-                egui::TextEdit::singleline(&mut app.psk)
-                    .font(mono(FONT_BODY))
-                    .password(true)
-                    .desired_width(f32::INFINITY),
-            );
+            widgets::text_field_ex(ui, &mut app.psk, "", f32::INFINITY, true, true);
         });
         if !cfg!(windows) {
             ui.label(
@@ -728,11 +725,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 .font(medium(FONT_CAPTION))
                 .color(TXT),
         );
-        ui.add(
-            egui::TextEdit::singleline(&mut app.settings_query)
-                .hint_text("ganancia, batería, geocerca, vídeo, mando…")
-                .font(proportional(FONT_BODY))
-                .desired_width(280.0),
+        widgets::text_field(
+            ui,
+            &mut app.settings_query,
+            "ganancia, batería, geocerca, vídeo, mando…",
+            280.0,
         );
         if !app.settings_query.is_empty()
             && widgets::touch(
@@ -909,12 +906,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
         // Guardar como perfil, también en una línea: la etiqueta suelta encima
         // solo añadía altura.
         ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut app.profile_name)
-                    .hint_text("guardar como perfil…")
-                    .font(proportional(FONT_BODY))
-                    .desired_width(170.0),
-            );
+            widgets::text_field(ui, &mut app.profile_name, "guardar como perfil…", 170.0);
             let name = app.profile_name.trim().to_string();
             let ok = !name.is_empty();
             if widgets::touch(
@@ -2640,12 +2632,8 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 cometa_core::settings::LlmProvider::Ollama => "llama4",
                 _ => "escribe el id del modelo",
             };
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut app.llm_model_input)
-                    .hint_text(hint)
-                    .font(mono(FONT_MONO_DATA))
-                    .desired_width(260.0),
-            );
+            let resp =
+                widgets::text_field_ex(ui, &mut app.llm_model_input, hint, 260.0, true, false);
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (resp.lost_focus() || (enter && resp.has_focus()))
                 && app.llm_model_input.trim() != s.llm_model
@@ -2667,21 +2655,13 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 // El buffer vive en el App state: escribir el TextEdit sobre una
                 // copia local lo reseteaba cada frame (misma clase de bug que el
                 // modelo). Aquí se edita app.llm_key_input directamente.
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut app.llm_key_input)
-                        .password(true)
-                        .hint_text(match s.llm_provider {
-                            cometa_core::settings::LlmProvider::Qdiv0 => {
-                                "pega tu API key de QDivZero"
-                            }
-                            cometa_core::settings::LlmProvider::Nan => {
-                                "pega tu API key de NaN builders"
-                            }
-                            _ => "pega tu API key",
-                        })
-                        .font(mono(FONT_MONO_DATA))
-                        .desired_width(300.0),
-                );
+                let key_hint = match s.llm_provider {
+                    cometa_core::settings::LlmProvider::Qdiv0 => "pega tu API key de QDivZero",
+                    cometa_core::settings::LlmProvider::Nan => "pega tu API key de NaN builders",
+                    _ => "pega tu API key",
+                };
+                let resp =
+                    widgets::text_field_ex(ui, &mut app.llm_key_input, key_hint, 300.0, true, true);
                 // NUNCA guardar en `changed()`: eso borraba el campo en cada
                 // tecla y el usuario no podía escribir (bug real 8-dic). Se
                 // guarda al pulsar Enter, al salir del campo con texto, o con
@@ -3056,11 +3036,11 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     let no_model = app.settings.llm_model.trim().is_empty();
     let can_send = !busy && !no_model && !app.chat.draft.trim().is_empty();
     ui.horizontal(|ui| {
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut app.chat.draft)
-                .hint_text("Pregunta al asistente… (Enter para enviar)")
-                .font(proportional(FONT_CAPTION))
-                .desired_width((ui.available_width() - 200.0).max(120.0)),
+        let resp = widgets::text_field(
+            ui,
+            &mut app.chat.draft,
+            "Pregunta al asistente… (Enter para enviar)",
+            (ui.available_width() - 200.0).max(120.0),
         );
         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
         if widgets::touch(

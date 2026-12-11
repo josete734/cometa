@@ -364,83 +364,145 @@ pub fn stepper(
     fmt: &dyn Fn(f64) -> String,
 ) -> Option<f64> {
     let mut changed = None;
-    ui.label(
-        egui::RichText::new(label)
-            .font(medium(FONT_CAPTION))
-            .color(TXT),
-    );
-    if !hint.is_empty() {
+    // Ancho: etiqueta a la izquierda y control a la derecha (como `switch`);
+    // estrecho: apilado.
+    let wide = ui.available_width() >= 700.0;
+    let control_w = (ui.available_width() * 0.5).min(380.0);
+    let text = |ui: &mut Ui| {
         ui.label(
-            egui::RichText::new(hint)
-                .font(proportional(FONT_LABEL))
-                .color(MUT),
+            egui::RichText::new(label)
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
         );
-    }
-    ui.horizontal(|ui| {
-        let h = TOUCH_MIN;
-        let bw = 54.0;
-        let avail = ui.available_width();
-        if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
-            changed = Some((value - step).clamp(lo, hi));
-        }
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new((avail - 2.0 * (bw + 12.0)).max(40.0), h),
-            Sense::click_and_drag(),
-        );
-        let painter = ui.painter_at(rect);
-        let hovered = resp.hovered() || resp.dragged();
-        painter.rect(
-            rect,
-            CornerRadius::same(RADIUS),
-            if hovered { G3 } else { G0 },
-            Stroke::new(1.0, if hovered { LINE } else { G2 }),
-            StrokeKind::Inside,
-        );
-        // Riel de posición: dice de un vistazo dónde está el valor en el rango.
-        let frac = ((value - lo) / (hi - lo).max(f64::EPSILON)).clamp(0.0, 1.0) as f32;
-        let rail = Rect::from_min_max(
-            Pos2::new(rect.left() + 10.0, rect.bottom() - 7.0),
-            Pos2::new(rect.right() - 10.0, rect.bottom() - 4.0),
-        );
-        painter.rect_filled(rail, CornerRadius::same(RADIUS_SM), G2);
-        if frac > 0.0 {
-            painter.rect_filled(
-                Rect::from_min_max(
-                    rail.min,
-                    Pos2::new(rail.left() + rail.width() * frac, rail.max.y),
-                ),
-                CornerRadius::same(RADIUS_SM),
-                ACCENT,
+        if !hint.is_empty() {
+            ui.label(
+                egui::RichText::new(hint)
+                    .font(proportional(FONT_LABEL))
+                    .color(MUT),
             );
         }
-        painter.text(
-            Pos2::new(rect.center().x, rect.center().y - 3.0),
-            Align2::CENTER_CENTER,
-            fmt(value),
-            mono_bold(FONT_TITLE),
-            TXT,
-        );
-        if resp.dragged() {
-            if let Some(pos) = ui.ctx().pointer_interact_pos() {
-                let t = ((pos.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0) as f64;
-                // Se redondea al mismo paso que los botones: sin esto el
-                // arrastre producía valores con decimales que nadie pidió.
-                let raw = lo + t * (hi - lo);
-                let v = snap_to_step(raw, lo, hi, step);
-                if (v - value).abs() > step / 2.0 {
-                    changed = Some(v);
+    };
+    let mut control = |ui: &mut Ui| {
+        ui.horizontal(|ui| {
+            let h = TOUCH_MIN;
+            let bw = 54.0;
+            let avail = if wide {
+                control_w
+            } else {
+                ui.available_width()
+            };
+            if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+                changed = Some((value - step).clamp(lo, hi));
+            }
+            let (rect, resp) = ui.allocate_exact_size(
+                Vec2::new((avail - 2.0 * (bw + 12.0)).max(40.0), h),
+                Sense::click_and_drag(),
+            );
+            let painter = ui.painter_at(rect);
+            let hovered = resp.hovered() || resp.dragged();
+            painter.rect(
+                rect,
+                CornerRadius::same(RADIUS),
+                if hovered { G3 } else { G0 },
+                Stroke::new(1.0, if hovered { LINE } else { G2 }),
+                StrokeKind::Inside,
+            );
+            // Riel de posición: dice de un vistazo dónde está el valor en el rango.
+            let frac = ((value - lo) / (hi - lo).max(f64::EPSILON)).clamp(0.0, 1.0) as f32;
+            let rail = Rect::from_min_max(
+                Pos2::new(rect.left() + 10.0, rect.bottom() - 7.0),
+                Pos2::new(rect.right() - 10.0, rect.bottom() - 4.0),
+            );
+            painter.rect_filled(rail, CornerRadius::same(RADIUS_SM), G2);
+            if frac > 0.0 {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        rail.min,
+                        Pos2::new(rail.left() + rail.width() * frac, rail.max.y),
+                    ),
+                    CornerRadius::same(RADIUS_SM),
+                    ACCENT,
+                );
+            }
+            painter.text(
+                Pos2::new(rect.center().x, rect.center().y - 3.0),
+                Align2::CENTER_CENTER,
+                fmt(value),
+                mono_bold(FONT_TITLE),
+                TXT,
+            );
+            if resp.dragged() {
+                if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                    let t = ((pos.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0) as f64;
+                    // Se redondea al mismo paso que los botones: sin esto el
+                    // arrastre producía valores con decimales que nadie pidió.
+                    let raw = lo + t * (hi - lo);
+                    let v = snap_to_step(raw, lo, hi, step);
+                    if (v - value).abs() > step / 2.0 {
+                        changed = Some(v);
+                    }
                 }
             }
-        }
-        if hovered {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-        }
-        if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
-            changed = Some((value + step).clamp(lo, hi));
-        }
-    });
+            if hovered {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+                changed = Some((value + step).clamp(lo, hi));
+            }
+        });
+    };
+    if wide {
+        ui.horizontal(|ui| {
+            let tw = (ui.available_width() - control_w - 12.0).max(120.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(tw, TOUCH_MIN),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_min_width(tw);
+                    text(ui);
+                },
+            );
+            control(ui);
+        });
+    } else {
+        text(ui);
+        control(ui);
+    }
     ui.add_space(6.0);
     changed
+}
+
+/// Campo de texto de una línea con la altura de control estándar.
+pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    text_field_ex(ui, text, hint, width, false, false)
+}
+
+/// Como [`text_field`], con tipografía mono y/o enmascarado (claves).
+pub fn text_field_ex(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    mono_font: bool,
+    password: bool,
+) -> Response {
+    let font = if mono_font {
+        mono(FONT_MONO_DATA)
+    } else {
+        proportional(FONT_BODY)
+    };
+    let line_h = ui.fonts_mut(|f| f.row_height(&font));
+    let pad = ((CONTROL_H - line_h) / 2.0).max(0.0).round() as i8;
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .font(font)
+            .hint_text(hint)
+            .password(password)
+            .desired_width(width)
+            .margin(egui::Margin::symmetric(10, pad))
+            .min_size(Vec2::new(0.0, CONTROL_H))
+            .align(Align2::LEFT_CENTER),
+    )
 }
 
 /// Valor de arrastre redondeado al paso del stepper y dentro del rango.

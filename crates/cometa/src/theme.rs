@@ -67,7 +67,7 @@ pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 46
 pub const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xE6, 0xE2, 0xD9);
 pub const PRIMARY_PRESSED: Color32 = Color32::from_rgb(0xD4, 0xCF, 0xC3);
 /// Relleno de selección al pasar por encima.
-pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x2E, 0x28, 0x1E);
+pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2A);
 /// Rellenos semánticos al pasar por encima.
 pub const AMB_BG_HOVER: Color32 = Color32::from_rgb(0x30, 0x24, 0x12);
 pub const RED_BG_HOVER: Color32 = Color32::from_rgb(0x36, 0x1A, 0x1A);

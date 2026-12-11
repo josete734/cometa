@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Fallo de seguridad de vuelo o vulnerabilidad
+    url: https://github.com/josete734/cometa/security/advisories/new
+    about: Repórtalo en privado. Lee SECURITY.md antes.
+  - name: Preguntas frecuentes
+    url: https://github.com/josete734/cometa/blob/main/docs/FAQ.md
+    about: MANDO MUDO, SmartScreen, pantalla negra, actualizaciones…

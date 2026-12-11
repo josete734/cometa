@@ -1,0 +1,22 @@
+name: Idea o mejora
+description: Propón una función o un cambio
+labels: [idea]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué problema resuelve
+      description: Cuéntalo desde el uso en campo, no desde la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+  - type: checkboxes
+    id: seguridad
+    attributes:
+      label: Seguridad
+      options:
+        - label: La propuesta no debilita SEGURO, el gate de GPS ni ningún failsafe
+          required: true

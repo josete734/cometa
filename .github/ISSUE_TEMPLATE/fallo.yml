@@ -1,0 +1,43 @@
+name: Fallo
+description: Algo no funciona como dice la documentación
+labels: [fallo]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Si el fallo puede mover el dron sin que lo pidas, saltarse SEGURO, el GPS o un failsafe, **no abras un issue público**: usa *Report a vulnerability* en la pestaña Security (ver SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: AJUSTES › Acerca de, o `cometa.exe --version`
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: equipo
+    attributes:
+      label: Equipo
+      options: [Legion Go, Otro PC con Windows, macOS (compilado), Linux (compilado)]
+    validations:
+      required: true
+  - type: dropdown
+    id: dron
+    attributes:
+      label: Dron o enlace
+      options: [DJI Neo, ELRS / CRSF, Sin dron (--demo), Otro]
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Qué hiciste y qué pasó
+      description: Pasos para reproducirlo, qué esperabas y qué ocurrió.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostico
+    attributes:
+      label: Diagnóstico
+      description: AJUSTES › Acerca de › COPIAR DIAGNÓSTICO y pégalo aquí. Revísalo antes: lleva el registro de la sesión.
+      render: text

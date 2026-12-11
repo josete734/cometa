@@ -8,7 +8,7 @@ Rust · egui · Windows / macOS / Linux
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Tests](https://img.shields.io/badge/tests-272%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-380%20passing-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.85%2B-dea584)
 
 <br>
@@ -29,7 +29,9 @@ ejecutable de ~10 MB, sin DJI Fly, sin Android, sin Python.
   Windows el BLE corre sobre [WinRT propio](crates/core/src/winrt_ble.rs)
   (btleplug negocia MTU 20 y trocea los frames del pairing; aquí la MTU real
   del GattSession, un write por frame).
-- **FAUNA**: detección en vivo con un ONNX propio (DirectML en Windows, CPU si
+- **Multi-dron**: DJI Neo (verificado en campo) y drivers ELRS/CRSF,
+  Betaflight/MSP y MAVLink (ArduPilot/PX4), con selector de marca en CONEXIÓN.
+- **VISIÓN**: detección en vivo con uno o varios ONNX propios (DirectML en Windows, CPU si
   no), cajas sobre el vídeo con hold antiparpadeo, avistamientos con foto, GPS
   y JSON, galería y vibración del mando.
 - **Análisis forestal** offline: `cometa forest analizar` genera CSV, GeoJSON,
@@ -79,7 +81,11 @@ de regresión con capturas reales.
   automático.
 - **Decodificación por GPU**: D3D11VA en Windows con fallback transparente a
   software (`--sw-decode` para A/B; el heartbeat muestra `hw=d3d11va|sw`).
-- **Vuelo con teclado**: F1–F6 saltan a las pestañas; `R` REC, `K` keyframe,
+- **Vídeo externo**: un VRX por capturadora HDMI-USB, con HUD y detección
+  encima (con retardo: segunda pantalla, no para pilotar).
+- **Actualizaciones**: AJUSTES › Actualizaciones instala la última release de
+  GitHub (SHA-256 verificado) y reinicia; bloqueado con el dron enlazado.
+- **Vuelo con teclado**: F1–F7 saltan a las pestañas; `R` REC, `K` keyframe,
   `H` HUD, `M` menú — sin tocar el ratón.
 - **HID de la Legion Go**: compara XInput con el HID de fabricante (0xFFA0) y
   avisa «MANDO MUDO» si Steam/Legion Space retienen el mando.
@@ -93,8 +99,9 @@ crates/
 │             informes), ble (WinRT propio en Windows / btleplug), wifi,
 │             gamepad, sticks, detect, encounters, sightings, legion_hid,
 │             cred (+flights_dir extraíble), cred_usb, settings (perfiles),
-│             sensor_link, forest, telemetry, media, replay, demo, link_health
-└── cometa/   binario `cometa`: UI egui (HUD, raíles, 6 pestañas F1-F6,
+│             sensor_link, forest, telemetry, media, replay, demo, link_health,
+│             drivers/ (neo, crsf, betaflight, mavlink, capture), update
+└── cometa/   binario `cometa`: UI egui (HUD, raíles, 7 pestañas F1-F7,
 │             replay, demo, perfiles)
 ```
 
@@ -120,6 +127,10 @@ cometa.exe --demo          # sin dron, HUD simulado
 cometa.exe --firefight     # banco de failsafes, 5 casos PASS/FAIL
 ```
 
+**Actualizar**: desde la app, AJUSTES › Actualizaciones › ACTUALIZAR (solo el
+`.exe`; las DLL y el modelo se quedan). Cada release la compila GitHub Actions al
+subir un tag `vX.Y.Z` y publica `cometa.exe` + `cometa.exe.sha256`.
+
 Sin firma de código: SmartScreen mostrará «Windows protegió tu PC — Más info →
 Ejecutar igualmente». Verifica el SHA-256 del `.exe` contra el sidecar `.sha256`
 de la release.
@@ -136,10 +147,10 @@ cargo build --release
 
 ```bash
 ./scripts/verify.sh       # fmt + clippy -D warnings (con/sin ffmpeg) + tests + release + selftest
-cargo test --workspace    # 272 tests: protocolo, sesión, failsafes, decode HEVC, UI, forest
+cargo test --workspace    # 380 tests: protocolo, sesión, failsafes, decode HEVC, UI, forest
 ```
 
-## El modelo (FAUNA)
+## El modelo (VISIÓN)
 
 El ONNX canónico **no va en el repo** (peso y licencia AGPL del YOLO de base):
 va a `models/poc-m640-fp16.onnx` junto al exe (o `COMETA_MODEL`). Métricas,

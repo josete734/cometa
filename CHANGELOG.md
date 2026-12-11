@@ -3,6 +3,41 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.4.0] — 2026-12-11
+
+### Añadido
+- **Actualizaciones desde la app**: AJUSTES › Actualizaciones busca la última
+  release en GitHub al arrancar, descarga `cometa.exe`, comprueba su SHA-256 y
+  lo cambia por el actual; REINICIAR AHORA abre la versión nueva. Bloqueado con
+  el dron enlazado o en vuelo. Solo cambia el exe: DLL y modelo se quedan.
+- **Releases automáticas**: al subir un tag `vX.Y.Z`, GitHub Actions compila el
+  exe de Windows y lo publica con su `.sha256` (falla si el tag no coincide con
+  la versión del workspace).
+- **Drivers**: ELRS/CRSF por serie (400k/921k), Betaflight/MSP y MAVLink
+  (ArduPilot/PX4 por UDP, SITL), tras el trait multi-driver. Sin verificar aún
+  con hardware real.
+- **CONEXIÓN con selector de marca** (DJI Neo, ELRS, Betaflight, MAVLink).
+- **Vídeo externo** de un VRX por capturadora HDMI-USB, con HUD, detección y
+  grabación encima.
+- **VISIÓN** (antes FAUNA): varios modelos a la vez, `imgsz` por modelo y
+  precarga al arrancar.
+- **Demo con vídeo real** elegible desde AJUSTES (`COMETA_DEMO_VIDEO`).
+- **Gimbal por la rueda** trasera derecha del mando.
+
+### Cambiado
+- Revisión completa de la UI: HUD anclado al rectángulo del vídeo y sin sticks
+  duplicados, menú con un solo marco y columna compacta, ATERRIZAR YA entero a
+  960×600, búsqueda de AJUSTES sin acentos, CONEXIÓN con la acción principal
+  primero, REGISTRO/REPLAY/MANDO/VISIÓN/ASISTENTE más densos.
+- Acento blanco absoluto y logo de cometa legible a 26 px.
+- La versión del binario pasa a ser la de la release (era 0.1.0 por error).
+
+### Arreglado
+- La escalera de cabeceo ya no pisa la cinta de rumbo.
+- En demo, el botón de armado muestra SEGURO/ARMADO en vez de «SIMULADO».
+- Locks envenenados de la UI ya no tumban la app.
+- `cargo test -p cometa-core --no-default-features` vuelve a compilar.
+
 ## [0.3.0] — 2026-12-08
 
 ### Añadido

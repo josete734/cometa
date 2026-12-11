@@ -41,7 +41,10 @@ fn cli_version_help_and_error_exit_codes() {
     let ver = Command::new(bin()).arg("--version").output().unwrap();
     assert!(ver.status.success());
     let ver_txt = String::from_utf8_lossy(&ver.stdout);
-    assert!(ver_txt.contains("Cometa 0.1.0"), "stdout={ver_txt}");
+    assert!(
+        ver_txt.contains(concat!("Cometa ", env!("CARGO_PKG_VERSION"))),
+        "stdout={ver_txt}"
+    );
 
     let help = Command::new(bin()).arg("--help").output().unwrap();
     assert!(help.status.success());

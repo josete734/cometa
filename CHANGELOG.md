@@ -3,6 +3,26 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.4.1] — 2026-12-11
+
+### Cambiado
+- **Siempre arranca en SEGURO**: ningún mando llega al dron hasta que quites
+  SEGURO a mano en esa sesión. Ya no se recuerda el estado del último cierre.
+- **Vuelo sin GPS, solo para la sesión**: se confirma en cada despegue sin GPS
+  y deja de guardarse. Desaparecen el interruptor de AJUSTES › Seguridad y el
+  botón «SIN GPS: ACTIVAR» del HUD; DESPEGAR SIN GPS lleva a la confirmación.
+- Betaflight y MAVLink aparecen como «próximamente» en CONEXIÓN: los drivers
+  existen pero aún no se pueden conectar desde la app.
+
+### Arreglado
+- Con «Vuelo sin GPS» activo, DESPEGAR despegaba sin GPS **sin pedir
+  confirmación**. Ahora siempre la pide.
+- Un 403 de GitHub (límite de consultas) se explica en vez de mostrar el código.
+- `crash.log` guarda la versión y la traza, y se aparta al pasar de 1 MB.
+
+### Interno
+- La release no se publica si fallan el formato, clippy o los tests en Windows.
+
 ## [0.4.0] — 2026-12-11
 
 ### Añadido

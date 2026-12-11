@@ -27,7 +27,7 @@ use windows::core::GUID;
 use windows::Devices::Bluetooth::Advertisement::BluetoothLEAdvertisementWatcher;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
-    GattCommunicationStatus, GattSession, GattValueChangedEventArgs, GattWriteOption,
+    GattCommunicationStatus, GattSession, GattValueChangedEventArgs,
 };
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothLEDevice};
 use windows::Foundation::TypedEventHandler;
@@ -302,7 +302,7 @@ impl BleWriter for WinRtWriter {
 
 /// Convierte el receptor de sistema (bloqueante) en uno tokio con hilo puente.
 fn bridge_to_tokio(
-    mut sys_rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    sys_rx: std::sync::mpsc::Receiver<Vec<u8>>,
 ) -> tokio::sync::mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
     std::thread::spawn(move || {

@@ -3,6 +3,23 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.5.0] — 2026-12-11
+
+### Añadido
+- **AJUSTES › Acerca de**: versión y commit, ruta del programa, qué librerías
+  (ONNX Runtime, DirectML, FFmpeg) y modelos encuentra, carpetas de datos,
+  enlace al repositorio y nota de privacidad.
+- **Novedades de cada versión** y **licencias** (incluida la OFL de Geist),
+  dentro de la app y sin conexión.
+- **COPIAR DIAGNÓSTICO** en Acerca de: el diagnóstico sustituye la carpeta de
+  usuario por `%USERPROFILE%` para poder pegarlo sin datos personales.
+- AJUSTES › Actualizar muestra las notas de la versión nueva antes de
+  instalarla y deja apagar la búsqueda al arrancar («Buscar al arrancar»).
+- El botón MENÚ avisa con «NUEVA» cuando hay una versión disponible.
+
+### Cambiado
+- La demo (`--demo`) arranca sin SEGURO, como un vuelo de muestra.
+
 ## [0.4.1] — 2026-12-11
 
 ### Cambiado

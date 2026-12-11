@@ -8,7 +8,7 @@ Rust · egui · Windows / macOS / Linux
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Tests](https://img.shields.io/badge/tests-380%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-384%20passing-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.85%2B-dea584)
 
 <br>
@@ -148,7 +148,7 @@ cargo build --release
 
 ```bash
 ./scripts/verify.sh       # fmt + clippy -D warnings (con/sin ffmpeg) + tests + release + selftest
-cargo test --workspace    # 380 tests: protocolo, sesión, failsafes, decode HEVC, UI, forest
+cargo test --workspace    # 384 tests: protocolo, sesión, failsafes, decode HEVC, UI, forest
 ```
 
 ## El modelo (VISIÓN)

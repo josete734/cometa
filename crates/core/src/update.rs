@@ -22,6 +22,8 @@ pub struct Release {
     pub version: String,
     pub exe_url: String,
     pub sha_url: String,
+    /// Notas de la release (Markdown tal cual). Texto externo: solo se pinta como texto.
+    pub notes: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -78,10 +80,17 @@ pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
     if !trusted(&exe_url) || !trusted(&sha_url) {
         return Err("enlace de descarga fuera del repo de Cometa".into());
     }
+    let notes: String = json["body"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(4000)
+        .collect();
     Ok(Release {
         version: tag.trim_start_matches('v').to_string(),
         exe_url,
         sha_url,
+        notes,
     })
 }
 
@@ -355,6 +364,12 @@ mod tests {
         ] {
             assert!(parse_release(&release_json(bad)).is_err(), "{bad}");
         }
+        assert_eq!(r.notes, "", "sin body, notas vacías");
+        let mut with_body = release_json(ok);
+        with_body["body"] = "### Añadido\n- Acerca de".repeat(1000).into();
+        let r = parse_release(&with_body).unwrap();
+        assert!(r.notes.starts_with("### Añadido"));
+        assert_eq!(r.notes.chars().count(), 4000, "las notas se recortan");
         let mut no_sha = release_json(ok);
         no_sha["assets"].as_array_mut().unwrap().pop();
         assert!(parse_release(&no_sha).is_err());

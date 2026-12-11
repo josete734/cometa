@@ -48,11 +48,10 @@ pub struct Settings {
     pub gps_takeoff_min: u8,
     /// Ventana de estabilidad GPS en segundos antes del despegue.
     pub gps_stable_s: f64,
-    /// SEGURO activo al arrancar (el switch de AJUSTES se guarda: antes se
-    /// perdía al reiniciar y el piloto creía tener el dron asegurado).
-    pub dry_on_start: bool,
     /// Permite despegar sin GPS ni home point tras una confirmación explícita.
-    /// RTH y geocerca se desactivan cuando no hay home point.
+    /// RTH y geocerca se desactivan cuando no hay home point. Solo de sesión:
+    /// no se guarda (los drivers lo leen de aquí).
+    #[serde(skip)]
     pub allow_no_gps_flight: bool,
     pub fast_render: bool,
     pub deadzone: f64,
@@ -163,7 +162,6 @@ impl Default for Settings {
             geofence_land: false,
             gps_takeoff_min: 12,
             gps_stable_s: 10.0,
-            dry_on_start: false,
             allow_no_gps_flight: false,
             fast_render: false,
             deadzone: 0.08,
@@ -346,10 +344,9 @@ impl Settings {
         data.batt_land_soc = clamp(getf("batt_land_soc", 12.0), 5.0, 40.0) as u8;
         data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 20.0) as u8;
         data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 120.0);
-        data.dry_on_start = getb("dry_on_start", false);
-        data.allow_no_gps_flight = getb("allow_no_gps_flight", false);
-        // El switch de SEGURIDAD debe poder desactivarlo aunque quede activo en
-        // un settings.json viejo: no hay migración ni valor forzado.
+        // VUELO SIN GPS es solo de sesión: se confirma en cada despegue y nunca
+        // se lee del disco (un settings.json viejo con `true` arranca en false).
+        data.allow_no_gps_flight = false;
         data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
         data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
         data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
@@ -575,10 +572,10 @@ pub fn save_custom_profile(
 mod tests {
     use super::*;
 
-    /// VUELO SIN GPS tiene que sobrevivir a guardar/recargar: si se perdiera,
-    /// el piloto despegaría sin RTH sin saberlo, o no podría despegar.
+    /// VUELO SIN GPS es solo de sesión: si sobreviviera al reinicio, el piloto
+    /// despegaría sin RTH días después sin acordarse de haberlo activado.
     #[test]
-    fn allow_no_gps_flight_round_trips() {
+    fn allow_no_gps_flight_is_session_only() {
         let dir = std::env::temp_dir().join(format!("cometa-nogps-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
@@ -586,12 +583,14 @@ mod tests {
         assert!(!s.allow_no_gps_flight, "apagado por defecto");
         s.allow_no_gps_flight = true;
         s.save(&p).unwrap();
-        assert!(Settings::load(&p).allow_no_gps_flight, "se guarda activo");
-        s.allow_no_gps_flight = false;
-        s.save(&p).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("allow_no_gps_flight"), "no se escribe");
+        assert!(!Settings::load(&p).allow_no_gps_flight, "no sobrevive");
+        // Un settings.json de antes de 0.4.1 con el modo activo arranca sin él.
+        std::fs::write(&p, r#"{"allow_no_gps_flight": true}"#).unwrap();
         assert!(
             !Settings::load(&p).allow_no_gps_flight,
-            "se puede desactivar"
+            "lo viejo se ignora"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -647,6 +647,25 @@ pub fn preflight_block_with_options(
 
 /// `true` si lo único que impide despegar es GPS/home, de modo que la UI pueda
 /// ofrecer activar VUELO SIN GPS en vez de un callejón sin salida.
+/// Qué hace DESPEGAR con este estado.
+#[derive(Debug, PartialEq)]
+pub enum TakeoffGate {
+    Go,
+    /// Solo falta GPS/home: se ofrece despegar sin GPS, siempre con confirmación.
+    ConfirmNoGps,
+    Blocked(String),
+}
+
+/// No mira `settings.allow_no_gps_flight` a propósito: con el modo ya activo en
+/// la sesión, cada despegue sin GPS vuelve a pedir confirmación.
+pub fn takeoff_gate(snap: &Snapshot, settings: &Settings) -> TakeoffGate {
+    match preflight_block_with_options(snap, false, settings) {
+        None => TakeoffGate::Go,
+        Some(_) if needs_no_gps_mode(snap, settings) => TakeoffGate::ConfirmNoGps,
+        Some(why) => TakeoffGate::Blocked(why),
+    }
+}
+
 pub fn needs_no_gps_mode(snap: &Snapshot, settings: &Settings) -> bool {
     preflight_block_with_options(snap, false, settings).is_some()
         && preflight_block_with_options(snap, true, settings).is_none()
@@ -933,6 +952,25 @@ mod tests {
             !needs_no_gps_mode(&s, &Settings::default()),
             "no es solo GPS: no ofrecer el bypass"
         );
+    }
+
+    #[test]
+    fn takeoff_without_gps_always_asks_even_with_the_mode_on() {
+        let mut s = demo_snapshot();
+        s.home = None;
+        s.osd.as_mut().unwrap().sats = 0;
+        s.gps_streak_s = 0;
+        let mut st = Settings::default();
+        assert_eq!(takeoff_gate(&s, &st), TakeoffGate::ConfirmNoGps);
+        st.allow_no_gps_flight = true;
+        assert_eq!(
+            takeoff_gate(&s, &st),
+            TakeoffGate::ConfirmNoGps,
+            "con el modo activo también se confirma"
+        );
+        s.batt.as_mut().unwrap().soc = 12;
+        assert!(matches!(takeoff_gate(&s, &st), TakeoffGate::Blocked(w) if w.contains("Batería")));
+        assert_eq!(takeoff_gate(&demo_snapshot(), &st), TakeoffGate::Go);
     }
 
     #[test]

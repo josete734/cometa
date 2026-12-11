@@ -1100,17 +1100,8 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(v) = widgets::switch(
             ui,
-            "Vuelo sin GPS",
-            "Permite despegar sin satélites ni home point. Desactiva RTH y geocerca: \
-             el dron no volverá solo",
-            s.allow_no_gps_flight,
-        ) {
-            app.edit_settings(|st| st.allow_no_gps_flight = v);
-        }
-        if let Some(v) = widgets::switch(
-            ui,
             "Modo seguro (solo vídeo)",
-            "Sin despegue ni sticks: vídeo y telemetría",
+            "Sin despegue ni sticks: vídeo y telemetría. Cometa siempre arranca así",
             app.dry,
         ) {
             app.request_dry(v);

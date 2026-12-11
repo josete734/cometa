@@ -29,6 +29,8 @@ ai = "0.11"
 futures = "0.3"
 # Listado de modelos por GET /models (misma pila TLS rustls que el crate ai).
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+# Actualizaciones: sha256 del exe descargado contra el de la release.
+sha2 = "0.10"
 # DRIVER MAVLINK (sección 4): ArduPilot/PX4 por UDP (SITL gratis de banca).
 mavlink = { version = "0.21", default-features = false, features = ["std", "transport-udp", "dialect-ardupilotmega"] }
 # DRIVER BETAFLIGHT/MSP (sección 3): parser streaming MSPv1/v2 con structs tipados.

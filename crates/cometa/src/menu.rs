@@ -731,7 +731,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             q.split_whitespace().all(|w| keys.contains(w))
         }
     };
-    let groups: [SettingsGroup; 7] = [
+    let groups: [SettingsGroup; 8] = [
         (
             "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil",
             settings_profiles,
@@ -756,6 +756,10 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         (
             "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura",
             settings_capture,
+        ),
+        (
+            "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar",
+            settings_update,
         ),
         (
             "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa",
@@ -1233,6 +1237,91 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 app.set_demo_video(String::new());
             }
         });
+    });
+}
+
+/// Versión instalada y actualización desde las releases de GitHub.
+fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
+    use cometa_core::update::UpdateState;
+    let state = app.updater.state();
+    widgets::section(ui, "Actualizaciones", |ui| {
+        let (status, color) = match &state {
+            UpdateState::Idle => ("sin comprobar".to_string(), MUT),
+            UpdateState::Checking => ("buscando en GitHub…".to_string(), MUT),
+            UpdateState::UpToDate => ("es la última".to_string(), GRN),
+            UpdateState::Available(r) => (format!("hay una nueva: {}", r.version), AMB),
+            UpdateState::Installing(v) => (format!("descargando la {v}…"), MUT),
+            UpdateState::Installed(v) => (format!("{v} instalada · reinicia para usarla"), GRN),
+            UpdateState::Failed(e) => (format!("no se pudo: {e}"), AMB),
+        };
+        ui.label(
+            egui::RichText::new(format!("Cometa {} · {status}", cometa_core::VERSION))
+                .font(proportional(FONT_LABEL))
+                .color(color),
+        );
+        let busy = matches!(
+            state,
+            UpdateState::Checking | UpdateState::Installing(_) | UpdateState::Installed(_)
+        );
+        let blocked = app.update_blocked();
+        ui.horizontal(|ui| {
+            if widgets::touch(
+                ui,
+                Vec2::new(120.0, CONTROL_H_SM),
+                "BUSCAR",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                !busy,
+            )
+            .clicked()
+            {
+                app.updater.check();
+            }
+            // Actualizar descarga y coloca el exe; reiniciar arranca el nuevo.
+            let action = match &state {
+                UpdateState::Available(r) if cfg!(windows) => {
+                    Some((format!("ACTUALIZAR A {}", r.version), Some(r.clone())))
+                }
+                UpdateState::Installed(_) => Some(("REINICIAR AHORA".to_string(), None)),
+                _ => None,
+            };
+            if let Some((label, rel)) = action {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width().min(260.0), CONTROL_H_SM),
+                    &label,
+                    "",
+                    Kind::Primary,
+                    11.0,
+                    0.0,
+                    !blocked,
+                )
+                .clicked()
+                {
+                    match rel {
+                        Some(r) => app.updater.install(r),
+                        None => app.restart_after_update(),
+                    }
+                }
+            }
+        });
+        let note = if !cfg!(windows) {
+            Some("Las releases traen el exe de Windows; aquí se compila desde el repo.")
+        } else if blocked && matches!(state, UpdateState::Available(_) | UpdateState::Installed(_))
+        {
+            Some("Desconecta el dron para actualizar: el reinicio corta el enlace.")
+        } else {
+            None
+        };
+        if let Some(note) = note {
+            ui.label(
+                egui::RichText::new(note)
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+        }
     });
 }
 

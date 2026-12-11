@@ -134,6 +134,10 @@ pub struct CometaApp {
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
     pub llm_models: crate::menu::LlmModelsState,
+    /// Actualizaciones desde las releases de GitHub (AJUSTES · Actualizaciones).
+    pub updater: cometa_core::update::Updater,
+    /// Versión ya avisada, para no repetir el aviso en cada frame.
+    update_announced: Option<String>,
     pub llm_key_input: String,
     pub llm_model_input: String,
     pub llm_model_synced_for: Option<cometa_core::settings::LlmProvider>,
@@ -336,6 +340,15 @@ impl CometaApp {
             detect_frame: Arc::new(Mutex::new(None)),
             chat: crate::chat::ChatState::default(),
             llm_models: crate::menu::LlmModelsState::default(),
+            updater: {
+                let u = cometa_core::update::Updater::default();
+                // Demo y capturas no salen a la red: las pruebas deben ser repetibles.
+                if !opts.args.demo && opts.screenshot.is_none() {
+                    u.check();
+                }
+                u
+            },
+            update_announced: None,
             llm_key_input: String::new(),
             llm_model_input: String::new(),
             llm_model_synced_for: None,
@@ -599,6 +612,18 @@ impl CometaApp {
             }
         }
         self.maybe_screenshot(ctx);
+        if let cometa_core::update::UpdateState::Available(r) = self.updater.state() {
+            if self.update_announced.as_deref() != Some(r.version.as_str()) {
+                self.toast(
+                    format!(
+                        "Cometa {} disponible · AJUSTES › Actualizaciones",
+                        r.version
+                    ),
+                    Tone::Info,
+                );
+                self.update_announced = Some(r.version);
+            }
+        }
         if let Some(secs) = self.demo_close_s {
             if self.demo.is_some() && self.started.elapsed() >= Duration::from_secs_f64(secs) {
                 self.demo_close_s = None;
@@ -924,6 +949,34 @@ impl CometaApp {
 
     fn flying(&self) -> bool {
         self.snapshot.motors_running()
+    }
+
+    /// Actualizar con el dron enlazado o en vuelo no: el reinicio corta el enlace.
+    pub fn update_blocked(&self) -> bool {
+        format::in_link(self.snapshot.stage) || self.maybe_flying()
+    }
+
+    /// Arranca el exe ya actualizado y cierra este. El nuevo espera a que este
+    /// suelte el bloqueo de instancia única (COMETA_AFTER_UPDATE).
+    pub fn restart_after_update(&mut self) {
+        let started = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .env("COMETA_AFTER_UPDATE", "1")
+                .spawn()
+        });
+        match started {
+            Ok(_) => {
+                self.exit_ok = true;
+                if let Some(ctx) = &self.pending_ctx {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            Err(e) => self.toast(
+                format!("No pude reiniciar: {e}. Ciérrala y ábrela."),
+                Tone::Warn,
+            ),
+        }
     }
 
     fn maybe_flying(&self) -> bool {

@@ -40,6 +40,7 @@ pub mod sightings;
 pub mod sticks;
 pub mod swudp;
 pub mod telemetry;
+pub mod update;
 pub mod video;
 pub mod wifi;
 #[cfg(windows)]

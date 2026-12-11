@@ -165,7 +165,19 @@ fn run() -> i32 {
         return run_gui(args, controller, settings, settings_path);
     }
 
-    let _guard = match single_instance::acquire(&config) {
+    // Tras actualizar, la versión anterior tarda en cerrarse: su apagado espera
+    // hasta 15 s al hilo de Wi-Fi y a los remux pendientes.
+    let after_update = std::env::var_os("COMETA_AFTER_UPDATE").is_some();
+    let mut guard = single_instance::acquire(&config);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+    while after_update && guard.is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        guard = single_instance::acquire(&config);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        cometa_core::update::cleanup_old(&exe);
+    }
+    let _guard = match guard {
         Some(g) => g,
         None => {
             let msg =
@@ -173,7 +185,7 @@ fn run() -> i32 {
                        desde el Administrador de tareas y vuelve a abrir Cometa.";
             log.info(&format!("[app] {msg}"));
             eprintln!("Cometa: {msg}");
-            if !args.headless {
+            if !args.headless && !after_update {
                 let _ = rfd::MessageDialog::new()
                     .set_title("Cometa ya está abierta")
                     .set_description(msg)

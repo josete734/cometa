@@ -703,16 +703,12 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
     tab_title(ui, "AJUSTES", "Se guardan solos al cambiar");
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new("Buscar ajuste")
-                .font(medium(FONT_CAPTION))
-                .color(TXT),
-        );
+        let w = ui.available_width().min(420.0);
         widgets::text_field(
             ui,
             &mut app.settings_query,
-            "ganancia, batería, geocerca, vídeo, mando…",
-            280.0,
+            "Buscar ajuste: ganancia, batería, geocerca, vídeo, mando…",
+            w,
         );
         if !app.settings_query.is_empty()
             && widgets::touch(
@@ -730,33 +726,34 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.settings_query.clear();
         }
     });
-    ui.add_space(space(2));
-    let q = app.settings_query.trim().to_lowercase();
+    ui.add_space(SPACE_2);
+    let q = fold(app.settings_query.trim());
     let show = |keys: &str| {
-        q.is_empty()
-            || q.split_whitespace()
-                .all(|w| keys.to_lowercase().contains(w))
+        q.is_empty() || {
+            let keys = fold(keys);
+            q.split_whitespace().all(|w| keys.contains(w))
+        }
     };
-    let groups: [SettingsGroup; 8] = [
+    let groups: [SettingsGroup; 7] = [
         (
-            "perfil presets primeros vuelos fauna bosque guardar perfil",
+            "perfil presets primeros vuelos fauna visión bosque guardar perfil",
             settings_profiles,
         ),
         (
-            "sticks mando ganancia expo zona muerta modo invertir ejes",
+            "sticks mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll",
             settings_sticks,
         ),
         (
             "seguridad batería geocerca seguro descenso aterrizar gps despegar sin gps \
-             vuelo sin gps rth volver casa satélites",
+             vuelo sin gps rth volver casa satélites altura distancia estabilidad seguro solo vídeo",
             settings_safety,
         ),
         (
-            "vídeo captura hud pcap telemetría csv grabar render",
+            "vídeo captura hud pcap telemetría csv grabar render hevc fill pantalla completa pixelado rápido",
             settings_video,
         ),
         (
-            "elrs crsf crossfire módulo enlace serie puerto arm betafpv 2.4 elrs externo",
+            "elrs crsf crossfire módulo enlace serie puerto arm betafpv 2.4 elrs externo canal baudios 400k 921k",
             settings_elrs,
         ),
         (
@@ -764,16 +761,19 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             settings_capture,
         ),
         (
-            "demo vídeo stock prueba simulada comprobar banco",
-            settings_demo,
-        ),
-        (
-            "sesión administrar salir logs carpeta atajos teclado shortcuts teclas T L F R P K H M F11 Tab",
+            "sesión administrar salir logs carpeta atajos teclas despegar aterrizar foto keyframe sport hud menu pantalla completa",
             settings_shortcuts,
         ),
     ];
+    let demo_group: SettingsGroup = (
+        "demo vídeo stock prueba simulada comprobar banco",
+        settings_demo,
+    );
     let mut shown = 0usize;
-    for (keys, draw) in groups {
+    for (keys, draw) in groups
+        .into_iter()
+        .chain(app.demo.is_some().then_some(demo_group))
+    {
         if show(keys) {
             if shown > 0 {
                 ui.add_space(SPACE_3);
@@ -785,7 +785,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     let note = if shown == 0 {
         format!("Sin resultados para «{}»", app.settings_query)
     } else if q.is_empty() {
-        "Los cambios se guardan al momento".to_string()
+        return;
     } else {
         format!("{shown} secciones para «{}»", app.settings_query)
     };
@@ -794,6 +794,22 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             .font(proportional(FONT_LABEL))
             .color(MUT),
     );
+}
+
+/// Minúsculas sin tildes, para buscar «video» y encontrar «vídeo».
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
 }
 
 /// PERFIL: presets y guardado del ajuste actual como perfil custom.
@@ -810,7 +826,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                         .map(|p| p.name.as_str())
                         .unwrap_or("—"),
                 )
-                .width(200.0)
+                .width(200.0_f32.min(ui.available_width() * 0.5))
                 .show_ui(ui, |ui| {
                     for (i, p) in app.profiles.iter().enumerate() {
                         // Elegir y aplicar en el mismo gesto: dos pasos para algo
@@ -842,19 +858,14 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             {
                 aplicar = true;
             }
-            ui.label(
-                egui::RichText::new("ganancia, expo, batería, geocerca y visión")
-                    .font(proportional(FONT_LABEL))
-                    .color(DIM),
-            );
         });
         let sel = app.profiles.get(app.profile_sel).cloned();
         if let Some(p) = sel {
             let f = &p.fields;
-            ui.label(
+            ui.add(egui::Label::new(
                 egui::RichText::new(format!(
-                    "{:.0} % · expo {:.0} % · zona muerta {:.0} % · batería {} % · geocerca \
-                     {:.0}/{:.0} m {} · fauna {}",
+                    "ganancia {:.0} % · expo {:.0} % · zona muerta {:.0} % · batería {} % · geocerca \
+                     {:.0}/{:.0} m {} · visión {}",
                     f.gain * 100.0,
                     f.expo * 100.0,
                     f.deadzone * 100.0,
@@ -872,9 +883,9 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                         "no".into()
                     },
                 ))
-                .font(mono(FONT_SMALL))
+                .font(proportional(FONT_SMALL))
                 .color(MUT),
-            );
+            ).wrap());
             if aplicar {
                 app.edit_settings(|s| s.apply_flight_profile(&p));
                 // El perfil puede encender/apagar FAUNA: aplicar al detector real
@@ -894,7 +905,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
             let ok = !name.is_empty();
             if widgets::touch(
                 ui,
-                Vec2::new(180.0, CONTROL_H_SM),
+                Vec2::new(170.0, CONTROL_H_SM),
                 "GUARDAR",
                 "",
                 Kind::Normal,
@@ -999,19 +1010,19 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
         // interruptor, elegido con el componente de switch de la casa.
         for (label, desc, actual) in [
             (
-                "Invertir throttle",
+                "Throttle",
                 "El eje de gas hacia arriba empuja hacia abajo",
                 s.invert_throttle,
             ),
-            ("Invertir yaw", "Gira al revés", s.invert_yaw),
-            ("Invertir pitch", "Cabeceo al revés", s.invert_pitch),
-            ("Invertir roll", "Alabeo al revés", s.invert_roll),
+            ("Yaw", "Gira al revés", s.invert_yaw),
+            ("Pitch", "Cabeceo al revés", s.invert_pitch),
+            ("Roll", "Alabeo al revés", s.invert_roll),
         ] {
             if let Some(v) = widgets::switch(ui, label, desc, actual) {
                 app.edit_settings(|st| match label {
-                    "Invertir throttle" => st.invert_throttle = v,
-                    "Invertir yaw" => st.invert_yaw = v,
-                    "Invertir pitch" => st.invert_pitch = v,
+                    "Throttle" => st.invert_throttle = v,
+                    "Yaw" => st.invert_yaw = v,
+                    "Pitch" => st.invert_pitch = v,
                     _ => st.invert_roll = v,
                 });
             }
@@ -1024,7 +1035,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Seguridad", |ui| {
         if let Some(v) = widgets::stepper(
             ui,
-            "Aterrizar al bajar de",
+            "Aterrizar con batería por debajo de",
             "Aterrizaje automático al llegar aquí",
             s.batt_land_soc as f64,
             5.0,
@@ -1036,7 +1047,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(v) = widgets::stepper(
             ui,
-            "Geocerca · altura máxima",
+            "Geocerca · techo de altura",
             "",
             s.geofence_alt_m,
             10.0,
@@ -1061,7 +1072,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         if let Some(v) = widgets::stepper(
             ui,
             "Despegue GPS · satélites",
-            "Sats estables exigidos: <6 bloquea, 6-11 avisa",
+            "Sin despegue con menos de 6 satélites; de 6 a 11 solo avisa",
             s.gps_takeoff_min as f64,
             0.0,
             20.0,
@@ -1085,14 +1096,14 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         if let Some(v) = widgets::switch(
             ui,
             "Descender fuera de la geocerca",
-            "Si se supera el límite en un 20 %",
+            "Baja solo si se pasa un 20 % del límite",
             s.geofence_land,
         ) {
             app.edit_settings(|s| s.geofence_land = v);
         }
         if let Some(v) = widgets::switch(
             ui,
-            "VUELO SIN GPS",
+            "Vuelo sin GPS",
             "Permite despegar sin satélites ni home point. Desactiva RTH y geocerca: \
              el dron no volverá solo",
             s.allow_no_gps_flight,
@@ -1101,7 +1112,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(v) = widgets::switch(
             ui,
-            "SEGURO (solo vídeo)",
+            "Modo seguro (solo vídeo)",
             "Sin despegue ni sticks: vídeo y telemetría",
             app.dry,
         ) {
@@ -1112,7 +1123,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
-    widgets::section(ui, "Vídeo y captura", |ui| {
+    widgets::section(ui, "Vídeo y grabación", |ui| {
         if let Some(v) = widgets::switch(
             ui,
             "HUD sobre el vídeo",
@@ -1139,7 +1150,7 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(v) = widgets::switch(
             ui,
-            "Captura del enlace (pcap)",
+            "Registro de red (pcap)",
             "Todo el tráfico con el dron, para Wireshark",
             s.capture_link,
         ) {
@@ -1166,31 +1177,14 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
-/// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
-/// botones y en la tira del pie, así que había que memorizarlos. Una tabla
-/// consultable, buscable desde el buscador de AJUSTES.
 /// Modo demo: vídeo de stock + sesión simulada para comprobar la app de un
 /// vistazo sin dron. Solo aparece cuando ya hay una demo cargada.
 fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Modo demo", |ui| {
-        if app.demo.is_none() {
-            ui.label(
-                egui::RichText::new(
-                    "Arranca con --demo para comprobar la app sin dron. Aquí puedes \
-                     cambiar el vídeo que se reproduce.",
-                )
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
-            return;
-        }
         ui.label(
-            egui::RichText::new(
-                "Reproduce un vídeo en bucle con el HUD, la visión y la grabación \
-                 encima: sirve para comprobar que todo funciona sin hardware.",
-            )
-            .font(proportional(FONT_LABEL))
-            .color(MUT),
+            egui::RichText::new("Vídeo en bucle con HUD, visión y grabación, sin hardware.")
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
         );
         ui.horizontal(|ui| {
             let actual = app
@@ -1198,14 +1192,19 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 .as_ref()
                 .and_then(|d| d.video.as_ref().map(|v| v.path.clone()))
                 .unwrap_or_default();
-            ui.label(
-                egui::RichText::new(if actual.is_empty() {
-                    "patrón animado".to_string()
-                } else {
-                    actual
-                })
-                .font(mono(FONT_LABEL))
-                .color(MUT),
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(if actual.is_empty() {
+                        "patrón animado".to_string()
+                    } else {
+                        std::path::Path::new(&actual)
+                            .file_name()
+                            .map_or(actual.clone(), |n| n.to_string_lossy().into_owned())
+                    })
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+                )
+                .truncate(),
             );
             if widgets::touch(
                 ui,
@@ -1249,14 +1248,18 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
 /// detección, grabación), no sirve para pilotar por su retardo.
 fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
     if !cometa_core::drivers::capture::AVAILABLE {
-        ui.label(
-            egui::RichText::new("Esta build no incluye ffmpeg: no puede abrir una capturadora.")
+        widgets::section(ui, "Capturadora HDMI", |ui| {
+            ui.label(
+                egui::RichText::new(
+                    "Esta build no incluye ffmpeg: no puede abrir una capturadora.",
+                )
                 .font(proportional(FONT_SMALL))
                 .color(AMB),
-        );
+            );
+        });
         return;
     }
-    widgets::section(ui, "Vídeo externo (capturadora HDMI)", |ui| {
+    widgets::section(ui, "Capturadora HDMI", |ui| {
         ui.label(
             egui::RichText::new(
                 "Imagen de un VRX por HDMI a través de una capturadora USB. Llega con \
@@ -1490,6 +1493,9 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+/// Hoja de atajos: hasta ahora solo existían como subtítulos sueltos en los
+/// botones y en la tira del pie, así que había que memorizarlos. Una tabla
+/// consultable, buscable desde el buscador de AJUSTES.
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Atajos de teclado", |ui| {
         for (grupo, filas) in [
@@ -3113,6 +3119,12 @@ fn chat_bubble(ui: &mut Ui, role: ChatRole, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_ignores_accents_and_case() {
+        assert_eq!(fold("Batería vídeo"), "bateria video");
+        assert!(fold("vídeo captura").contains(&fold("video")));
+    }
 
     /// La tecla F de cada pestaña es su POSICIÓN EN LA NAV. Este test existe
     /// porque antes la nav se pintaba con NAV y las teclas salían de ALL:

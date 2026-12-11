@@ -2077,12 +2077,14 @@ impl CometaApp {
         if boxes.is_empty() {
             return;
         }
-        let s = if self.settings.video_fill {
+        let fill = self.settings.video_fill;
+        let vrect = video_display_rect(rect, Vec2::new(fw as f32, fh as f32), fill);
+        let s = if fill {
             (rect.width() / fw as f32).max(rect.height() / fh as f32)
         } else {
-            (rect.width() / fw as f32).min(rect.height() / fh as f32)
+            vrect.width() / fw as f32
         };
-        let center = rect.center();
+        let center = vrect.center();
         let painter = ui.painter_at(rect);
         let to_pos = |x: f64, y: f64| {
             Pos2::new(
@@ -2279,39 +2281,33 @@ impl CometaApp {
     }
 }
 
+/// Rectángulo donde se ve el vídeo dentro del panel: el panel entero en modo
+/// llenar (recorta) y, si no, el cuadro escalado y centrado (barras laterales).
+fn video_display_rect(panel: Rect, tex_size: Vec2, fill: bool) -> Rect {
+    if fill {
+        return panel;
+    }
+    let (w, h) = (tex_size.x.max(1.0), tex_size.y.max(1.0));
+    let s = (panel.width() / w).min(panel.height() / h);
+    Rect::from_center_size(panel.center(), tex_size.max(Vec2::splat(1.0)) * s)
+}
+
 fn paint_video(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, fill: bool) {
     let size = tex.resolution_vec2();
-    let (w, h) = (size.x.max(1.0), size.y.max(1.0));
-    let (rw, rh) = (rect.width(), rect.height());
-    if rw <= 0.0 || rh <= 0.0 {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let s = if fill {
-        (rw / w).max(rh / h)
+    let dest = video_display_rect(rect, size, fill);
+    let uv = if fill {
+        let s = (rect.width() / size.x.max(1.0)).max(rect.height() / size.y.max(1.0));
+        let uv_w = (rect.width() / (size.x.max(1.0) * s)).min(1.0);
+        let uv_h = (rect.height() / (size.y.max(1.0) * s)).min(1.0);
+        let (u0, v0) = ((1.0 - uv_w) / 2.0, (1.0 - uv_h) / 2.0);
+        Rect::from_min_max(Pos2::new(u0, v0), Pos2::new(u0 + uv_w, v0 + uv_h))
     } else {
-        (rw / w).min(rh / h)
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
     };
-    let disp = Vec2::new(w * s, h * s);
-    if fill {
-        let uv_w = (rw / disp.x).min(1.0);
-        let uv_h = (rh / disp.y).min(1.0);
-        let u0 = (1.0 - uv_w) / 2.0;
-        let v0 = (1.0 - uv_h) / 2.0;
-        painter.image(
-            tex.id(),
-            rect,
-            Rect::from_min_max(Pos2::new(u0, v0), Pos2::new(u0 + uv_w, v0 + uv_h)),
-            Color32::WHITE,
-        );
-    } else {
-        let dest = Rect::from_center_size(rect.center(), disp);
-        painter.image(
-            tex.id(),
-            dest,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
+    painter.image(tex.id(), dest, uv, Color32::WHITE);
 }
 
 pub fn open_path(path: &std::path::Path) {
@@ -3269,9 +3265,11 @@ impl CometaApp {
         let ctx = ui.ctx().clone();
         self.pump_demo(rect);
         self.take_frame(&ctx, rect);
+        let mut vrect = rect;
         if let Some(tex) = &self.video_tex {
             paint_video(&ui.painter_at(rect), tex, rect, self.settings.video_fill);
             self.paint_detections(ui, rect);
+            vrect = video_display_rect(rect, tex.resolution_vec2(), self.settings.video_fill);
         }
         let hud_info = HudInfo {
             snap: Some(&self.snapshot),
@@ -3285,17 +3283,13 @@ impl CometaApp {
                 .detect
                 .then(|| self.settings.fauna_model.label()),
             hud_on: self.settings.hud,
-            sticks: format::sticks_view(
-                Some(&self.snapshot),
-                self.pad_reading.as_ref(),
-                self.key_axes,
-                self.pad_mute,
-            )
-            .0,
+            k: hud::hud_k(rect),
             toast: None,
             takeoff_refusal: &self.snapshot.takeoff_refusal,
         };
-        hud::draw(&ui.painter_at(rect), rect, &hud_info);
+        hud::draw(&ui.painter_at(vrect), vrect, &hud_info);
+        // Los avisos de vuelo van sobre el panel entero, no sobre el cuadro con barras.
+        hud::draw_flight_alerts(&ui.painter_at(rect), rect, &hud_info);
         // Lo que el HUD necesita para repintar los avisos tras el menú (el
         // HudInfo presta campos del snapshot; hay que soltarlo antes de mutar).
         let alerts = (self.snapshot.clone(), self.dry, self.settings.batt_land_soc);
@@ -3318,7 +3312,7 @@ impl CometaApp {
                 rec_secs: None,
                 fauna_model: None,
                 hud_on: false,
-                sticks: [0.0; 4],
+                k: hud::hud_k(rect),
                 toast: None,
                 takeoff_refusal: &alerts.0.takeoff_refusal,
             };
@@ -3938,6 +3932,20 @@ impl CometaApp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn video_rect_letterboxes_and_fill_returns_panel() {
+        let panel = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(800.0, 800.0));
+        let v = video_display_rect(panel, Vec2::new(1600.0, 900.0), false);
+        assert_eq!(v.width(), 800.0);
+        assert!((v.height() - 450.0).abs() < 0.01);
+        assert!(v.top() > panel.top() && v.bottom() < panel.bottom());
+        assert_eq!(v.center(), panel.center());
+        assert_eq!(
+            video_display_rect(panel, Vec2::new(1600.0, 900.0), true),
+            panel
+        );
+    }
+
     use super::*;
 
     /// El prompt del asistente va a un proveedor externo: no puede llevar la

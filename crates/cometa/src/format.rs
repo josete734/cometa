@@ -90,8 +90,18 @@ pub fn connection_summary(
             };
             return ("ERROR".into(), Tone::Danger, text);
         }
-    }
-    if let Some(s) = snap {
+        // CRSF no usa Wi-Fi, ni negocia vídeo o autoridad de control.
+        if s.method == "crsf" {
+            return match s.stage {
+                Stage::Live => ("ELRS · DATOS".into(), Tone::Ok, s.status_text.clone()),
+                Stage::Disconnected => ("SIN ENLACE".into(), Tone::Quiet, s.status_text.clone()),
+                _ => (
+                    "ESPERANDO ELRS".into(),
+                    Tone::Info,
+                    "Esperando datos del módulo serie".into(),
+                ),
+            };
+        }
         if s.stage == Stage::Live {
             let age = s.link_age_s.unwrap_or(0.0);
             if age > 4.0 {
@@ -177,6 +187,8 @@ pub fn chip_summary(title: &str, snap: Option<&Snapshot>, banner_stage: &str, fp
             .to_string()
         }
         "DEMO · SIN DRON" => "Sesión simulada".into(),
+        "ELRS · DATOS" => "Telemetría ELRS".into(),
+        "ESPERANDO ELRS" => "Esperando ELRS".into(),
         "ERROR" => "Toca para ver el detalle".into(),
         "ENLACE PERDIDO" => format!("Sin datos hace {age:.0} s"),
         "DRON NO LISTO" => "Faltan enlace o datos".into(),
@@ -294,7 +306,8 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
 pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
     let Some(s) = snap else { return false };
-    s.stage == Stage::Live
+    s.method != "crsf"
+        && s.stage == Stage::Live
         && !s.control_ready()
         && !s.flew_this_session
         && s.session_age_s.unwrap_or(0.0) >= 6.0
@@ -657,13 +670,13 @@ pub fn preflight_block_with_options(
     }
     if gps_dron && osd.sats < need {
         return Some(format!(
-            "GPS débil: {} sats (necesarios {need} estables 10 s)",
+            "GPS débil · {} de {need} satélites · {stable_s} s de estabilidad",
             osd.sats
         ));
     }
     if gps_dron && snap.gps_streak_s < stable_s {
         return Some(format!(
-            "GPS inestable: {} s racha (necesarios {stable_s} s estables)",
+            "GPS inestable · {} de {stable_s} s",
             snap.gps_streak_s
         ));
     }
@@ -673,7 +686,7 @@ pub fn preflight_block_with_options(
         }
     }
     if !snap.pad_connected {
-        return Some("Sin mando: conecta un mando XInput o usa el teclado".into());
+        return Some("Sin mando · Necesitas un mando XInput para despegar".into());
     }
     None
 }
@@ -931,6 +944,38 @@ mod tests {
     }
 
     #[test]
+    fn elrs_status_never_advertises_wifi_recovery() {
+        let mut s = Snapshot {
+            method: "crsf".into(),
+            stage: Stage::Connecting,
+            session_age_s: Some(12.0),
+            ..Default::default()
+        };
+        let status = |s: &Snapshot| connection_summary(Some(s), "connecting", "", false, 0.0);
+        assert_eq!(status(&s).0, "ESPERANDO ELRS");
+        s.stage = Stage::Live;
+        s.status_text = "ELRS 85 %".into();
+        assert_eq!(status(&s).2, s.status_text);
+        assert!(!cold_recovery_required(Some(&s)));
+        s.stage = Stage::Error;
+        s.error = "Sin datos".into();
+        assert_eq!(status(&s).2, "Sin datos");
+    }
+
+    #[test]
+    fn gps_message_uses_the_configured_window() {
+        let mut s = demo_snapshot();
+        s.osd.as_mut().unwrap().sats = 8;
+        let settings = Settings {
+            gps_stable_s: 27.0,
+            ..Default::default()
+        };
+        assert!(preflight_block_with_options(&s, false, &settings)
+            .unwrap()
+            .contains("27 s"));
+    }
+
+    #[test]
     fn preflight_blocks_without_essentials() {
         let mut s = demo_snapshot();
         assert_eq!(preflight_block(&s), None);
@@ -949,15 +994,15 @@ mod tests {
         assert!(
             preflight_block(&s)
                 .unwrap()
-                .contains("necesarios 12 estables 10 s"),
-            "F1.9: 6-11 sats avisa en el prevuelo pero la racha la aplica la sesión"
+                .contains("8 de 12 satélites · 10 s de estabilidad"),
+            "el mensaje de prevuelo debe reflejar los requisitos configurados"
         );
         s.osd.as_mut().unwrap().sats = 14;
         s.gps_streak_s = 4;
         assert!(
             preflight_block(&s)
                 .unwrap()
-                .contains("GPS inestable: 4 s racha"),
+                .contains("GPS inestable · 4 de 10 s"),
             "F1.9: 14 sats con racha corta también avisan en el prevuelo"
         );
         s.gps_streak_s = 12;

@@ -237,12 +237,16 @@ pub fn draw_warning(
     let k = hud_k(rect);
     let (fill, outline, fg) = tone.colors();
     let font = head(if lost { FONT_TITLE } else { FONT_BODY } * k);
-    let galley = painter.layout(
+    let mut job = egui::text::LayoutJob::simple(
         msg.to_string(),
         font,
         fg,
         (rect.width() - 72.0 * k).max(64.0),
     );
+    // Un rechazo también aparece íntegro en el raíl desplazable. La banda
+    // deja sitio a la confirmación aunque el dispositivo envíe un texto largo.
+    job.wrap.max_rows = 3;
+    let galley = painter.layout_job(job);
     let width = if lost {
         rect.width() - 32.0 * k
     } else {
@@ -468,9 +472,9 @@ mod tests {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            let message = "Aviso de conexión. ".repeat(10);
+            let message = "Aviso de conexión. ".repeat(80);
             let alert = draw_warning(ui.painter(), frame, &message, Tone::Danger, true, true);
-            let toast = draw_toast(ui.painter(), frame, &message.repeat(8), Tone::Warn);
+            let toast = draw_toast(ui.painter(), frame, &message, Tone::Warn);
             assert!(frame.contains_rect(alert) && frame.contains_rect(toast));
             assert!(alert.bottom() + 240.0 < toast.top());
         });

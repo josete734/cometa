@@ -819,6 +819,20 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
+    if app.is_elrs()
+        && (matches!(
+            app.settings_page,
+            SettingsPage::Flight | SettingsPage::Safety
+        ) || !app.settings_query.trim().is_empty())
+    {
+        ui.label(
+            egui::RichText::new(
+                "ELRS · Los ajustes de vuelo y seguridad no se aplican a la sesión en curso.",
+            )
+            .font(medium(FONT_SMALL))
+            .color(AMB),
+        );
+    }
     let q = fold(app.settings_query.trim());
     let mut shown = 0;
     let demo = app.demo.is_some().then_some(&DEMO_SETTINGS);
@@ -1190,7 +1204,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         if let Some(v) = widgets::stepper(
             ui,
             "Despegue GPS · estabilidad",
-            "Segundos con los sats exigidos antes de permitir el despegue",
+            "Tiempo con el mínimo de satélites requerido",
             s.gps_stable_s,
             0.0,
             120.0,
@@ -1207,10 +1221,19 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.geofence_land = v);
         }
-        if let Some(v) = widgets::switch(
+        if app.is_elrs() {
+            ui.label(
+                egui::RichText::new(format!(
+                    "ELRS · {} al conectar. Este valor permanece fijo durante la sesión.",
+                    app.elrs_control_label()
+                ))
+                .font(medium(FONT_BODY))
+                .color(AMB),
+            );
+        } else if let Some(v) = widgets::switch(
             ui,
             "Modo seguro (solo vídeo)",
-            "Sin despegue ni sticks: vídeo y telemetría. Cometa siempre arranca así",
+            "Solo vídeo y telemetría. Activo al arrancar salvo en la demo.",
             app.dry,
         ) {
             app.request_dry(v);
@@ -1244,6 +1267,14 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
             s.fast_render,
         ) {
             app.edit_settings(|s| s.fast_render = v);
+        }
+        if app.is_elrs() {
+            ui.label(
+                egui::RichText::new("Con ELRS no están disponibles la captura de red, la grabación HEVC ni la exportación CSV.")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            return;
         }
         if let Some(v) = widgets::switch(
             ui,
@@ -1289,7 +1320,11 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 .as_ref()
                 .and_then(|d| d.video.as_ref().map(|v| v.path.clone()))
                 .unwrap_or_default();
-            ui.add(
+            let name_width =
+                (ui.available_width() - 150.0 - 120.0 - 2.0 * ui.spacing().item_spacing.x)
+                    .max(64.0);
+            ui.add_sized(
+                Vec2::new(name_width, CONTROL_H_SM),
                 egui::Label::new(
                     egui::RichText::new(if actual.is_empty() {
                         "patrón animado".to_string()
@@ -1581,18 +1616,149 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
-/// Vídeo de un VRX externo (p. ej. P1 HD VRX por mini-HDMI) a través de una
-/// capturadora HDMI-USB. Es una segunda pantalla: aporta imagen a Cometa (HUD,
-/// detección, grabación), no sirve para pilotar por su retardo.
+type DeviceList = Vec<(String, String)>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeviceKind {
+    Serial,
+    Video,
+}
+
+#[derive(Default)]
+enum DeviceScan {
+    #[default]
+    Idle,
+    Searching(std::thread::JoinHandle<DeviceList>),
+    Ready(DeviceList),
+    Failed,
+}
+
+/// Consultar los puertos o ejecutar FFmpeg puede tardar. Conserva también
+/// una lista vacía hasta que el usuario solicite otra búsqueda.
+#[derive(Default)]
+pub struct DevicePicker {
+    scan: DeviceScan,
+    selected: String,
+}
+
+impl DevicePicker {
+    fn start(&mut self, probe: fn() -> DeviceList) {
+        self.scan = match std::thread::Builder::new()
+            .name("cometa-devices".into())
+            .spawn(probe)
+        {
+            Ok(worker) => DeviceScan::Searching(worker),
+            Err(_) => DeviceScan::Failed,
+        };
+    }
+
+    fn poll(&mut self, kind: DeviceKind) {
+        if matches!(&self.scan, DeviceScan::Searching(worker) if worker.is_finished()) {
+            let DeviceScan::Searching(worker) = std::mem::take(&mut self.scan) else {
+                return;
+            };
+            self.scan = match worker.join() {
+                Ok(items) => {
+                    // Nunca sustituir una selección que acaba de desaparecer
+                    // ni elegir el primer puerto de una lista con varios.
+                    if kind == DeviceKind::Serial && self.selected.is_empty() && items.len() == 1 {
+                        self.selected.clone_from(&items[0].0);
+                    } else if !items.iter().any(|(id, _)| id == &self.selected) {
+                        self.selected.clear();
+                    }
+                    DeviceScan::Ready(items)
+                }
+                Err(_) => DeviceScan::Failed,
+            };
+        }
+    }
+
+    fn selection(&self) -> Option<&str> {
+        (matches!(self.scan, DeviceScan::Ready(_)) && !self.selected.is_empty())
+            .then_some(self.selected.as_str())
+    }
+
+    fn show(&mut self, ui: &mut Ui, kind: DeviceKind) {
+        let serial = kind == DeviceKind::Serial;
+        let (id, prompt, empty, probe): (_, _, _, fn() -> DeviceList) = if serial {
+            (
+                "crsf_port",
+                "Elige un puerto",
+                "Sin puertos serie",
+                cometa_core::drivers::crsf::candidates,
+            )
+        } else {
+            (
+                "capture_device",
+                "Elige una capturadora",
+                "Sin capturadoras",
+                cometa_core::drivers::capture::candidates,
+            )
+        };
+        if matches!(self.scan, DeviceScan::Idle) {
+            self.start(probe);
+        }
+        self.poll(kind);
+        ui.horizontal(|ui| {
+            let width = ui.available_width() - 112.0 - ui.spacing().item_spacing.x;
+            let (items, fallback): (&[(String, String)], _) = match &self.scan {
+                DeviceScan::Ready(list) if list.is_empty() => (&[], empty),
+                DeviceScan::Ready(list) => (list, prompt),
+                DeviceScan::Failed => (&[], "Error de búsqueda"),
+                _ => (&[], "Buscando…"),
+            };
+            let name = items.iter().find(|(key, _)| key == &self.selected).map_or(
+                fallback,
+                |(key, label)| {
+                    if serial || label.is_empty() {
+                        key
+                    } else {
+                        label
+                    }
+                },
+            );
+            ui.add_enabled_ui(!items.is_empty(), |ui| {
+                egui::ComboBox::from_id_salt(id)
+                    .selected_text(name)
+                    .width(width)
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for (key, label) in items {
+                            let text = if key == label || label.is_empty() {
+                                key.clone()
+                            } else {
+                                format!("{key} · {label}")
+                            };
+                            ui.selectable_value(&mut self.selected, key.clone(), text);
+                        }
+                    });
+            });
+            if widgets::touch(
+                ui,
+                Vec2::new(112.0, CONTROL_H_SM),
+                "Buscar",
+                "",
+                Kind::Normal,
+                FONT_SMALL,
+                0.0,
+                !matches!(self.scan, DeviceScan::Searching(_)),
+            )
+            .clicked()
+            {
+                self.start(probe);
+            }
+        });
+    }
+}
+
+/// Entrada HDMI-USB para el visor y la detección local.
 fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
     if !cometa_core::drivers::capture::AVAILABLE {
         widgets::section(ui, "Capturadora HDMI", |ui| {
             ui.label(
-                egui::RichText::new(
-                    "Esta build no incluye ffmpeg: no puede abrir una capturadora.",
-                )
-                .font(proportional(FONT_SMALL))
-                .color(AMB),
+                egui::RichText::new("Esta compilación necesita FFmpeg para abrir una capturadora.")
+                    .font(proportional(FONT_SMALL))
+                    .color(AMB),
             );
         });
         return;
@@ -1600,48 +1766,12 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Capturadora HDMI", |ui| {
         ui.label(
             egui::RichText::new(
-                "Imagen de un VRX por HDMI a través de una capturadora USB. Llega con \
-                 retardo: sirve para el HUD, la detección y la grabación, no para pilotar.",
+                "Vídeo externo para el HUD y la detección. La capturadora USB introduce retardo. No uses esta vista para pilotar.",
             )
             .font(proportional(FONT_LABEL))
             .color(MUT),
         );
-        if app.capture_devices.is_empty() {
-            app.capture_devices = cometa_core::drivers::capture::candidates();
-        }
-        ui.horizontal(|ui| {
-            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) * 0.6;
-            egui::ComboBox::from_id_salt("capture_device")
-                .selected_text(if app.capture_device.is_empty() {
-                    "elegir capturadora"
-                } else {
-                    &app.capture_device
-                })
-                .width(w)
-                .show_ui(ui, |ui| {
-                    for (name, label) in app.capture_devices.clone() {
-                        ui.selectable_value(
-                            &mut app.capture_device,
-                            name.clone(),
-                            format!("{name} · {label}"),
-                        );
-                    }
-                });
-            if widgets::touch(
-                ui,
-                Vec2::new(120.0, CONTROL_H_SM),
-                "BUSCAR",
-                "",
-                Kind::Ghost,
-                11.0,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.capture_devices = cometa_core::drivers::capture::candidates();
-            }
-        });
+        app.capture_devices.show(ui, DeviceKind::Video);
         let on = app.capture.is_some();
         let (label, sub, kind) = if on {
             ("CERRAR VÍDEO EXTERNO", "vuelve al del dron", Kind::Ghost)
@@ -1656,11 +1786,15 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
             kind,
             12.0,
             0.0,
-            true,
+            on || app.capture_devices.selection().is_some(),
         )
         .clicked()
         {
-            let dev = app.capture_device.clone();
+            let dev = app
+                .capture_devices
+                .selection()
+                .unwrap_or_default()
+                .to_owned();
             app.toggle_capture(dev, !on);
         }
         if let Some(src) = &app.capture {
@@ -1678,133 +1812,89 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
 }
-fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "Enlace ELRS (módulo CRSF)", |ui| {
-        ui.label(
-            egui::RichText::new(
-                "Módulo CRSF por USB/serie. Sticks y telemetría; sin vídeo ni RTH.",
-            )
-            .font(proportional(FONT_LABEL))
-            .color(MUT),
+/// Cada etiqueta permanece junto a sus opciones, incluso a 960 × 600.
+fn elrs_choices<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    options: &[(&str, T)],
+) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(132.0, CONTROL_H_SM),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(label)
+                        .font(medium(FONT_CAPTION))
+                        .color(TXT),
+                );
+            },
         );
-        // Los puertos se refrescan al entrar en la pestaña, no por frame: abrir
-        // el registro serie en cada dibujado es caro y no aporta nada.
-        if app.crsf_ports.is_empty() {
-            app.crsf_ports = cometa_core::drivers::crsf::candidates();
-            // Preselección: si hay un solo puerto, es casi seguro el módulo.
-            // Sin esto el selector decía «detectar puerto» aunque existiera uno.
-            if app.crsf_port.is_empty() && app.crsf_ports.len() == 1 {
-                app.crsf_port = app.crsf_ports[0].0.clone();
-            }
-        }
-        ui.horizontal(|ui| {
-            let w = (ui.available_width().max(12.0) - 6.0).max(0.0) * 0.6;
-            egui::ComboBox::from_id_salt("crsf_port")
-                .selected_text(if app.crsf_port.is_empty() {
-                    "detectar puerto"
-                } else {
-                    &app.crsf_port
-                })
-                .width(w)
-                .show_ui(ui, |ui| {
-                    for (name, label) in app.crsf_ports.clone() {
-                        ui.selectable_value(
-                            &mut app.crsf_port,
-                            name.clone(),
-                            format!("{name} · {label}"),
-                        );
-                    }
-                });
+        let gap = ui.spacing().item_spacing.x;
+        let width = (ui.available_width() + gap) / options.len() as f32 - gap;
+        for &(name, choice) in options {
+            let kind = if *value == choice {
+                Kind::Selected
+            } else {
+                Kind::Ghost
+            };
             if widgets::touch(
                 ui,
-                Vec2::new(120.0, CONTROL_H_SM),
-                "BUSCAR",
+                Vec2::new(width, CONTROL_H_SM),
+                name,
                 "",
-                Kind::Ghost,
+                kind,
                 11.0,
                 0.0,
                 true,
             )
             .clicked()
             {
-                app.crsf_ports = cometa_core::drivers::crsf::candidates();
-                if app.crsf_port.is_empty() {
-                    app.crsf_port = app
-                        .crsf_ports
-                        .first()
-                        .map(|(n, _)| n.clone())
-                        .unwrap_or_default();
-                }
+                *value = choice;
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        }
+    });
+}
+
+fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Enlace ELRS (módulo CRSF)", |ui| {
+        if app.is_elrs() {
+            app.elrs_status(ui);
+            return;
+        }
+        ui.label(
+            egui::RichText::new(
+                "ELRS experimental. El estado de SEGURO y el perfil quedan fijos al conectar.",
+            )
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        if !app.dry && app.demo.is_none() {
             ui.label(
-                egui::RichText::new("Canal ARM")
-                    .font(medium(FONT_CAPTION))
-                    .color(TXT),
+                egui::RichText::new("SEGURO desactivado · El control se iniciará activo.")
+                    .font(medium(FONT_SMALL))
+                    .color(AMB),
             );
-            for ch in [5u8, 6, 7, 8] {
-                let kind = if app.crsf_arm_channel == ch {
-                    Kind::Selected
-                } else {
-                    Kind::Ghost
-                };
-                if widgets::touch(
-                    ui,
-                    Vec2::new(56.0, CONTROL_H_SM),
-                    &format!("CH{ch}"),
-                    "",
-                    kind,
-                    11.0,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.crsf_arm_channel = ch;
-                }
-            }
-            ui.label(
-                egui::RichText::new("Velocidad (baudios)")
-                    .font(medium(FONT_CAPTION))
-                    .color(TXT),
-            );
-            // 420k es Crossfire clásico; el firmware ELRS acepta 400k y 921k.
-            for (baud, label) in [
-                (cometa_core::crsf::BAUD_DEFAULT, "400k"),
-                (cometa_core::crsf::BAUD_FAST, "921k"),
-            ] {
-                let kind = if app.crsf_baud == baud {
-                    Kind::Selected
-                } else {
-                    Kind::Ghost
-                };
-                if widgets::touch(
-                    ui,
-                    Vec2::new(64.0, CONTROL_H_SM),
-                    label,
-                    "",
-                    kind,
-                    11.0,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.crsf_baud = baud;
-                }
-            }
-        });
-        let port = if app.crsf_port.is_empty() {
-            app.crsf_ports
-                .first()
-                .map(|(n, _)| n.clone())
-                .unwrap_or_default()
-        } else {
-            app.crsf_port.clone()
-        };
-        let enabled = !port.is_empty() && app.demo.is_none();
+        }
+        app.crsf_ports.show(ui, DeviceKind::Serial);
+        elrs_choices(
+            ui,
+            "Canal ARM",
+            &mut app.crsf_arm_channel,
+            &[("CH5", 5), ("CH6", 6), ("CH7", 7), ("CH8", 8)],
+        );
+        elrs_choices(
+            ui,
+            "Velocidad (baudios)",
+            &mut app.crsf_baud,
+            &[
+                ("400k", cometa_core::crsf::BAUD_DEFAULT),
+                ("921k", cometa_core::crsf::BAUD_FAST),
+            ],
+        );
+        let port = app.crsf_ports.selection();
+        let enabled = port.is_some() && app.demo.is_none();
         if widgets::touch(
             ui,
             Vec2::new(ui.available_width(), CONTROL_H_LG),
@@ -1814,7 +1904,7 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
             } else if enabled {
                 "módulo CRSF por serie"
             } else {
-                "no hay puerto serie"
+                "selecciona un puerto serie"
             },
             Kind::Normal,
             12.0,
@@ -1823,9 +1913,8 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
         )
         .clicked()
         {
-            app.crsf_port = port.clone();
             app.connect(ConnectKind::Crsf {
-                port,
+                port: port.unwrap_or_default().to_owned(),
                 baud: app.crsf_baud,
                 arm_channel: app.crsf_arm_channel,
             });
@@ -1838,6 +1927,9 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
 /// consultable, buscable desde el buscador de AJUSTES.
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Atajos de teclado", |ui| {
+        if app.is_elrs() {
+            ui.label(egui::RichText::new("ELRS · L mantiene el gas al mínimo hasta cerrar la sesión. P guarda una foto si hay vídeo externo.").font(medium(FONT_SMALL)).color(AMB));
+        }
         ui.spacing_mut().interact_size.y = 20.0;
         ui.spacing_mut().item_spacing.y = SPACE_1;
         for (grupo, filas) in [
@@ -1856,7 +1948,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
             (
                 "Vista",
                 [
-                    ("H", "Mostrar / ocultar el HUD"),
+                    ("H", "Mostrar / ocultar horizonte y rumbo"),
                     ("M", "Abrir / cerrar el menú"),
                     ("Tab", "SPORT / NORMAL"),
                     ("F11", "Pantalla completa"),
@@ -1890,12 +1982,18 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                 .as_slice(),
             ),
         ] {
+            if app.is_elrs() && grupo == "Vuelo" {
+                continue;
+            }
             ui.label(
                 egui::RichText::new(grupo)
                     .font(medium(FONT_CAPTION))
                     .color(TXT),
             );
             for (tecla, accion) in filas {
+                if app.is_elrs() && matches!(*tecla, "Tab" | "Q / E") {
+                    continue;
+                }
                 ui.horizontal(|ui| {
                     ui.add_sized(
                         Vec2::new(88.0, 20.0),
@@ -2529,58 +2627,67 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         }
     }
     ui.add_space(SPACE_3);
-    let (left, right) = stick_labels(app.settings.mode, &app.snapshot.method);
-    widgets::section(
-        ui,
-        &format!("Asignación · Modo {}", app.settings.mode),
-        |ui| {
-            let entries = [
-                ("Stick izq.", left),
-                ("Stick der.", right),
-                ("LT / LB", "gimbal abajo"),
-                ("RT / RB", "gimbal arriba"),
-                ("Y", "despegar"),
-                ("B", "aterrizar"),
-                ("Botón Vista", "aterrizar ya (mantener 1 s)"),
-                ("Botón Menú", "modo sport"),
-                ("A", "foto"),
-                ("X", "grabar vídeo"),
-                ("Cruceta ↑/↓", "cambiar de pestaña"),
-            ];
-            let cols = if ui.available_width() > 560.0 { 4 } else { 2 };
-            ui.spacing_mut().interact_size.y = 18.0;
-            egui::Grid::new("mando_map")
-                .num_columns(cols)
-                .spacing([12.0, 3.0])
-                .show(ui, |ui| {
-                    for (i, (key, action)) in entries.iter().enumerate() {
-                        ui.label(
-                            egui::RichText::new(*key)
-                                .font(mono_bold(FONT_LABEL))
-                                .color(TXT),
-                        );
-                        ui.label(
-                            egui::RichText::new(*action)
-                                .font(proportional(FONT_LABEL))
-                                .color(MUT),
-                        );
-                        if (i + 1) % (cols / 2) == 0 {
-                            ui.end_row();
-                        }
+    let mode = if app.is_elrs() {
+        app.controller
+            .shared()
+            .map(|shared| lock(&shared.controls).control_mode)
+            .unwrap_or(app.settings.mode)
+    } else {
+        app.settings.mode
+    };
+    let (left, right) = stick_labels(mode, &app.snapshot.method);
+    widgets::section(ui, &format!("Asignación · Modo {mode}"), |ui| {
+        let entries = [
+            ("Stick izq.", left),
+            ("Stick der.", right),
+            ("LT / LB", "gimbal abajo"),
+            ("RT / RB", "gimbal arriba"),
+            ("Y", "despegar"),
+            ("B", "aterrizar"),
+            ("Botón Vista", "aterrizar ya (mantener 1 s)"),
+            ("Botón Menú", "modo sport"),
+            ("A", "foto"),
+            ("X", "grabar vídeo"),
+            ("Cruceta ↑/↓", "cambiar de pestaña"),
+        ];
+        let entries = if app.is_elrs() {
+            &entries[..2]
+        } else {
+            &entries[..]
+        };
+        let cols = if ui.available_width() > 560.0 { 4 } else { 2 };
+        ui.spacing_mut().interact_size.y = 18.0;
+        egui::Grid::new("mando_map")
+            .num_columns(cols)
+            .spacing([12.0, 3.0])
+            .show(ui, |ui| {
+                for (i, (key, action)) in entries.iter().enumerate() {
+                    ui.label(
+                        egui::RichText::new(*key)
+                            .font(mono_bold(FONT_LABEL))
+                            .color(TXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(*action)
+                            .font(proportional(FONT_LABEL))
+                            .color(MUT),
+                    );
+                    if (i + 1) % (cols / 2) == 0 {
+                        ui.end_row();
                     }
-                });
-            ui.add_space(space(1));
-            ui.label(
-                egui::RichText::new(
-                    "En SEGURO los sticks no se envían al dron. Botones traseros de la Legion \
+                }
+            });
+        ui.add_space(space(1));
+        ui.label(
+            egui::RichText::new(
+                "En SEGURO los sticks no se envían al dron. Botones traseros de la Legion \
                  (Y1–Y3, M2, M3) y la rueda no llegan por XInput: asígnalos a teclas en \
                  Legion Space.",
-                )
-                .font(proportional(FONT_LABEL))
-                .color(MUT),
-            );
-        },
-    );
+            )
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+    });
 }
 
 /// Carga un CSV en la vista de replay (ruta elegida con rfd).
@@ -3665,6 +3772,35 @@ mod tests {
             let (selected, _) = frame(vec![button(false)]);
             assert_eq!(selected, Tab::from_fkey(i as u8 + 1));
         }
+    }
+
+    #[test]
+    fn device_picker_caches_empty_results_and_drops_stale_selections() {
+        let mut picker = DevicePicker::default();
+        let scan = |picker: &mut DevicePicker, probe| {
+            picker.start(probe);
+            assert!(picker.selection().is_none());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while matches!(picker.scan, DeviceScan::Searching(_)) {
+                picker.poll(DeviceKind::Serial);
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+        };
+        scan(&mut picker, || {
+            vec![
+                ("A".into(), "módulo".into()),
+                ("B".into(), "sistema".into()),
+            ]
+        });
+        assert_eq!(picker.selection(), None);
+        scan(&mut picker, || vec![("A".into(), "módulo".into())]);
+        assert_eq!(picker.selection(), Some("A"));
+        scan(&mut picker, || vec![("B".into(), "otro".into())]);
+        assert_eq!(picker.selection(), None);
+        scan(&mut picker, Vec::new);
+        picker.poll(DeviceKind::Serial);
+        assert!(matches!(picker.scan, DeviceScan::Ready(ref list) if list.is_empty()));
     }
 
     #[test]

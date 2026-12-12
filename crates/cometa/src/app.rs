@@ -170,18 +170,14 @@ pub struct CometaApp {
     pub replay: Option<menu::ReplayView>,
     pub ssid: String,
     pub psk: String,
-    /// Puerto serie del módulo ELRS/CRSF (vacío = el primero que se encuentre).
-    pub crsf_port: String,
+    pub crsf_ports: menu::DevicePicker,
     pub crsf_baud: u32,
     pub crsf_arm_channel: u8,
-    /// Puertos serie detectados, refrescados al abrir CONEXIÓN.
-    pub crsf_ports: Vec<(String, String)>,
     /// Marca elegida en CONEXIÓN: cada una lleva a su propio panel.
     pub connect_brand: String,
     /// Capturadora HDMI-USB (vídeo de un VRX externo) y su lista de dispositivos.
     pub capture: Option<cometa_core::drivers::capture::CaptureSource>,
-    pub capture_device: String,
-    pub capture_devices: Vec<(String, String)>,
+    pub capture_devices: menu::DevicePicker,
     pub capture_worker: Option<Arc<cometa_core::video::VideoWorker>>,
     pub dry: bool,
     pub gimbal_target: f64,
@@ -391,14 +387,12 @@ impl CometaApp {
             replay: None,
             ssid,
             psk,
-            crsf_port: String::new(),
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
             crsf_arm_channel: 5,
-            crsf_ports: Vec::new(),
+            crsf_ports: menu::DevicePicker::default(),
             connect_brand: "dji".into(),
             capture: None,
-            capture_device: String::new(),
-            capture_devices: Vec::new(),
+            capture_devices: menu::DevicePicker::default(),
             capture_worker: None,
             dry,
             gimbal_target: -15.0,
@@ -526,6 +520,7 @@ impl CometaApp {
                     let settings = self.settings.clone();
                     if let Some((port, baud, arm)) = ok.crsf.clone() {
                         // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
+                        self.connect_brand = "betafpv".into();
                         self.controller.start_crsf_session(
                             port,
                             baud,
@@ -949,6 +944,19 @@ impl CometaApp {
         p
     }
 
+    /// Refleja la sesión abierta, independientemente de la ficha seleccionada en F1.
+    pub fn is_elrs(&self) -> bool {
+        self.snapshot.method == "crsf"
+    }
+
+    pub fn elrs_control_label(&self) -> &'static str {
+        if self.snapshot.dry {
+            "SEGURO"
+        } else {
+            "SIN SEGURO"
+        }
+    }
+
     fn link_up(&self) -> bool {
         format::in_link(self.snapshot.stage) || self.demo.is_some()
     }
@@ -1048,6 +1056,11 @@ impl CometaApp {
         while self.toasts.front().map(|t| t.until <= now).unwrap_or(false) {
             self.toasts.pop_front();
         }
+    }
+
+    fn show_capture_settings(&mut self) {
+        self.show_settings(menu::SettingsPage::Links);
+        self.settings_query = "HDMI".into();
     }
 
     pub fn show_settings(&mut self, page: menu::SettingsPage) {
@@ -1306,6 +1319,10 @@ impl CometaApp {
     }
 
     pub fn request_keyframe(&mut self) {
+        if self.is_elrs() {
+            self.toast("ELRS no transmite vídeo", Tone::Quiet);
+            return;
+        }
         if !self.link_up() {
             self.toast("Sin enlace: no se puede pedir keyframe", Tone::Warn);
             return;
@@ -1360,7 +1377,7 @@ impl CometaApp {
             .info(&format!("[ui] ajustes: {}", self.settings.summary()));
         // En vuelo, un cambio de límites o de respuesta se aplica al momento:
         // el piloto tiene que saberlo, no descubrirlo por el comportamiento.
-        if self.menu_open && (self.flying() || self.snapshot.motors_running()) {
+        if self.menu_open && self.flying() && !self.is_elrs() {
             let vuelo = [
                 ("gain", "ganancia"),
                 ("expo", "expo"),
@@ -2580,7 +2597,9 @@ impl CometaApp {
         }
         let short =
             format::chip_summary(&title, Some(&self.snapshot), &self.banner_stage, self.fps);
-        let (sub, sub_color) = if self.snapshot.stage == Stage::Live {
+        let (sub, sub_color) = if self.is_elrs() {
+            (text.clone(), MUT)
+        } else if self.snapshot.stage == Stage::Live {
             let (txt, tone) =
                 format::link_health_line(self.snapshot.link_health.as_ref(), self.fps);
             (txt, tone.fg())
@@ -2635,6 +2654,9 @@ impl CometaApp {
             .clicked()
         {
             self.menu_open = true;
+            if self.is_elrs() {
+                self.connect_brand = "betafpv".into();
+            }
             self.menu_tab = Tab::Connection;
         }
     }
@@ -2676,6 +2698,11 @@ impl CometaApp {
     }
 
     fn draw_mode_chip(&mut self, ui: &Ui, rect: Rect) {
+        if self.is_elrs() {
+            let gain = format!("Ganancia {:.0}%", self.snapshot.gain * 100.0);
+            deck::readout(ui, rect, None, &gain, MUT);
+            return;
+        }
         let text = format::mode_chip(Some(&self.snapshot));
         let tone = if self.snapshot.sport_mode {
             Tone::Warn
@@ -2728,12 +2755,21 @@ impl CometaApp {
     }
 
     fn draw_safe_chip(&self, ui: &Ui, rect: Rect) {
-        let dry = self.dry;
+        let dry = if self.is_elrs() {
+            self.snapshot.dry
+        } else {
+            self.dry
+        };
         // Sin enlace no hay nada armado: antes decía «ARMADO» en frío y el chip
         // de SEGURO compartía color, así que ambos estados se confundían.
         let (text, tone) = if self.demo.is_some() {
             // En demo no hay dron: decir ARMADO es mentira.
             ("SIMULADO", Tone::Quiet)
+        } else if self.is_elrs() {
+            (
+                self.elrs_control_label(),
+                if dry { Tone::Info } else { Tone::Warn },
+            )
         } else if !self.link_up() && !dry {
             ("SIN ENLACE", Tone::Quiet)
         } else if dry {
@@ -2999,6 +3035,57 @@ impl CometaApp {
 
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
+        if self.is_elrs() {
+            // El driver serie conserva los controles iniciales y no implementa
+            // las acciones de vuelo del enlace Wi-Fi.
+            deck::rail_header(ui, "ELRS");
+            ui.add_space(SPACE_3);
+            ui.label(
+                RichText::new(self.elrs_control_label())
+                    .font(head(FONT_BODY))
+                    .color(if self.snapshot.dry { TXT } else { AMB }),
+            );
+            ui.add_space(SPACE_1);
+            ui.label(
+                RichText::new("Estado fijo durante la sesión")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            ui.add_space(SPACE_4);
+            self.draw_vision_toggle(ui, ui.available_width());
+            ui.add_space(SPACE_3);
+            ui.label(
+                RichText::new("Sin despegue, aterrizaje automático ni retorno.")
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            // Mantiene la misma acción y condición de la tecla L. En CRSF se
+            // trata de una retención de gas, no de un aterrizaje automático.
+            ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.add_space(SPACE_2);
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), 60.0),
+                    "Gas mínimo",
+                    "L · ELRS",
+                    Kind::Warn,
+                    FONT_BODY,
+                    0.0,
+                    self.can_land(),
+                )
+                .clicked()
+                {
+                    self.land();
+                }
+                ui.add_space(SPACE_2);
+                ui.label(
+                    RichText::new("Se mantiene hasta cerrar la sesión.")
+                        .font(proportional(FONT_LABEL))
+                        .color(MUT),
+                );
+            });
+            return;
+        }
         deck::rail_header(ui, "VUELO");
         ui.add_space(SPACE_2);
         let w = ui.available_width();
@@ -3120,6 +3207,23 @@ impl CometaApp {
             self.take_photo();
         }
         ui.add_space(space(1));
+        if self.is_elrs() {
+            if widgets::touch(
+                ui,
+                Vec2::new(w, 56.0),
+                "HDMI",
+                "Vídeo externo",
+                Kind::Normal,
+                FONT_BODY,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.show_capture_settings();
+            }
+            return;
+        }
         let recording = self.snapshot.recording;
         let rec_sub = self
             .rec_since
@@ -3550,7 +3654,75 @@ impl CometaApp {
         self.draw_confirm(ui, content);
     }
 
+    /// El enlace serie recibe telemetría sin negociar vídeo. Las mismas
+    /// acciones se ofrecen en la cabina y en la ficha de conexión.
+    pub fn elrs_status(&mut self, ui: &mut Ui) {
+        let (title, tone, text) = format::connection_summary(
+            Some(&self.snapshot),
+            &self.banner_stage,
+            &self.banner_text,
+            self.video_live,
+            self.fps,
+        );
+        ui.label(RichText::new(title).font(head(FONT_TITLE)).color(tone.fg()));
+        ScrollArea::vertical().max_height(66.0).show(ui, |ui| {
+            ui.label(RichText::new(text).font(proportional(FONT_BODY)).color(TXT));
+        });
+        ui.label(
+            RichText::new("El vídeo de este enlace requiere una capturadora externa.")
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+        );
+        ui.add_space(SPACE_1);
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
+            if widgets::touch(
+                ui,
+                Vec2::new(width, CONTROL_H),
+                "Capturadora HDMI",
+                "",
+                Kind::Normal,
+                FONT_SMALL,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.show_capture_settings();
+            }
+            if widgets::touch(
+                ui,
+                Vec2::new(width, CONTROL_H),
+                "Desconectar",
+                "",
+                Kind::Ghost,
+                FONT_SMALL,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                self.disconnect();
+            }
+        });
+    }
+
     fn draw_connection_card(&mut self, ui: &mut Ui, rect: Rect) {
+        if self.is_elrs() {
+            let size = Vec2::new(480.0_f32.min(rect.width() - 16.0), 250.0);
+            ui.scope_builder(
+                UiBuilder::new().max_rect(Rect::from_center_size(rect.center(), size)),
+                |ui| {
+                    egui::Frame::new()
+                        .fill(G1)
+                        .stroke(Stroke::new(1.0, G2))
+                        .corner_radius(CornerRadius::same(RADIUS_PANEL))
+                        .inner_margin(egui::Margin::same(20))
+                        .show(ui, |ui| self.elrs_status(ui));
+                },
+            );
+            return;
+        }
         #[derive(Clone, Copy)]
         enum CardAction {
             Connect,

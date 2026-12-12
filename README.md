@@ -12,7 +12,7 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 <img src="docs/img/demo-poster.jpg" alt="Cometa's simulated flight deck over an aerial view of a limestone ridge" width="100%">
 
-_Cometa running in demo mode with simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
+_Flight deck, Settings and Replay in the development build. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
 ## Drone compatibility
 
@@ -38,7 +38,7 @@ _Cometa running in demo mode with simulated telemetry and AI-generated aerial im
 2. Verify the checksum and copy the matching FFmpeg DLLs alongside the executable. The [installation guide](docs/en/install.md) explains which build to use.
 3. Run `cometa.exe --demo` for a simulated session. No drone or Bluetooth connection is needed.
 
-The Windows app checks for releases under **Ajustes › Actualizaciones**. **Ajustes › Acerca de** shows the installed version, release notes, detected libraries and diagnostic information.
+Open **Ajustes** (F6) to check for Windows updates under **Actualizaciones** or see version details and diagnostics under **Acerca de**. In the [redesigned interface](docs/en/use.md), both are under **Sistema**.
 
 ## Documentation
 

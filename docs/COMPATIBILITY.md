@@ -16,8 +16,8 @@ Validation covers the first-generation model and the functions listed above. See
 
 | Ecosystem | Intended link | State |
 |---|---|---|
-| **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | The core driver has automated tests against a simulated flight controller. The app shows it as "próximamente" and offers no MSP connection yet. |
-| **MAVLink**, targeting ArduPilot and PX4 | UDP | The core driver has automated tests against a simulated vehicle. The app shows it as "próximamente" and offers no MAVLink connection yet. |
+| **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | The core driver has automated tests against a simulated flight controller. The app shows it as “En desarrollo” and offers no MSP connection yet. |
+| **MAVLink**, targeting ArduPilot and PX4 | UDP | The core driver has automated tests against a simulated vehicle. The app shows it as “En desarrollo” and offers no MAVLink connection yet. |
 
 BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BETAFPV Air65 Racing firmware page](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using Betaflight. Cometa has yet to validate this aircraft or other individual Betaflight models.
 
@@ -25,7 +25,7 @@ BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BET
 
 | Input | What's available |
 |---|---|
-| **ExpressLRS / CRSF** | The app can open a serial connection to a transmitter module. Tests use a simulated module. The driver has telemetry and sticks. Its safe-mode state is set when the connection opens, and changing **SEGURO** in the UI afterwards does not change it in the driver. |
+| **ExpressLRS / CRSF** | The app can open a serial connection to a transmitter module. Tests use a simulated module. The driver has telemetry and sticks. The driver reads **SEGURO** once, when connecting. The redesigned interface shows that value as read-only for the session. |
 | **External UVC capture** | The app can display a feed from a USB capture device. HUD overlays, Vision and stills can use that feed. In-app recording requires a supported driver stream. |
 | **Demo mode** | `cometa.exe --demo` opens a simulated flight deck without an aircraft. |
 

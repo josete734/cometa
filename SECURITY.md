@@ -4,7 +4,7 @@
 
 Cometa accepts software security reports and flight-safety reports through [GitHub private vulnerability reporting](https://github.com/josete734/cometa/security/advisories/new). The latest published version receives fixes.
 
-Use the private form for issues that can cause unexpected aircraft movement, defeat a safety check, leak credentials or install a tampered update. Include the app version (**Ajustes › Acerca de**), what you expected, what happened, and whether you saw it in demo, on a bench or with hardware. Before attaching diagnostics, remove credentials and real flight positions.
+Use the private form for issues that can cause unexpected aircraft movement, defeat a safety check, leak credentials or install a tampered update. Include the app version (**Ajustes › Sistema › Acerca de**, or **Ajustes › Acerca de** in 0.5.0), what you expected, what happened, and whether you saw it in demo, on a bench or with hardware. Before attaching diagnostics, remove credentials and real flight positions.
 
 The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench. The Windows executable is unsigned. The updater verifies its SHA-256 against the checksum in the same GitHub release.
 
@@ -33,10 +33,10 @@ Sirve igual para un fallo de seguridad de vuelo (ver más abajo). No abras un is
 
 Incluye, si puedes:
 
-- Versión de Cometa (AJUSTES › Acerca de).
+- Versión de Cometa en **Ajustes › Sistema › Acerca de**. En la versión 0.5.0 publicada encontrarás **Acerca de** directamente en **Ajustes**.
 - Qué esperabas que pasara y qué pasó.
 - Pasos para reproducirlo, y si fue con dron real, en banco o con `--demo`.
-- El diagnóstico de AJUSTES › Acerca de › COPIAR DIAGNÓSTICO. El diagnóstico ya sustituye la carpeta de usuario por `%USERPROFILE%` (`~` fuera de Windows); revísalo igualmente antes de adjuntarlo.
+- El diagnóstico de Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO. El diagnóstico ya sustituye la carpeta de usuario por `%USERPROFILE%` (`~` fuera de Windows); revísalo igualmente antes de adjuntarlo.
 
 No incluyas contraseñas Wi-Fi, claves de API ni coordenadas de vuelo reales.
 
@@ -60,7 +60,7 @@ Para que sepas qué está validado y qué no:
 
 - Solo el **DJI Neo** se ha usado con el dron real (enlace, vídeo y telemetría), y aun así los failsafes se han probado en el banco simulado (`cometa --firefight`) y en pruebas de bucle local, no en vuelo libre.
 - **ATERRIZAR** y los descensos automáticos por enlace, batería o geocerca se implementan como un descenso sostenido a gas mínimo (ventana de 15 s), no como una orden de aterrizaje del dron. **ATERRIZAR YA** además envía las órdenes FORCE_LANDING y CONFIRM_LANDING, que no se han probado en vuelo. Cometa no garantiza el aterrizaje. Con enlace perdido, el HUD indica que el dron aplicará su propia acción, sin verificar.
-- **ELRS/CRSF** no se ha probado con hardware real. **Betaflight y MAVLink** existen como drivers, pero la interfaz los marca como "próximamente" y no se pueden conectar desde la app.
+- **ELRS/CRSF** no se ha probado con hardware real. **Betaflight y MAVLink** existen como drivers, pero la interfaz los marca como “En desarrollo” y no se pueden conectar desde la app.
 - La detección de VISIÓN es experimental y está desactivada por defecto.
 
 Un informe que muestre que algo de esto falla en la práctica es bienvenido. Detalles de cada driver en [docs/DRIVERS.md](docs/DRIVERS.md).
@@ -77,7 +77,7 @@ Si el problema es grave, la recomendación mientras tanto es no volar con esa fu
 
 ## Integridad de las actualizaciones
 
-Cometa puede buscar e instalar actualizaciones desde GitHub (AJUSTES › Actualizaciones). Esto es lo que hace y lo que no:
+Cometa puede buscar e instalar actualizaciones desde GitHub (Ajustes › Sistema › Actualizaciones). Esto es lo que hace y lo que no:
 
 - Consulta la última release de `josete734/cometa` y solo acepta etiquetas de versión `X.Y.Z`. Rechaza las URL de los assets que no empiecen por `https://github.com/josete734/cometa/releases/download/`; las redirecciones de GitHub se siguen sin restringir el destino, y la integridad la da el SHA-256.
 - Descarga `cometa.exe.sha256`, descarga `cometa.exe`, calcula el SHA-256 y **aborta si no coincide**. La instalación solo está disponible en Windows.

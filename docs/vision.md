@@ -28,7 +28,7 @@ La release de Cometa publica solo `cometa.exe` y su `.sha256`. **No incluye ni m
 
 Notas:
 
-- **DirectML / CPU.** En Windows Cometa abre la sesión con DirectML; si no puede abrirla, recae en CPU. Un fallo durante el calentamiento no se reintenta en CPU y deja el modelo «no disponible: …». Fuera de Windows solo hay CPU. AJUSTES › Acerca de lista qué bibliotecas y modelos encuentra (solo mira junto al exe; no refleja `ORT_DYLIB_PATH`).
+- **DirectML / CPU.** En Windows Cometa abre la sesión con DirectML; si no puede abrirla, recae en CPU. Un fallo durante el calentamiento no se reintenta en CPU y deja el modelo «no disponible: …». Fuera de Windows solo hay CPU. Ajustes › Sistema › Acerca de lista qué bibliotecas y modelos encuentra (solo mira junto al exe; no refleja `ORT_DYLIB_PATH`).
 - **El manifest tampoco va en la release.** Sin `models/manifest.json`, Cometa usa un catálogo de respaldo con tres modelos (`yolo26m-bambi`, `megadetector-mit`, `rfdetr-medium`). Los identificadores del catálogo completo (`m1-vigilancia`, `m2-copas`…) no existen en ese caso y el cambio de modo no cambia de motor.
 - **Actualizar no toca nada de esto.** ACTUALIZAR sustituye solo el exe; las bibliotecas y los modelos se reinstalan a mano.
 - Cometa no descarga modelos. Los pesos se obtienen de sus proyectos de origen y se exportan a ONNX a mano (ver [MODELO-REGISTRO.md](MODELO-REGISTRO.md)).

@@ -1,41 +1,44 @@
 # Guía de uso de la interfaz
 
-Esta guía recorre la pantalla de Cometa, el menú, los atajos y el mando. Para el primer vuelo, mira [primer-vuelo.md](primer-vuelo.md); para instalar, [instalar.md](instalar.md).
+Esta guía muestra la interfaz en desarrollo. En la versión 0.5.0 publicada, los ajustes están en una sola página. Consulta también las guías de [instalación](instalar.md) y [primer vuelo](primer-vuelo.md).
 
-Cometa arranca siempre en SEGURO (la única excepción es `--demo`, que no tiene dron): no envía sticks al dron hasta que lo armas tú. El estado no se recuerda entre sesiones.
+Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
 ## Anatomía de la pantalla
 
+### Inicio
+
+**Conectar** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md).
+
+![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/inicio.jpg)
+
 ### Barra superior
 
-De izquierda a derecha:
+- Junto al nombre aparece el tipo de sesión. **DEMO** identifica la simulación.
+- Pulsa el estado del enlace para abrir **Conexión**. A continuación verás el tiempo de vuelo y los satélites.
+- Pulsa el modo de vuelo o usa **Tab** para alternar entre **NORMAL** y **SPORT**.
+- El estado de control indica **SEGURO**, **ARMADO**, **SIN ENLACE** o **SIMULADO**. La batería muestra el porcentaje y, si hay espacio, el voltaje.
+- **Registro** (F3) muestra el recuento de errores nuevos. El primer error nuevo abre el registro.
+- **Menú** (M) abre y cierra las pestañas. Cuando aparece **Novedad**, púlsalo para ver la actualización en **Ajustes › Sistema**.
 
-- **Cometa** y la insignia de la sesión (DEMO, DJI NEO, ELRS, BETAFLIGHT, MAVLINK o SIN DRON).
-- Chip de **enlace**, con la salud del enlace debajo.
-- **VUELO mm:ss**: cronómetro de vuelo.
-- Chip de **GPS** (`N sat`).
-- Chip de modo **NORMAL / SPORT**. Un clic alterna; el atajo es Tab.
-- Chip de **SEGURO / ARMADO / SIN ENLACE / SIMULADO**.
-- **Batería** (% y voltios).
-- **REGISTRO** (F3). Pasa a «N ERRORES» cuando hay errores nuevos. Al primer error nuevo Cometa abre sola la pestaña Registro.
-- **MENÚ** (M). Muestra «M · NUEVA» si hay una actualización; con una disponible, el primer clic abre AJUSTES.
+Por debajo de 1160 px de ancho, la barra compacta los indicadores. Esta captura usa telemetría simulada y un paisaje generado con IA.
 
-Por debajo de 1180 px de ancho la barra se compacta.
+![Cabina en modo demo con controles laterales, horizonte, rumbo y telemetría](img/hud.jpg)
 
 ### Raíl izquierdo: VUELO
 
-De arriba abajo:
+En el enlace Wi-Fi verás estos controles de arriba abajo.
 
 | Control | Qué hace |
 |---|---|
 | **SEGURO / ARMADO** | Alterna el modo solo vídeo. Subtítulos: «toca para armar», «mandos activos», «sin enlace», «simulado». |
 | **DESPEGAR** (Y · T) | Despega. Mientras vuelas se sustituye por el panel verde «En vuelo». |
 | **VOLVER A CASA** (RTH) | Solo con botón en pantalla, sin tecla ni botón de mando. Pide confirmación («VOLVER Y ATERRIZAR»). |
-| **VISIÓN** | Cubo que activa o desactiva la detección y muestra cuántos modelos hay. |
+| **Visión** | Activa o desactiva la detección e indica si está simulada, falta un motor o hay modelos activos. |
 | **ATERRIZAR** (B · L) | Descenso con el acelerador al mínimo. |
 | **ATERRIZAR YA** (MANTENER 1 s) | Aterrizaje forzado. Solo está activo con los motores en marcha. |
 
-Si el alto útil del raíl baja de 520 px (ventanas de unos 600-700 px), se compacta y pierde los subtítulos.
+Con poco espacio se ocultan algunos subtítulos. Si un mensaje de prevuelo ocupa varias líneas, desplaza la parte superior del raíl. Los dos botones de aterrizaje permanecen fijos abajo.
 
 **DESPEGAR** se niega si no hay enlace, si SEGURO está puesto, o mientras el mando espera neutro («CENTRA STICKS Y SUELTA BOTONES durante 0,25 s»). También se niega con la batería en o por debajo del umbral de aterrizaje automático, con el enlace degradado y sin mando XInput conectado (el teclado mueve los sticks, pero no permite despegar). Si lo único que falta es el GPS o el punto de casa, pide confirmación («¿DESPEGAR SIN GPS?»); esa confirmación vale solo para la sesión y no se guarda. El botón Y del mando **nunca** despega sin GPS: ahí hay que usar la pantalla.
 
@@ -45,19 +48,21 @@ Si el alto útil del raíl baja de 520 px (ventanas de unos 600-700 px), se comp
 
 ### Raíl derecho: CÁMARA
 
+Los controles disponibles dependen del enlace activo.
+
 - **FOTO** (A · P).
-- **REC** (X · R). Mientras graba pasa a **STOP** con un cronómetro.
+- **Grabar** (X · R). Durante la grabación cambia a **Parar** y muestra el tiempo transcurrido.
 - **GIMBAL +N°**: deslizador entre -90° y +10°, y botones **0°** y **−90°**; con el dron en tierra el gimbal no se mueve.
 
 ### Telemetría inferior
 
-Franja con ALTITUD, VELOCIDAD, VERTICAL, DISTANCIA, RUMBO y GPS, más el bloque de sticks.
+Junto al indicador de los sticks aparecen altitud, velocidad, velocidad vertical, distancia, rumbo y GPS. Una raya indica que falta la lectura. El punto cardinal se muestra junto a **RUMBO** y **GPS · HOME** indica que hay un punto de origen fijado.
 
 ### HUD sobre el vídeo
 
 - Chip superior con `{alto}p · salud del enlace`, y un chip de estado: ATERRIZANDO, ATERR. FORZADO, VOLVIENDO o DESPEGANDO.
 - Chip **REC mm:ss** parpadeante mientras grabas.
-- Chip ámbar **VISIÓN · {modelo}** cuando la detección está activa.
+- Indicador ámbar **VISIÓN · {modelo}** al activar la detección. En simulación dice **VISIÓN · DEMO**.
 - Cinta de rumbo y horizonte artificial.
 - Alertas de vuelo (batería, enlace, necesidad de neutro, rechazo de despegue), que se repintan incluso con el menú abierto.
 - Si el vídeo se detiene más de 1,5 s, una banda roja dice «Vídeo detenido · pulsa K para recuperarlo».
@@ -78,21 +83,25 @@ Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1�
 | SISTEMA | Ajustes | F6 |
 | SISTEMA | Asistente | F7 |
 
-El orden de las teclas sigue el de la barra lateral, no el orden interno del código. F2 es Visión, no Ajustes.
+La cabecera y **Cerrar** permanecen visibles mientras desplazas el contenido. Con el mando, usa la cruceta hacia arriba o abajo para cambiar de pestaña y hacia la izquierda para cerrar el menú.
 
 ### Conexión (F1)
 
 ![Pestaña Conexión](img/conexion.jpg)
 
-Selector de marca con cuatro opciones:
+El selector distingue cuatro enlaces. En la demo verás una lista de comprobación simulada. Para establecer una conexión física, arranca Cometa sin `--demo`.
 
 - **DJI Neo (Wi-Fi)**: la única verificada en campo. Botón principal **CONECTAR POR BLUETOOTH**, más DESCONECTAR, REEMPAREJAR y una lista de comprobación. Un bloque plegado «Conexión manual (Wi-Fi)» ofrece SSID y CLAVE y los botones **WI-FI + UDP** y **SOLO UDP**.
 - **ELRS (CRSF)**: **CONECTAR ELRS** sobre un puerto serie (baudios 400k o 921k, canal de armado CH5 a CH8), más la sección de capturadora HDMI. Está implementado pero no se ha probado con hardware real. Solo envía sticks y telemetría: no despega ni aterriza (se arma con el canal AUX), no tiene vídeo propio, RTH ni REC.
-- **Betaflight** y **MAVLink**: marcados «próximamente». Los drivers existen en el código, pero no se pueden conectar desde la aplicación.
+- **Betaflight** y **MAVLink**: marcados «En desarrollo». Los drivers existen en el código, pero no se pueden conectar desde la aplicación.
 
-Sin vídeo, una tarjeta de conexión se dibuja sobre el centro de la pantalla.
+En **Ajustes › Enlaces** y en la ficha ELRS, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
+
+Durante una sesión ELRS, la cabina muestra el estado de **SEGURO** fijado al conectar y ofrece acceso al vídeo externo por HDMI. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. Este enlace carece de aterrizaje automático. Consulta los [límites de ELRS](DRIVERS.md#elrs--crsf).
 
 ### Visión (F2)
+
+![Selección de modos y motores de Visión](img/vision-ajustes.jpg)
 
 Detección en directo sobre el vídeo. **Experimental y apagada por defecto**; informa, nunca toca el vuelo. Al activarla desde esta pestaña sale el aviso «YOLO experimental: revisa cada aviso».
 
@@ -108,7 +117,9 @@ La release no incluye modelos ni las DLL de ONNX Runtime y DirectML: las DLL van
 
 ![Pestaña Registro](img/registro.jpg)
 
-Visor del registro de la sesión con filtros **TODOS / INFO / AVISOS / ERRORES**, desplazamiento automático al final y cuatro botones:
+Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer** borra la búsqueda y devuelve el filtro a **Todos**.
+
+**Copiar** y **Guardar** incluyen el diagnóstico completo aunque hayas filtrado la vista. Revisa su contenido antes de compartirlo.
 
 - **COPIAR**: al portapapeles.
 - **GUARDAR**: un `.txt` de diagnóstico.
@@ -121,13 +132,17 @@ Visor del registro de la sesión con filtros **TODOS / INFO / AVISOS / ERRORES**
 
 Visor de la telemetría de un vuelo. **No reproduce vídeo** ni dibuja la ruta en un mapa.
 
-- **ABRIR CSV…** carga un CSV y dibuja tres gráficas: Altitud (m), Batería (%) y Enlace (ms), con máximo y mínimo.
+- **Abrir CSV…** muestra la duración, el número de muestras y las gráficas de altitud, batería y antigüedad de los datos del enlace. Mueve el cursor por una gráfica para comparar el mismo instante en las demás. La captura usa 80 segundos de telemetría simulada.
 - **Vuelos guardados**: lista de la carpeta de vuelos (hasta 40). Los CSV tienen botón **VER**; los MP4 solo se listan. **ABRIR CARPETA** abre el explorador.
 - **Avistamientos de la sesión**: una línea por avistamiento (`#NNN · hora · conf 0.xx · lat, lon (o sin GPS) · origen`). Es una lista de texto, sin miniaturas.
 
-Para que haya datos que revisar, activa **Telemetría CSV** en AJUSTES (ver más abajo).
+Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › Vídeo**. Cuando la lista está vacía, **Configurar CSV** te lleva a esa categoría.
 
 ### Mando (F5)
+
+![Diagnóstico del mando y asignación de los controles](img/mando.jpg)
+
+La asignación refleja el modo elegido y el enlace activo. En modo 1, el enlace Wi-Fi intercambia ambos sticks y CRSF intercambia los ejes verticales.
 
 Muestra «Mando conectado · XInput N» o «Sin mando», un bloque plegable de diagnóstico y la asignación de botones. Recuerda que en SEGURO los sticks no se envían. Avisa de que los botones traseros de la Legion Go (Y1 a Y3, M2, M3) y la rueda no llegan por XInput. En Windows avisa «MANDO MUDO» si los sticks se mueven por HID pero XInput llega a cero, y si Steam está abierto muestra un recuadro con **CERRAR STEAM**. Legion Space no se detecta.
 
@@ -135,18 +150,16 @@ Muestra «Mando conectado · XInput N» o «Sin mando», un bloque plegable de d
 
 ![Pestaña Ajustes](img/ajustes.jpg)
 
-Tiene un buscador («Buscar: ganancia, batería, geocerca…») que ignora acentos y exige que coincidan todas las palabras; el botón **LIMPIAR** vuelve a mostrar todo. Grupos, en orden:
+**Buscar en todos los ajustes** acepta varias palabras en cualquier orden e ignora las tildes. Por ejemplo, `version diagnostico` encuentra **Acerca de**. Pulsa **Limpiar** para volver a la categoría anterior o elige otra para ir directamente a ella.
 
-1. **Perfiles de vuelo**.
-2. **Respuesta de los sticks**: ganancia, expo, zona muerta, modo 1 o 2, inversión de ejes.
-3. **Seguridad**.
-4. **Vídeo y grabación**.
-5. **ELRS/CRSF**.
-6. **Vídeo externo (capturadora)**.
-7. **Actualizaciones**.
-8. **Acerca de**.
-9. **Atajos de teclado**, con **Sesión** (**SALIR DE COMETA**, **CARPETA DE LOGS**).
-10. **Modo demo**: solo aparece si arrancas con `--demo`.
+| Categoría | Contenido |
+|---|---|
+| **Vuelo** | Perfiles, ganancia, expo, zona muerta, modo de sticks e inversión de ejes |
+| **Seguridad** | Batería, geocerca, GPS y modo seguro |
+| **Vídeo** | HUD, grabación, telemetría CSV y fuente de vídeo si se inició con `--demo` |
+| **Enlaces** | Puerto serie ELRS/CRSF y capturadora HDMI |
+| **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
+| **Atajos** | Teclado, cruceta y controles de sesión para salir o abrir la carpeta de registros |
 
 Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
@@ -170,6 +183,8 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 ### Asistente (F7)
 
+![Selección de proveedor local y servicios externos del Asistente](img/asistente.jpg)
+
 Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herramientas y no puede actuar sobre el vuelo.**
 
 - Proveedores: OpenAI, Anthropic, Ollama (local, sin clave), QDivZero y NaN builders. Hasta que configures uno, la pestaña muestra el formulario de configuración. El modelo se elige de la lista que devuelve el proveedor (botón RECARGAR) o se escribe a mano; no hay modelo por defecto.
@@ -179,12 +194,14 @@ Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herrami
 
 ## Atajos de teclado
 
+La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** para ver las acciones de esa sesión.
+
 | Tecla | Acción |
 |---|---|
 | T | DESPEGAR |
 | L | ATERRIZAR |
 | F (mantener 1 s) | ATERRIZAR YA |
-| R | REC / STOP |
+| R | Grabar / Parar |
 | P | FOTO |
 | K | Pedir un fotograma clave (recupera el vídeo detenido) |
 | H | Ocultar o mostrar cinta de rumbo y horizonte |
@@ -196,7 +213,7 @@ Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herrami
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
-Si no hay mando, el teclado sustituye a los sticks: **W/S** acelerador, **A/D** guiñada, **flechas** cabeceo y alabeo, **Q/E** gimbal. Las teclas siguen el Modo 2 aunque elijas Modo 1, y sin mando conectado DESPEGAR sigue bloqueado por el prevuelo. Esta asignación no aparece en la hoja de atajos de AJUSTES. Esa hoja lista ↑ ↓ y ← como navegación del menú, pero son eventos de la cruceta del mando, no teclas.
+Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del stick izquierdo. Las **flechas** corresponden al derecho y **Q/E** al gimbal. El prevuelo sigue bloqueando el despegue sin mando. En **Ajustes › Atajos** se distinguen los controles de teclado de la navegación con la cruceta.
 
 ## Mando
 
@@ -214,7 +231,7 @@ Mapa para un mando XInput (probado en la Legion Go). Sticks en Modo 2; el Modo 1
 | Vista / Back (mantener 1 s) | ATERRIZAR YA |
 | Menú / Start | Alternar SPORT |
 | A | FOTO |
-| X | REC / STOP |
+| X | Grabar / Parar |
 | Cruceta arriba/abajo (con el menú abierto) | Cambiar de pestaña |
 | Cruceta izquierda (con el menú abierto) | Cerrar el menú |
 
@@ -229,7 +246,7 @@ A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, o tras
 
 ## Perfiles de vuelo
 
-En AJUSTES › **Perfiles de vuelo** hay tres perfiles predefinidos (se pueden sobrescribir guardando con el mismo nombre):
+En **Ajustes › Vuelo › Perfiles de vuelo** hay tres perfiles predefinidos (se pueden sobrescribir guardando con el mismo nombre):
 
 | Perfil | Ganancia / expo | Batería | Geocerca | Aterrizaje por geocerca |
 |---|---|---|---|---|
@@ -241,9 +258,9 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-Se activa solo desde la línea de comandos, con `cometa.exe --demo`; no hay forma de llegar desde la interfaz. Simula una sesión sin dron: telemetría sintética, un patrón de vídeo animado y una detección falsa. Arranca **sin** SEGURO (no hay dron que proteger), con el aviso «DEMO: sesión simulada (sin dron)» y el chip de enlace en ámbar.
+Se activa solo desde la línea de comandos, con `cometa.exe --demo`; no hay forma de llegar desde la interfaz. Simula una sesión sin dron: telemetría sintética, un patrón de vídeo animado y una detección falsa. Arranca **sin** SEGURO (no hay dron que proteger), con **DEMO** junto al nombre de la app y **Sesión simulada** en ámbar.
 
-En AJUSTES aparece el grupo **Modo demo** con **ELEGIR VÍDEO…** (mp4, mkv, mov, hevc, webm) para reproducir un archivo en bucle, y **QUITAR** para volver al patrón. En demo, REC no graba nada aunque el chip aparezca. No sirve para validar la ruta de vídeo real del dron.
+En **Ajustes › Vídeo** aparece el grupo **Modo demo** con **ELEGIR VÍDEO…** (mp4, mkv, mov, hevc, webm) para reproducir un archivo en bucle, y **QUITAR** para volver al patrón. En la demo, el indicador REC es simulado y no se guarda un vídeo. No sirve para validar la ruta de vídeo real del dron.
 
 ## Informe de vuelo
 

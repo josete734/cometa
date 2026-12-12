@@ -28,7 +28,7 @@ Respuestas basadas en el código de Cometa 0.5.0. Para el primer vuelo, ve a [pr
 
 - **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado.
 - **ELRS / CRSF (por serie):** se puede conectar desde CONEXIÓN, pero **no se ha probado con hardware real**. Solo envía sticks y recibe telemetría: no despega ni aterriza por comando (se arma con el AUX del mando), ni tiene vídeo propio, RTH, geocerca o aterrizaje por batería.
-- **Betaflight y MAVLink:** los drivers existen en el código, pero la app los muestra como «próximamente» y no se pueden conectar.
+- **Betaflight y MAVLink:** los drivers existen en el código, pero la app los muestra como «En desarrollo» y no se pueden conectar.
 
 Más detalle en [DRIVERS.md](DRIVERS.md).
 
@@ -36,10 +36,10 @@ Más detalle en [DRIVERS.md](DRIVERS.md).
 
 Para volar, no. El enlace con el Neo es Bluetooth más Wi-Fi directo con el dron. Internet solo se usa en:
 
-- **Buscar actualizaciones** (al arrancar, desactivable en AJUSTES › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
+- **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
 - **ASISTENTE** con OpenAI, Anthropic, QDivZero o NaN builders: envía telemetría, la posición redondeada a ~100 m, el último informe de vuelo y los últimos avistamientos. Con Ollama (local) no sale nada del equipo.
 
-Las novedades y las licencias de AJUSTES › Acerca de van dentro del ejecutable y se leen sin conexión.
+Las novedades y las licencias de Ajustes › Sistema › Acerca de van dentro del ejecutable y se leen sin conexión.
 
 ## 3. Windows SmartScreen bloquea el ejecutable
 
@@ -64,7 +64,7 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 ## 6. No hay vídeo o la pantalla está en negro
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
-- **Nunca llega vídeo:** comprueba que la release incluye solo `cometa.exe`. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En AJUSTES › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
+- **Nunca llega vídeo:** comprueba que la release incluye solo `cometa.exe`. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
 - **Enlace degradado:** el chip del HUD muestra latencia, Hz y fps. Con calidad MALO se bloquea el despegue.
 - **Arranque en frío** (dron en modo SDR, sin vídeo ni telemetría): la conmutación Wi-Fi está implementada pero **no se ha probado con el dron real**.
 
@@ -91,11 +91,11 @@ Por defecto el despegue exige 12 satélites estables durante 10 s (ajustable en 
 
 Se rechaza, con un aviso, por alguno de estos motivos:
 
-sin enlace o sin OSD reciente, mando esperando neutral, SEGURO activo, sin conectar con el dron, batería en el límite, sin punto de casa, pocos satélites o GPS inestable, enlace degradado, o sin mando (conecta uno XInput o usa el teclado). Lee el texto del aviso: dice cuál es.
+sin enlace o sin OSD reciente, mando esperando neutral, SEGURO activo, sin conectar con el dron, batería en el límite, sin punto de casa, pocos satélites o GPS inestable, enlace degradado, o sin mando XInput. El teclado permite mover los ejes, pero el prevuelo de la interfaz sigue exigiendo mando.
 
 ## 10. Al buscar actualizaciones sale «GitHub limita las consultas»
 
-GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en torno a 60 por hora). Espera un rato y vuelve a pulsar BUSCAR en AJUSTES › Actualizaciones. Si no tienes red, el mensaje es «sin conexión con GitHub». Puedes evitar la consulta automática desactivando «Buscar al arrancar».
+GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en torno a 60 por hora). Espera un rato y vuelve a pulsar BUSCAR en Ajustes › Sistema › Actualizaciones. Si no tienes red, el mensaje es «sin conexión con GitHub». Puedes evitar la consulta automática desactivando «Buscar al arrancar».
 
 ## 11. No puedo actualizar con el dron conectado
 
@@ -116,12 +116,12 @@ En la carpeta de configuración (pregunta 12):
 - `cometa.log`: se rota a `cometa.log.1` al pasar de 5 MB.
 - `crash.log`: lo escribe el gestor de pánicos (versión, hilo y backtrace). Pasa a `crash.log.1` a partir de 1 MB.
 
-AJUSTES › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi en el log (sí aparecen el SSID y la MAC del dron).
+Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi en el log (sí aparecen el SSID y la MAC del dron).
 
 ## 14. ¿Cómo copio un diagnóstico para pedir ayuda?
 
-- AJUSTES › Acerca de › **COPIAR DIAGNÓSTICO**: versión, entorno y librerías, estado de la sesión, ajustes y las últimas 800 líneas del registro. Solo se sustituye tu carpeta de usuario; el resto (SSID del dron, MAC, estado de vuelo) va tal cual: revísalo antes de publicarlo.
-- REGISTRO (F3): **COPIAR** al portapapeles o **GUARDAR** un `.txt`. Filtra por ERRORES o AVISOS si el registro es largo.
+- Ajustes › Sistema › Acerca de › **COPIAR DIAGNÓSTICO**: versión, entorno y librerías, estado de la sesión, ajustes y las últimas 800 líneas del registro. Solo se sustituye tu carpeta de usuario; el resto (SSID del dron, MAC, estado de vuelo) va tal cual: revísalo antes de publicarlo.
+- REGISTRO (F3): **COPIAR** al portapapeles o **GUARDAR** un `.txt`. La búsqueda y los filtros solo afectan a la vista. Copiar y Guardar incluyen el diagnóstico completo.
 
 Adjúntalo al abrir una incidencia, junto con el `crash.log` si existe. Revisa el texto antes de publicarlo.
 

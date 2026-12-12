@@ -19,7 +19,7 @@ docs/                 documentación
 ```
 
 - **`crates/core`** no depende de la UI. Contiene los protocolos (BLE, Wi-Fi, SWUDP, DUML), el motor de sesión del DJI Neo, vídeo, detección, ajustes y los demás drivers.
-- **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `forest_cli`, `format`, `hud`, `main`, `menu`, `single_instance`, `theme`, `widgets`.
+- **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `forest_cli`, `format`, `hud`, `main`, `menu`, `single_instance`, `theme`, `widgets`.
 - **`port-base/`** guarda el código Python de ally-neo (la app anterior, versión 1.7.2) con su commit base en `port-base/BASE_COMMIT.txt`. No forma parte del workspace ni de la compilación. Sirve de referencia (los módulos de `core` son ports de `ally_neo/*.py` (formato de cable verificado contra el dron y capturas reales) y han evolucionado desde entonces, con módulos nuevos sin original en Python) y de fuente de fixtures para los tests. Su README describe la app Python, no Cometa.
 - Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
 - No hay `rust-version` (MSRV) declarado; el CI usa la toolchain `stable`.
@@ -37,7 +37,7 @@ docs/                 documentación
 | `drivers/neo_firefight` | Banco `--firefight`: casos de failsafe contra el motor real |
 | `drivers/neo_flight_report` | Informe de vuelo `informe-*.md` al parar la sesión |
 | `drivers/crsf`, `crsf` | ELRS/CRSF por puerto serie (sticks por canales, telemetría) |
-| `drivers/betaflight*`, `drivers/mavlink` | Drivers MSP y MAVLink: existen y se prueban contra mocks, pero la UI los marca «próximamente» |
+| `drivers/betaflight*`, `drivers/mavlink` | Drivers MSP y MAVLink: existen y se prueban contra mocks, pero la UI los marca «En desarrollo» |
 | `drivers/capture` | Vídeo externo por capturadora HDMI-USB (ffmpeg) |
 | `drivers/test_driver` | Driver de banca sobre la sesión real con loopback UDP |
 | `driver` | Traits `DroneDriver` / `DriverSession` y `Capabilities` |
@@ -66,7 +66,8 @@ docs/                 documentación
 | `cli` | Parseo manual de argumentos (sin `clap`) |
 | `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
 | `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
-| `menu` | Las 7 pestañas del MENÚ y AJUSTES |
+| `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
+| `menu` | Siete pestañas, las seis categorías de Ajustes y las búsquedas de ajustes y registro |
 | `hud`, `format`, `widgets`, `theme` | HUD sobre el vídeo, textos y reglas de aviso, componentes, tokens de diseño (fuente Geist embebida) |
 | `chat` | Estado del ASISTENTE |
 | `forest_cli` | Subcomando `cometa forest analizar` |
@@ -118,7 +119,7 @@ La UI y el motor no comparten estado mutable salvo dos puntos estrechos:
 Consecuencias para quien programe:
 
 - La puerta de despegue se evalúa **dos veces**: en la UI (`format.rs`, `preflight_block_with_options`) para dar el motivo al piloto, y en el motor, que revalida batería y GPS. Las dos no son idénticas: la UI exige además punto de casa, mando conectado y enlace no degradado; el motor aplica batería y GPS (umbral y racha configurados, `gps_takeoff_refusal`) pero no mira home ni mando. El botón Y usa `gps_refusal_ignoring_mode`: sin GPS nunca despega, aunque VUELO SIN GPS esté activo. Ante un cambio, revisar ambas.
-- Los drivers implementan `DroneDriver` / `DriverSession`. Solo la sesión del Neo sobrescribe los métodos opcionales del trait (`set_dry`, `set_gain`, `set_safety`, `set_control_profile`, `set_gps_gate`, `set_allow_no_gps_flight`, `set_ui_modal`, `set_telemetry_csv`, `set_record_path`…); las demás usan los métodos por defecto, que no hacen nada. `CrsfSession` tiene un `set_dry` propio fuera del trait que el controlador no puede llamar a través de `dyn DriverSession`. Hoy esto significa que, tras conectar ELRS, cambiar SEGURO o la ganancia no llega al driver CRSF: la sesión conserva el valor con el que se creó. Está pendiente de corregir.
+- Los drivers implementan `DroneDriver` / `DriverSession`. Solo la sesión del Neo sobrescribe los métodos opcionales del trait (`set_dry`, `set_gain`, `set_safety`, `set_control_profile`, `set_gps_gate`, `set_allow_no_gps_flight`, `set_ui_modal`, `set_telemetry_csv`, `set_record_path`…); las demás usan los métodos por defecto, que no hacen nada. `CrsfSession` tiene un `set_dry` propio fuera del trait que el controlador no puede llamar a través de `dyn DriverSession`. Por eso la cabina muestra el valor de SEGURO de la sesión ELRS en modo de solo lectura y avisa de que los cambios de ganancia o de perfil no se aplican en caliente.
 - El controlador crea la sesión del Neo directamente (`launch_session`); `NeoDriver` y `TestDriver` existen pero la app no pasa por ellos. Solo `CrsfDriver` se instancia desde la app.
 
 ## 5. Flujo de conexión: BLE → Wi-Fi → UDP/DUML → vídeo
@@ -141,7 +142,7 @@ Variantes:
 - **Conexión manual** («WI-FI + UDP» con SSID y clave, o «SOLO UDP»), y `--no-wifi` para gestionar la red a mano.
 - **Reintento en frío** (hasta 2 veces, con 2 s de espera) si el dron arranca en modo SDR sin vídeo ni telemetría. El motor intenta negociar la conmutación Wi-Fi WLM paso a paso (`0x07/0x93`, `0x51/0x1C`, `0x51/0x41`, `0x51/02→08→06`). **Experimental:** no se ha probado con el dron real.
 - **ELRS/CRSF** no usa BLE ni Wi-Fi: `ConnectKind::Crsf` abre el puerto serie y crea un `CrsfDriver`. Sin reintento en frío.
-- **Betaflight y MAVLink**: los drivers existen en `core`, pero no hay ruta de conexión desde la app (la UI muestra «próximamente»). Los ajustes `mavlink_endpoint` y `betaflight_serial` se guardan, pero ningún código de conexión los usa.
+- **Betaflight y MAVLink**: los drivers existen en `core`, pero no hay ruta de conexión desde la app (la UI muestra «En desarrollo»). Los ajustes `mavlink_endpoint` y `betaflight_serial` se guardan, pero ningún código de conexión los usa.
 
 ## 6. Ruta de decodificación
 

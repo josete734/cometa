@@ -139,7 +139,7 @@ Estado actual, para que sepas de dónde partes:
 
 - **DJI Neo**: el único en el camino real de vuelo. El controlador crea su sesión directamente.
 - **ELRS/CRSF**: conectable desde CONEXIÓN, sin verificar con hardware real, sin despegue/aterrizaje por comando, sin vídeo ni RTH.
-- **Betaflight (MSP)** y **MAVLink**: existen en `core`, con tests contra simuladores en proceso, pero la interfaz los muestra como "próximamente" y no hay ruta para conectarlos. Terminar de integrarlos es una contribución bienvenida.
+- **Betaflight (MSP)** y **MAVLink**: existen en `core`, con tests contra simuladores en proceso, pero la interfaz los muestra como “En desarrollo” y no hay ruta para conectarlos. Terminar de integrarlos es una contribución bienvenida.
 
 Para proponer un driver, abre primero un issue con:
 

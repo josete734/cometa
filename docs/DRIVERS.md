@@ -83,14 +83,14 @@ Se conecta hoy desde CONEXIÓN › ELRS con el botón CONECTAR ELRS, pero **no s
 
 **Límites**:
 
-- ATERRIZAR sí actúa: deja el gas al mínimo (`land_hold`) hasta cerrar la sesión; no hay forma de cancelarlo sin reconectar. No es un aterrizaje del dron.
+- **Gas mínimo** (L) mantiene el gas al mínimo (`land_hold`) hasta cerrar la sesión. CRSF carece de aterrizaje automático.
 - DESPEGAR no despega: devuelve «CRSF no puede despegar: arma con el AUX del modelo o el interruptor del mando». El armado va por el canal AUX.
 - No hay RTH, geocerca ni aterrizaje automático por batería.
 - Si el módulo no emite durante 500 ms, la etapa pasa a «esperando tramas del módulo». A los 3 s sin tramas la sesión termina con error «El módulo CRSF no responde (¿USB desconectado?)». Al salir se escribe una última trama con ejes centrados y ARM abajo.
 - REC no graba en sesiones CRSF (no implementan `set_record_path`). FOTO sí funciona sobre vídeo externo.
 - El informe de vuelo `.md` solo lo escribe el motor del Neo.
 
-**Aviso conocido sobre SEGURO**: solo la sesión del Neo implementa `set_dry`, `set_gain`, `set_control_profile` y `set_safety` a través del contrato `DriverSession`. La sesión CRSF no, así que tocar SEGURO o la ganancia después de conectar no cambia nada en el driver: La sesión CRSF toma el estado de SEGURO que tenga la app al pulsar CONECTAR ELRS y no lo vuelve a leer. Si estaba activo, quitarlo después no envía sticks. Si estaba apagado, ARM sube desde el primer tick y reactivarlo no lo baja. El indicador SEGURO de la interfaz sigue el valor de la app, no el del driver.
+**SEGURO en una sesión ELRS**. El controlador lee el estado al abrir la conexión y lo conserva durante la sesión. La barra y el panel lateral muestran ese valor sin interruptor. La ganancia y el perfil tampoco se actualizan en caliente. La interfaz de la versión publicada 0.5.0 permitía cambiar el indicador local sin cambiar el estado del controlador.
 
 **Tests**: 6 unitarios en `drivers/crsf.rs`, 9 en `crsf.rs` y 4 de integración en `tests/crsf_sim.rs` (módulo simulado sobre un par de sockets Unix; solo se ejecutan en Unix). No existe prueba con un ELRS real.
 
@@ -98,7 +98,7 @@ Se conecta hoy desde CONEXIÓN › ELRS con el botón CONECTAR ELRS, pero **no s
 
 Para ver el vídeo de un receptor analógico o digital a través de una capturadora USB (UVC). No es un driver de vuelo: solo trae imagen.
 
-- Se abre desde el panel ELRS de CONEXIÓN o buscando «capturadora» en AJUSTES. BUSCAR lista los dispositivos (`dshow` en Windows, `avfoundation` en macOS, `v4l2` en Linux).
+- Se abre desde **Conexión › ELRS** o **Ajustes › Enlaces**. La lista se carga en segundo plano y **Buscar** la actualiza (`dshow` en Windows, `avfoundation` en macOS, `v4l2` en Linux).
 - Prueba 1920×1080@60, 1920×1080@30 y 1280×720@60; si la apertura falla, reintenta cada ~2 s. Si el dispositivo desaparece con la captura ya abierta, no se reabre sola: hay que cerrar y abrir de nuevo el vídeo externo.
 - Los fotogramas van al mismo hueco de vídeo que el decodificador, así que el HUD y la detección de VISIÓN funcionan encima. FOTO guarda el último fotograma mostrado, a resolución de pantalla (con aviso «resolución de pantalla»), tras esperar hasta 2 s a un fotograma nativo de la sesión, si la hay.
 - REC no graba este vídeo: solo graba el flujo HEVC de una sesión del Neo.
@@ -107,7 +107,7 @@ Para ver el vídeo de un receptor analógico o digital a través de una capturad
 
 ## Betaflight (MSP) — no cableado a la UI
 
-El driver existe en `cometa-core` (`drivers/betaflight.rs`), pero en CONEXIÓN la ficha dice «próximamente» y no hay botón de conexión, puerto ni campo alguno. La app no lo instancia.
+El driver existe en `cometa-core` (`drivers/betaflight.rs`), pero en CONEXIÓN la ficha dice «En desarrollo» y no hay botón de conexión, puerto ni campo alguno. La app no lo instancia.
 
 - **Enlace**: USB serie a 115 200 baudios.
 - **Protocolo**: MSP. Handshake `API_VERSION` → `FC_VARIANT` → `FC_VERSION`, con v2 y caída a v1.
@@ -119,7 +119,7 @@ El driver existe en `cometa-core` (`drivers/betaflight.rs`), pero en CONEXIÓN l
 
 ## MAVLink (ArduPilot / PX4) — no cableado a la UI
 
-El driver existe (`drivers/mavlink.rs`), pero la ficha de CONEXIÓN dice «próximamente» y no hay camino para conectarlo: ni variante en el controlador, ni indicador de línea de órdenes. El ajuste `mavlink_endpoint` (`udpin:127.0.0.1:14550` por defecto) no lo lee nadie.
+El driver existe (`drivers/mavlink.rs`), pero la ficha de CONEXIÓN dice «En desarrollo» y no hay camino para conectarlo: ni variante en el controlador, ni indicador de línea de órdenes. El ajuste `mavlink_endpoint` (`udpin:127.0.0.1:14550` por defecto) no lo lee nadie.
 
 - **Enlace**: UDP, endpoint configurable en el driver.
 - **Lazo**: tick de 50 ms; HEARTBEAT de la estación a 1 Hz, solo con el enlace vivo; `MANUAL_CONTROL` con intervalo mínimo de 50 ms (hasta ~20 Hz; el comentario del código dice ~10 Hz y está desfasado); enlace perdido a los 4 s sin telemetría; espera de `COMMAND_ACK` de 3 s.
@@ -134,7 +134,7 @@ Betaflight y MAVLink en la interfaz son una fase planificada, no una promesa de 
 
 1. Pruebas en banco con hardware real (controladora de vuelo por USB con las hélices quitadas; ArduPilot SITL), antes de tocar la UI.
 2. Corregir lo anotado arriba: SEGURO y ganancia en las sesiones que no son del Neo, y el comportamiento de `MANUAL_CONTROL` en SEGURO.
-3. Cablear `ConnectKind`, el controlador y el panel de CONEXIÓN, y solo entonces retirar el «próximamente».
+3. Cablear `ConnectKind`, el controlador y el panel de CONEXIÓN, y solo entonces retirar el «En desarrollo».
 4. Verificar ELRS con un módulo real antes de llamarlo verificado.
 
 Hasta entonces, la única vía verificada para volar es el DJI Neo. ELRS se puede conectar, pero no se ha probado con un módulo real y SEGURO no actúa en mitad de la sesión: no lo uses con un aparato armado ni con hélices montadas. El historial de cambios está en [CHANGELOG.md](../CHANGELOG.md).

@@ -5,7 +5,33 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ## Sin publicar
 
-- La barra superior identifica la demo como DEMO y las conexiones CRSF como ELRS.
+### Interfaz
+
+- Nueva pantalla de inicio con conexión automática y acceso a los demás enlaces.
+- Cabina en negro y grafito con controles táctiles, unidades junto a cada cifra
+  y avisos visibles al abrir el menú. La barra identifica la demo como DEMO
+  y las conexiones CRSF como ELRS.
+- Navegación con F1…F7 y seis categorías en Ajustes. La búsqueda funciona
+  entre categorías e ignora las tildes. Las novedades están en Ajustes › Sistema.
+- Registro permite buscar por hora o mensaje y combinarlo con el nivel mínimo.
+  Replay muestra duración, muestras y un cursor de tiempo común a las gráficas.
+- Mando refleja cómo asigna los sticks cada enlace. El Asistente distingue
+  entre Ollama local y los proveedores externos antes de elegir modelo.
+
+### Corregido
+
+- Arranque sin conexión en compilaciones de depuración y recortes de los
+  botones de recuperación en la ventana de 960 × 600.
+- Los textos largos de conexión y prevuelo se desplazan sin mover las
+  acciones de recuperación ni los botones de aterrizaje.
+- Los avisos de GPS muestran el tiempo configurado. El aviso por falta de
+  mando ya indica el requisito de XInput.
+- ELRS muestra la telemetría y el estado de SEGURO fijado al conectar,
+  sin proponer una recuperación por Wi-Fi. Se identifica como **Gas mínimo**
+  la acción de la tecla L en ese enlace.
+- La búsqueda de puertos y capturadoras se ejecuta en segundo plano y
+  conserva los resultados vacíos hasta que se pulse Buscar. Cuando hay varios
+  puertos serie, Cometa espera a que elijas uno.
 
 ## [0.5.0] — 2026-12-11
 

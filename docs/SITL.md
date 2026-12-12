@@ -1,6 +1,6 @@
 # Pruebas sin dron: driver MAVLink y banco de desarrollo
 
-> **Solo para desarrollo.** Esta página es para quien compila Cometa desde el repositorio. Un usuario de la app no puede conectar un MAVLink real ni simulado: **Betaflight y MAVLink aparecen como «próximamente» en CONEXIÓN** y no hay camino de conexión desde la app (ni botón, ni campo de endpoint, ni opción de línea de comandos).
+> **Solo para desarrollo.** Esta página es para quien compila Cometa desde el repositorio. Un usuario de la app no puede conectar un MAVLink real ni simulado: **Betaflight y MAVLink aparecen como «En desarrollo» en CONEXIÓN** y no hay camino de conexión desde la app (ni botón, ni campo de endpoint, ni opción de línea de comandos).
 
 ## Estado real (0.5.0)
 

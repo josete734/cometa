@@ -36,9 +36,9 @@ Read the individual results for video, Wi-Fi, Vision and other components. The e
 
 ## Update from the app
 
-Open **Ajustes › Actualizaciones** to check GitHub for a new build. The app shows the release notes, verifies the download against its SHA-256 and offers to restart. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
+Open **Ajustes › Sistema › Actualizaciones** to check GitHub for a new build. In the 0.5.0 release, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. The app shows the release notes, verifies the download against its SHA-256 and offers to restart. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
 
-**Ajustes › Acerca de** shows the installed version, commit, detected libraries and models, and data directories. You can turn off checks at startup under **Buscar al arrancar**.
+**Ajustes › Sistema › Acerca de** shows the installed version, commit, detected libraries and models, and data directories. You can turn off checks at startup under **Buscar al arrancar**.
 
 ## Build from source
 
@@ -55,4 +55,4 @@ On Windows, see [Contributing](../../CONTRIBUTING.md) for the FFmpeg and Clang b
 
 ## Data locations
 
-On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. **Ajustes › Acerca de** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.
+On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. **Ajustes › Sistema › Acerca de** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.

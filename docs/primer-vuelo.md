@@ -7,7 +7,7 @@ Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código 
 - El único verificado en campo es el DJI Neo, y solo en banca (dron en el suelo: enlace, vídeo, telemetría); no hay vuelo libre validado.
 - **Todavía no hay un vuelo libre validado con Cometa.** Ningún failsafe se ha comprobado en el aire. Los descensos automáticos se han probado en el banco simulado (`--firefight`) y en tests de loopback, no volando.
 - ATERRIZAR YA (aterrizaje forzado) está marcado en el código como no probado en vuelo, y la propia app lo dice al soltar el botón antes de tiempo: «no probado en vuelo».
-- ELRS/CRSF se puede conectar, pero nunca ha corrido con hardware real. Betaflight y MAVLink figuran como «próximamente» en CONEXIÓN y no se pueden conectar desde la app (los drivers existen en el código, sin cablear). Ver [DRIVERS.md](DRIVERS.md).
+- ELRS/CRSF se puede conectar, pero nunca ha corrido con hardware real. Betaflight y MAVLink figuran como «En desarrollo» en CONEXIÓN y no se pueden conectar desde la app (los drivers existen en el código, sin cablear). Ver [DRIVERS.md](DRIVERS.md).
 - Los failsafes de Cometa son una ayuda, no una garantía. Cuando el enlace se pierde, la propia pantalla avisa: «el dron aplicará su propia acción (sin verificar)».
 
 Si esto no te vale para tu caso, no vueles con Cometa: usa la app oficial del fabricante.
@@ -41,8 +41,8 @@ Hazla siempre, con el dron en el suelo y en SEGURO.
 
 1. Batería del dron y del mando cargadas. Hélices en buen estado y bien montadas.
 2. Zona abierta, sin gente, con línea de vista y permitida por la normativa local.
-3. Versión de Cometa actualizada (AJUSTES › Actualizaciones). No se puede actualizar con el dron conectado.
-4. Revisa en AJUSTES › Seguridad los límites (batería, geocerca, GPS). Para un primer vuelo existe el perfil **primer-vuelo** en AJUSTES › Perfiles de vuelo: ganancia 0,35, batería de aterrizaje al 20 %, geocerca de 30 m de altura y 30 m de distancia con descenso al superarla.
+3. Versión de Cometa actualizada (Ajustes › Sistema › Actualizaciones). No se puede actualizar con el dron conectado.
+4. Revisa en AJUSTES › Seguridad los límites (batería, geocerca, GPS). Para un primer vuelo existe el perfil **primer-vuelo** en Ajustes › Vuelo › Perfiles de vuelo: ganancia 0,35, batería de aterrizaje al 20 %, geocerca de 30 m de altura y 30 m de distancia con descenso al superarla.
 
 **Con la app abierta (indicadores)**
 
@@ -58,7 +58,7 @@ Hazla siempre, con el dron en el suelo y en SEGURO.
 | Sticks y gimbal | Sticks: bloque inferior izquierdo. Gimbal: control GIMBAL del raíl derecho | Se mueven en pantalla al tocarlos (en SEGURO se ven pero no se envían) |
 | Registro | Botón REGISTRO (F3) | Sin errores nuevos |
 
-5. Recuerda dónde está cada acción antes de armar: DESPEGAR (T / Y), ATERRIZAR (L / B), ATERRIZAR YA (mantener F o Vista/Back 1 s, o el botón), REC (R / X), FOTO (P / A), y la tecla K si el vídeo se para.
+5. Recuerda dónde está cada acción antes de armar: DESPEGAR (T / Y), ATERRIZAR (L / B), ATERRIZAR YA (mantener F o Vista/Back 1 s, o el botón), Grabar (R / X), Foto (P / A), y la tecla K si el vídeo se para.
 6. Solo entonces desactiva SEGURO, suelta sticks y botones, espera a que desaparezca el aviso de centrar sticks o soltar botones y pulsa DESPEGAR.
 
 ## Despegue: compuerta de GPS y sesión sin GPS
@@ -85,7 +85,7 @@ Ajustes en AJUSTES › Seguridad: satélites mínimos 0–20 (por defecto 12) y 
 
 El botón Y del mando **nunca** despega sin GPS: responde «sin GPS se despega desde la pantalla».
 
-Matiz: la compuerta de la pantalla es más estricta que la del motor. El texto de AJUSTES dice que de 6 a 11 satélites «solo avisa», pero el botón de pantalla rechaza cualquier cifra por debajo del mínimo configurado. La exigencia del home point está solo en la comprobación de la pantalla. Y el mensaje de rechazo escribe «10 s» fijo aunque cambies la estabilidad.
+La comprobación de la pantalla exige el punto de origen y el mínimo de satélites configurado. El aviso muestra el tiempo de estabilidad elegido en **Ajustes › Seguridad**.
 
 El motor reintenta la orden de despegue cada 0,6 s durante un máximo de 4 s.
 
@@ -113,7 +113,7 @@ Limitaciones a tener presentes:
 
 - La pérdida del mando hace sticks a neutro, pero el teclado sigue enviando órdenes. No es un estado seguro por sí mismo.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- Con ELRS/CRSF solo hay: sticks al centro y canal ARM abajo con SEGURO, ATERRIZAR (que solo mantiene el gas al mínimo) y corte de sesión si el módulo calla 3 s. No hay geocerca ni aterrizaje por batería. Además, en el código el cambio de SEGURO a mitad de sesión ELRS no llega al driver (la sesión mantiene el valor con el que se creó). Sin verificar con hardware real: no confíes en él.
+- ELRS/CRSF conserva el estado de SEGURO de la conexión inicial. La interfaz lo muestra como valor fijo. La acción **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. No hay geocerca ni aterrizaje automático por batería. Esta integración sigue pendiente de pruebas con hardware real.
 
 ## ATERRIZAR YA
 
@@ -163,6 +163,6 @@ Para qué sirve y para qué no:
 2. ATERRIZAR (L / B). Si no responde, ATERRIZAR YA (mantener 1 s).
 3. Si pierdes la pantalla o el enlace, usa el mando o la app oficial del fabricante. El dron aplicará su propia acción: Cometa no la controla.
 4. Si el vídeo se para, pulsa K. Si sigue parado, no sigas volando a ciegas.
-5. Al terminar, guarda el diagnóstico (REGISTRO › GUARDAR o AJUSTES › Acerca de › COPIAR DIAGNÓSTICO) y abre un issue en el repositorio. Revisa antes el texto copiado por si incluye datos que no quieres publicar.
+5. Al terminar, guarda el diagnóstico (REGISTRO › GUARDAR o Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO) y abre un issue en el repositorio. Revisa antes el texto copiado por si incluye datos que no quieres publicar.
 
 Más información: [README](../README.md), [DRIVERS.md](DRIVERS.md) y [CHANGELOG.md](../CHANGELOG.md).

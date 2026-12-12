@@ -3613,7 +3613,11 @@ impl CometaApp {
                                 .font(proportional(FONT_CAPTION))
                                 .color(MUT),
                         );
-                        let actions_h = if mode == "idle" { 108.0 } else { 58.0 };
+                        let actions_h = match mode {
+                            "idle" => 108.0,
+                            "recovery" => 116.0,
+                            _ => 58.0,
+                        };
                         let body_h = (ui.available_height() - actions_h - 6.0).max(120.0);
                         ScrollArea::vertical()
                             .auto_shrink([false, false])
@@ -3623,15 +3627,13 @@ impl CometaApp {
                                 let now = ui.input(|i| i.time);
                                 ui.horizontal(|ui| {
                                     let col = (inner_w - 4.0 * 10.0) / 5.0;
-                                    let last_ok = stages
-                                        .iter()
-                                        .rposition(|(_, ok)| *ok)
-                                        .unwrap_or(usize::MAX);
+                                    let active = format::next_link_step(&stages)
+                                        .filter(|_| matches!(mode, "connecting" | "video"));
                                     for (i, (name, ok)) in stages.iter().enumerate() {
                                         let (fill, line, fg) = if *ok {
                                             let (bg, li, c) = Tone::Ok.colors();
                                             (bg, Stroke::new(1.0, li), c)
-                                        } else if i == last_ok + 1 {
+                                        } else if active == Some(i) {
                                             // Etapa activa: pulso a 2 Hz (mismo ritmo que blink_crit).
                                             let a = if theme::blink_crit(now) { 1.0 } else { 0.45 };
                                             (
@@ -3645,7 +3647,7 @@ impl CometaApp {
                                         };
                                         let mark = if *ok {
                                             " OK"
-                                        } else if i == last_ok + 1 {
+                                        } else if active == Some(i) {
                                             " …"
                                         } else {
                                             ""
@@ -3762,7 +3764,7 @@ impl CometaApp {
                                     }
                                     if widgets::touch(
                                         ui,
-                                        Vec2::new(inner_w, 52.0),
+                                        Vec2::new(w, 52.0),
                                         "DESCONECTAR",
                                         "",
                                         Kind::Normal,

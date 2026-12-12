@@ -211,6 +211,24 @@ pub fn pipeline_states(
     ]
 }
 
+/// Antes del primer paso no hay índice anterior. Cuando todos han terminado,
+/// no queda ningún paso activo. Wi-Fi y UDP pueden saltarse Bluetooth.
+pub fn next_link_step(stages: &[(&str, bool)]) -> Option<usize> {
+    let next = stages.iter().rposition(|(_, ok)| *ok).map_or(0, |i| i + 1);
+    (next < stages.len()).then_some(next)
+}
+
+#[cfg(test)]
+#[test]
+fn link_progress_starts_empty_and_can_skip_bluetooth() {
+    let mut stages = pipeline_states(None, "idle", false);
+    assert_eq!(next_link_step(&stages), Some(0));
+    stages[1].1 = true;
+    assert_eq!(next_link_step(&stages), Some(2));
+    stages[4].1 = true;
+    assert_eq!(next_link_step(&stages), None);
+}
+
 /// Checklist de prevuelo en vivo (8 filas) con su estado.
 pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(String, CheckState)> {
     let states = pipeline_states(snap, banner_stage, false);

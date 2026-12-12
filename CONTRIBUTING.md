@@ -91,7 +91,7 @@ Sin warnings de clippy: se corrigen, no se silencian con `#[allow]` salvo con un
 
 Notas:
 
-- No fijes en la documentación un número exacto de tests: cambia con cada versión y con los `cfg`. Si citas una cifra, que sea aproximada y con su versión, como en [docs/arquitectura.md](docs/arquitectura.md).
+- No fijes en la documentación un número exacto de tests: cambia con cada versión y con los `cfg`. La [guía de arquitectura](docs/arquitectura.md) recoge los comandos para obtener el recuento en cada plataforma.
 - Algunos tests dependen de la plataforma (`crsf_sim.rs` solo corre en Unix; otros requieren FFmpeg o Windows). Si tu cambio toca código bajo `cfg`, comprueba que compila en las variantes afectadas.
 - El banco de failsafes también corre como test: `cometa --firefight` ejecuta 5 casos (enlace, batería, mando, vídeo, geocerca) contra el motor real del Neo, sin dron ni Wi-Fi, y sale con 0 si todo pasa y con 1 si algo falla.
 
@@ -124,7 +124,7 @@ Se consideran críticos: el motor de sesión del Neo y los demás drivers (`crat
 1. **No debilites un failsafe.** No se relajan umbrales, no se quitan comprobaciones y no se añaden atajos que salten una puerta (SEGURO, neutral de sticks, GPS, batería, enlace) sin una justificación técnica en el PR y la aprobación explícita del mantenedor. Si dudas, el comportamiento seguro es negarse a actuar.
 2. **SEGURO sigue siendo el estado de arranque.** Cometa siempre arranca sin enviar sticks al dron, en cualquier modo de conexión, y el estado no se recuerda entre sesiones. La única excepción es `--demo`, que no tiene dron. El flag `--dry` no tiene efecto y no debe pasar a tenerlo como forma de saltarse SEGURO. Tampoco se persisten ajustes que permitan despegar en condiciones degradadas (el vuelo sin GPS es solo de sesión y exige confirmación cada vez).
 3. **Todo cambio en lógica de vuelo lleva tests.** Eso incluye: cálculo de sticks, puertas de despegue, aterrizaje automático, enlace perdido, batería, geocerca, interbloqueo de neutral y gestión del mando. Si el cambio altera un comportamiento de failsafe, añade o actualiza el caso correspondiente de `neo_firefight.rs` y comprueba que `cometa --firefight` sigue pasando.
-4. **Distingue lo verificado de lo que no.** Según el mantenedor a fecha de 0.5.0 (ver [docs/primer-vuelo.md](docs/primer-vuelo.md)), hoy solo el DJI Neo está verificado en banca con el dron en el suelo; el descenso automático y ATERRIZAR YA solo se han probado en el banco simulado y en tests de loopback, no en vuelo. ELRS/CRSF no se ha probado con hardware real. No escribas en código, interfaz ni documentación que algo está "probado en vuelo" si no lo está. Los textos de la interfaz deben seguir siendo honestos (por ejemplo, el aviso de que el dron "aplicará su propia acción (sin verificar)" en pérdida de enlace).
+4. **Distingue lo verificado de lo que no.** Según el mantenedor (ver [docs/primer-vuelo.md](docs/primer-vuelo.md)), hoy solo el DJI Neo está verificado en banca con el dron en el suelo; el descenso automático y ATERRIZAR YA solo se han probado en el banco simulado y en tests de loopback, no en vuelo. ELRS/CRSF no se ha probado con hardware real. No escribas en código, interfaz ni documentación que algo está "probado en vuelo" si no lo está. Los textos de la interfaz deben seguir siendo honestos (por ejemplo, el aviso de que el dron "aplicará su propia acción (sin verificar)" en pérdida de enlace).
 5. **No prometas aterrizajes garantizados.** El descenso automático es un stick de gas mínimo sostenido (máximo 15 s), cancelable por el piloto, no una orden de aterrizaje del dron.
 6. **Hilos y bloqueos.** El lazo de sesión no debe bloquearse en E/S de disco, red ni UI. Las escrituras lentas van en hilos aparte.
 7. **Los fallos de un componente opcional degradan, no tumban.** La detección, el asistente, el actualizador o la grabación no pueden interrumpir el vuelo ni el enlace.
@@ -163,14 +163,14 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 ## Documentación
 
 - El código manda. Si un documento contradice al código, se corrige el documento.
-- Si cambias algo visible para el usuario, actualiza la documentación afectada y la sección de la versión en curso de [CHANGELOG.md](CHANGELOG.md) (la primera debe coincidir con la versión de `Cargo.toml`; un test lo comprueba). El CHANGELOG se incrusta en el ejecutable y se muestra en AJUSTES, Acerca de.
+- Si cambias algo visible para el usuario, actualiza la documentación afectada y la sección de la versión en curso de [CHANGELOG.md](CHANGELOG.md) (la primera debe coincidir con la versión de `Cargo.toml`; un test lo comprueba). El CHANGELOG se incrusta en el ejecutable y se muestra en **Ajustes › Sistema › Acerca de**.
 - Las capturas van en `docs/img/`.
 
 ## Proceso de release
 
 Una release la genera el CI al subir una etiqueta. Solo los mantenedores publican.
 
-1. Sube la versión en `[workspace.package]` de `Cargo.toml` (p. ej. `0.5.1`). La versión del workspace y la etiqueta deben coincidir exactamente.
+1. Sube la versión en `[workspace.package]` de `Cargo.toml` y actualiza las entradas de `cometa` y `cometa-core` en `Cargo.lock`. La versión del workspace y la etiqueta deben coincidir exactamente.
 2. Añade en [CHANGELOG.md](CHANGELOG.md) una sección `## [X.Y.Z]` con las novedades. **Es obligatoria**: el job de publicación saca de ahí las notas de la release y falla si la sección falta o no tiene contenido (solo comprueba que el fichero de notas no esté vacío).
 3. Ejecuta `scripts/verify.sh` (o, como mínimo, fmt, clippy y tests) y fusiona en `main`.
 4. Crea y sube la etiqueta `vX.Y.Z`:
@@ -187,7 +187,7 @@ Una release la genera el CI al subir una etiqueta. Solo los mantenedores publica
 
 Qué hay que saber:
 
-- La release trae solo el exe de Windows. Las DLL de FFmpeg, ONNX Runtime y DirectML y los modelos no se publican ni se actualizan: el actualizador integrado (AJUSTES, Actualizaciones) sustituye únicamente `cometa.exe`. Si una versión necesita DLL nuevas, hay que indicarlo en el CHANGELOG.
+- La release trae solo el exe de Windows. Las DLL de FFmpeg, ONNX Runtime y DirectML y los modelos no se publican ni se actualizan: el actualizador integrado (**Ajustes › Sistema › Actualizaciones**) sustituye únicamente `cometa.exe`. Si una versión necesita DLL nuevas, hay que indicarlo en el CHANGELOG.
 - El SHA-256 va en la misma release, así que protege la descarga pero no una cuenta comprometida; el exe no está firmado.
 - No se reetiqueta una versión ya publicada: si hay un error, se publica la siguiente.
 - El actualizador está bloqueado mientras el dron está conectado; no cambies esa regla.

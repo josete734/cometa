@@ -2,7 +2,7 @@
 
 Cometa se distribuye como un único ejecutable de Windows (`cometa.exe`) más su suma SHA-256. No hay instalador ni zip completo: instalar es copiar el exe a una carpeta y dejar a su lado las librerías que necesita. En macOS y Linux no hay binarios publicados: se compila desde el repositorio.
 
-Versión de esta guía: 0.5.0. Novedades de cada versión: [CHANGELOG.md](../CHANGELOG.md).
+Esta guía corresponde a Cometa 0.6.0. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Windows (Legion Go o PC)
 
@@ -38,7 +38,7 @@ La release no incluye ninguna librería ni modelo: hay que ponerlos a mano en la
 
 Notas:
 
-- Las DLL de FFmpeg son las de la build `win64-gpl-shared` de BtbN, versión 9.1 (la que usa la CI de Cometa). Copia todas las DLL de su carpeta `bin`. Usa exactamente esas DLL: el exe se enlaza con sus nombres y versiones. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
+- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/v0.6.0/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
 - Cometa no descarga modelos ni DLL, y la release no los distribuye. La detección es experimental y está apagada por defecto: ver [vision.md](vision.md) y [MODELO-REGISTRO.md](MODELO-REGISTRO.md).
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
@@ -72,7 +72,7 @@ Imprime líneas `[selftest]` con versión y sistema, UDP en loopback, conversió
 
 ## Actualizar desde la app
 
-Abre **Ajustes (F6) › Sistema › Actualizaciones**. En la versión 0.5.0 publicada, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
+Abre **Ajustes (F6) › Sistema › Actualizaciones**. Si actualizas desde la 0.5.0, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
 
 1. **BUSCAR** consulta la última release en GitHub. Con el interruptor «Buscar al arrancar» (activo por defecto) lo hace al abrir; GitHub ve tu IP. Puedes desactivarlo. En demo no consulta.
 2. Si hay una versión nueva, pulsa **Novedad** en la barra superior para ver sus notas en **Ajustes › Sistema**.

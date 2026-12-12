@@ -1,6 +1,6 @@
 # Drivers
 
-Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Todo lo de aquí está comprobado contra el código de la versión 0.5.0; donde algo no se ha probado con hardware real, se dice.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Todo lo de aquí está comprobado contra el código de la versión 0.6.0. Se indica qué falta por probar con hardware real.
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
@@ -90,7 +90,7 @@ Se conecta hoy desde CONEXIÓN › ELRS con el botón CONECTAR ELRS, pero **no s
 - REC no graba en sesiones CRSF (no implementan `set_record_path`). FOTO sí funciona sobre vídeo externo.
 - El informe de vuelo `.md` solo lo escribe el motor del Neo.
 
-**SEGURO en una sesión ELRS**. El controlador lee el estado al abrir la conexión y lo conserva durante la sesión. La barra y el panel lateral muestran ese valor sin interruptor. La ganancia y el perfil tampoco se actualizan en caliente. La interfaz de la versión publicada 0.5.0 permitía cambiar el indicador local sin cambiar el estado del controlador.
+**SEGURO en una sesión ELRS**. El controlador lee el estado al abrir la conexión y lo conserva durante la sesión. La barra y el panel lateral muestran ese valor sin interruptor. La ganancia y el perfil tampoco se actualizan en caliente. La interfaz de la versión 0.5.0 permitía cambiar el indicador local sin cambiar el estado del controlador.
 
 **Tests**: 6 unitarios en `drivers/crsf.rs`, 9 en `crsf.rs` y 4 de integración en `tests/crsf_sim.rs` (módulo simulado sobre un par de sockets Unix; solo se ejecutan en Unix). No existe prueba con un ELRS real.
 

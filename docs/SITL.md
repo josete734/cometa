@@ -2,7 +2,7 @@
 
 > **Solo para desarrollo.** Esta página es para quien compila Cometa desde el repositorio. Un usuario de la app no puede conectar un MAVLink real ni simulado: **Betaflight y MAVLink aparecen como «En desarrollo» en CONEXIÓN** y no hay camino de conexión desde la app (ni botón, ni campo de endpoint, ni opción de línea de comandos).
 
-## Estado real (0.5.0)
+## Estado real (0.6.0)
 
 - El driver MAVLink (`crates/core/src/drivers/mavlink.rs`) existe y tiene motor propio, pero la app no lo usa. No hay ninguna opción `--mavlink`, y el ajuste `mavlink_endpoint` (por defecto `udpin:127.0.0.1:14550`) se carga y se guarda en `settings.json`, pero ningún código lo usa para abrir una conexión.
 - SITL (Software In The Loop) es el simulador oficial de ArduPilot; Cometa no lo ha usado todavía.

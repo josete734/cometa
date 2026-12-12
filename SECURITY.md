@@ -16,8 +16,8 @@ Cometa es una estación de control de dron: lo que falla aquí puede mover una m
 
 | Versión | Soporte |
 |---|---|
-| 0.5.x (última publicada) | Sí |
-| 0.4.x y anteriores | No: actualiza a la última 0.5.x |
+| 0.6.x (última publicada) | Sí |
+| 0.5.x y anteriores | Actualiza a la última 0.6.x |
 
 Solo se corrige la última versión publicada. Las correcciones llegan como una nueva release; no se hacen parches a versiones antiguas.
 
@@ -33,7 +33,7 @@ Sirve igual para un fallo de seguridad de vuelo (ver más abajo). No abras un is
 
 Incluye, si puedes:
 
-- Versión de Cometa en **Ajustes › Sistema › Acerca de**. En la versión 0.5.0 publicada encontrarás **Acerca de** directamente en **Ajustes**.
+- Versión de Cometa en **Ajustes › Sistema › Acerca de**. En la versión 0.5.0 encontrarás **Acerca de** directamente en **Ajustes**.
 - Qué esperabas que pasara y qué pasó.
 - Pasos para reproducirlo, y si fue con dron real, en banco o con `--demo`.
 - El diagnóstico de Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO. El diagnóstico ya sustituye la carpeta de usuario por `%USERPROFILE%` (`~` fuera de Windows); revísalo igualmente antes de adjuntarlo.

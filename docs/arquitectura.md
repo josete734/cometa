@@ -1,13 +1,13 @@
 # Arquitectura
 
-Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/` en la versión 0.5.0. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
+Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/` en la versión 0.6.0. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
 
 Convenciones de nombre: el producto es **Cometa**. `cometa-rs` solo aparece en las carpetas de datos y documentos (`%LOCALAPPDATA%\cometa-rs`, `Documentos\cometa-rs`, `~/.cometa-rs`), en el `app_id` de la ventana y en un texto fijo de la salida de `--version`. Los paquetes Cargo son `cometa` y `cometa-core`.
 
 ## 1. Estructura del repositorio
 
 ```
-Cargo.toml            workspace (versión 0.5.0, edition 2021, GPL-3.0-only)
+Cargo.toml            workspace (versión 0.6.0, edition 2021, GPL-3.0-only)
 crates/
   core/               cometa-core (lib): protocolo + motor de sesión, sin UI
   cometa/             binario `cometa`: UI egui/eframe sobre glow
@@ -193,7 +193,7 @@ Documentos relacionados: [DRIVERS.md](DRIVERS.md), [SITL.md](SITL.md) y [MODELO-
 
 ## 9. Tests
 
-Hay 386 anotaciones `#[test]` en total (recuento con `grep`; algunos tests están bajo `cfg` de ffmpeg o Windows, y no se ha ejecutado `cargo test` para esta cifra): 318 en `cometa-core` y 68 en `cometa`. Cifra orientativa de la versión 0.5.0: cambia con cada versión.
+Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El número de pruebas depende de la plataforma y de las funciones activadas. Para probar el núcleo sin FFmpeg, usa `cargo test --locked -p cometa-core --no-default-features`.
 
 | Ubicación | Contenido |
 |---|---|

@@ -3,7 +3,13 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
-## Sin publicar
+## [0.6.0] — 2026-12-12
+
+### Cometa for Windows
+
+The new flight deck keeps warnings visible while you use the menu. Search all six settings categories, filter logs by time or message, and compare charts along a shared Replay timeline.
+
+To upgrade from 0.5.0, open **Ajustes › Actualizaciones**. In 0.6.0, updates and diagnostics are under **Ajustes › Sistema**. Keep your existing FFmpeg 9.1 DLLs.
 
 ### Interfaz
 
@@ -20,6 +26,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ### Corregido
 
+- La demo de Visión identifica las detecciones simuladas como animales
+  cuando el modo elegido incluye esa categoría.
 - Arranque sin conexión en compilaciones de depuración y recortes de los
   botones de recuperación en la ventana de 960 × 600.
 - Los textos largos de conexión y prevuelo se desplazan sin mover las
@@ -32,6 +40,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - La búsqueda de puertos y capturadoras se ejecuta en segundo plano y
   conserva los resultados vacíos hasta que se pulse Buscar. Cuando hay varios
   puertos serie, Cometa espera a que elijas uno.
+
+### Actualización desde la 0.5.0
+
+Abre **Ajustes › Actualizaciones** con el dron desconectado. Se conserva la instalación de FFmpeg 9.1. La descarga incluye el ejecutable de Windows y su suma SHA-256. Las DLL y los modelos se instalan por separado.
 
 ## [0.5.0] — 2026-12-11
 

@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Respuestas basadas en el código de Cometa 0.5.0. Para el primer vuelo, ve a [primer-vuelo.md](primer-vuelo.md); para instalar, a [instalar.md](instalar.md); para el detalle de pantallas y teclas, a [uso.md](uso.md).
+Respuestas basadas en el código de Cometa 0.6.0. Para el primer vuelo, ve a [primer-vuelo.md](primer-vuelo.md); para instalar, a [instalar.md](instalar.md); para el detalle de pantallas y teclas, a [uso.md](uso.md).
 
 ## Índice
 

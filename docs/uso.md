@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía muestra la interfaz en desarrollo. En la versión 0.5.0 publicada, los ajustes están en una sola página. Consulta también las guías de [instalación](instalar.md) y [primer vuelo](primer-vuelo.md).
+Esta guía muestra Cometa 0.6.0. En la versión anterior, la 0.5.0, los ajustes estaban en una sola página. Consulta también las guías de [instalación](instalar.md) y [primer vuelo](primer-vuelo.md).
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 

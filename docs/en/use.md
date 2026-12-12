@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-Cometa displays its controls in Spanish. This guide uses the labels you will see on screen and shows the development build. In the published 0.5.0 build, all settings appear on one page. You can try the [demo](first-session.md#try-the-flight-deck) without connecting hardware.
+Cometa displays its controls in Spanish. This guide uses the labels you will see in Cometa 0.6.0. Version 0.5.0 grouped all settings on one page. You can try the [demo](first-session.md#try-the-flight-deck) without connecting hardware.
 
 ## Flight deck
 

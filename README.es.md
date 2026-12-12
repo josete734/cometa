@@ -12,7 +12,7 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 <img src="docs/img/demo-poster.jpg" alt="Cabina simulada de Cometa sobre una vista aérea de una cresta caliza" width="100%">
 
-_Cabina, Ajustes y Replay en la versión en desarrollo. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
+_Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
 ## Compatibilidad de drones
 
@@ -38,7 +38,7 @@ _Cabina, Ajustes y Replay en la versión en desarrollo. La demo usa telemetría 
 2. Comprueba el SHA-256 y copia las DLL de FFmpeg junto al ejecutable. La [guía de instalación](docs/instalar.md) indica qué versión usar.
 3. Ejecuta `cometa.exe --demo` para abrir una sesión simulada sin dron ni conexión Bluetooth.
 
-En **Ajustes** (F6), abre **Actualizaciones** para buscar versiones de Windows o **Acerca de** para consultar la versión y el diagnóstico. En la [nueva interfaz](docs/uso.md), ambas opciones están en **Sistema**.
+Pulsa **F6** para abrir [**Ajustes**](docs/uso.md) y elige **Sistema**. En **Actualizaciones** puedes buscar nuevas versiones de Cometa y en **Acerca de** encontrarás la versión instalada y el diagnóstico.
 
 ## Documentación
 

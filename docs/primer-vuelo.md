@@ -1,6 +1,6 @@
 # Primer vuelo y seguridad
 
-Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código de la versión 0.5.0, no lo que se desearía que hiciera.
+Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código de la versión 0.6.0, no lo que se desearía que hiciera.
 
 ## Estado real, sin adornos
 

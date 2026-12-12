@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: AJUSTES › Acerca de, o `cometa.exe --version`
-      placeholder: "0.5.0"
+      description: Ajustes › Sistema › Acerca de, or `cometa.exe --version`
+      placeholder: "0.6.0"
     validations:
       required: true
   - type: dropdown
@@ -39,5 +39,5 @@ body:
     id: diagnostico
     attributes:
       label: Diagnostics
-      description: Use AJUSTES › Acerca de › COPIAR DIAGNÓSTICO. Review the session log for personal information before posting.
+      description: Use Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO. Review the session log for personal information before posting.
       render: text

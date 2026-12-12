@@ -107,7 +107,7 @@ impl Controller {
             low_latency: Arc::new(WlanLowLatency::new()),
             banner: Arc::new(Mutex::new((
                 "idle".into(),
-                "Enciende el Neo y pulsa CONECTAR".into(),
+                "Enciende el dron y pulsa Conectar".into(),
             ))),
             connecting: Arc::new(AtomicBool::new(false)),
             cancel: Arc::new(AtomicBool::new(false)),

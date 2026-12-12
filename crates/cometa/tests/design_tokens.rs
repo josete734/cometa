@@ -5,6 +5,7 @@
 
 const SOURCES: &[(&str, &str)] = &[
     ("menu", include_str!("../src/menu.rs")),
+    ("deck", include_str!("../src/deck.rs")),
     ("app", include_str!("../src/app.rs")),
     ("hud", include_str!("../src/hud.rs")),
     ("widgets", include_str!("../src/widgets.rs")),

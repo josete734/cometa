@@ -12,6 +12,7 @@ mod app;
 mod chat;
 mod cli;
 mod controller;
+mod deck;
 mod forest_cli;
 mod format;
 mod hud;
@@ -37,7 +38,7 @@ fn main() {
     std::process::exit(code);
 }
 
-/// Icono de la ventana (taskbar y barra de título): el dron-ámbar del original.
+/// Cometa de la barra de tareas y de la ventana.
 fn window_icon() -> egui::IconData {
     const PNG: &[u8] = include_bytes!("../assets/icon.png");
     let img = image::load_from_memory(PNG)

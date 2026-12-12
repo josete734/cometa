@@ -13,7 +13,6 @@ pub struct HudInfo<'a> {
     pub video_live: bool,
     pub fps: f32,
     pub video_res: (u32, u32),
-    pub batt_land_soc: u8,
     /// Segundos desde que empezó la grabación (None = no grabando).
     pub rec_secs: Option<f64>,
     /// FAUNA: etiqueta del modelo activo (None = detección apagada).
@@ -21,9 +20,6 @@ pub struct HudInfo<'a> {
     pub hud_on: bool,
     /// Escala del HUD, derivada del panel completo (no del vídeo con barras).
     pub k: f32,
-    pub toast: Option<(&'a str, Tone)>,
-    /// Última orden de despegue rechazada por la sesión.
-    pub takeoff_refusal: &'a str,
 }
 
 pub fn hud_k(rect: Rect) -> f32 {
@@ -111,7 +107,9 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         };
         let origin = Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k);
         let health_rect = (!health_label.is_empty()).then(|| {
-            let galley = painter.layout_no_wrap(health_label, mono(FONT_LABEL * k), h_fg);
+            // El cuarto central izquierdo ya contiene la escala del rumbo.
+            let width = (rect.width() * 0.25 - 38.0 * k).max(100.0);
+            let galley = painter.layout(health_label, mono(FONT_LABEL * k), h_fg, width);
             let r = Rect::from_min_size(origin, galley.size() + Vec2::new(16.0 * k, 12.0 * k));
             boxed(painter, r, h_fill, h_line);
             painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, h_fg);
@@ -224,150 +222,62 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             draw_horizon(painter, rect, osd.pitch, osd.roll, k);
         }
     }
-    draw_toast(painter, rect, info.toast, k);
 }
 
-/// Avisos de vuelo (batería, enlace, neutro requerido, rechazo de despegue).
-/// Se pintan también con el menú abierto: si el piloto abre AJUSTES en vuelo,
-/// la alerta crítica no puede desaparecer.
-pub fn draw_flight_alerts(painter: &Painter, rect: Rect, info: &HudInfo) {
-    let k = hud_k(rect);
-    let Some(snap) = info.snap else {
-        return;
-    };
-    let (msg, tone, lost) = crate::format::warning_message(Some(snap), info.batt_land_soc);
-    if !msg.is_empty() {
-        draw_warning(painter, rect, &msg, tone, lost, k);
-    } else if !info.takeoff_refusal.is_empty() {
-        draw_warning(painter, rect, info.takeoff_refusal, Tone::Warn, false, k);
-    }
-    // El neutro requerido ya lo pinta `warning_message` dentro de
-    // `draw_warning`: repetirlo aquí lo mostraba dos veces en pantalla.
-}
-
-fn draw_warning(painter: &Painter, rect: Rect, msg: &str, tone: Tone, lost: bool, k: f32) {
-    let (fill, outline, fg) = tone.colors();
-    let y = rect.top() + 104.0 * k;
-    if lost {
-        let band = Rect::from_min_max(
-            Pos2::new(rect.left() + 16.0 * k, y - 24.0 * k),
-            Pos2::new(rect.right() - 16.0 * k, y + 24.0 * k),
-        );
-        boxed(painter, band, fill, fg);
-        painter.text(
-            band.center(),
-            Align2::CENTER_CENTER,
-            msg,
-            head(FONT_TITLE * k),
-            fg,
-        );
-        return;
-    }
-    let font = head(FONT_BODY * k);
-    let galley = painter.layout_no_wrap(msg.to_string(), font.clone(), fg);
-    let half = (galley.size().x / 2.0 + 20.0 * k).min(rect.width() / 2.0 - 8.0 * k);
-    let band = Rect::from_center_size(
-        Pos2::new(rect.center().x, y),
-        Vec2::new(half * 2.0, 36.0 * k),
-    );
-    boxed(painter, band, fill, outline);
-    painter.galley(
-        Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            y - galley.size().y / 2.0,
-        ),
-        galley,
-        fg,
-    );
-}
-
-fn draw_toast(painter: &Painter, rect: Rect, toast: Option<(&str, Tone)>, k: f32) {
-    if let Some((text, tone)) = toast {
-        draw_toast_scaled(painter, rect, text, tone, k);
-    }
-}
-
-/// Toast suelto (lo pinta la ventana por encima del menú y las confirmaciones).
-/// Con el menú abierto va ABAJO: arriba taparía el título de la pestaña.
-pub fn draw_toast_overlay(
+/// Los mensajes persistentes se colocan bajo la brújula. Con menú o sin
+/// imagen, su rectángulo se reserva arriba del todo, fuera de los controles.
+pub fn draw_warning(
     painter: &Painter,
     rect: Rect,
-    text: &str,
+    msg: &str,
     tone: Tone,
-    bottom: bool,
-    bottom_inset: f32,
-) {
+    lost: bool,
+    pinned: bool,
+) -> Rect {
     let k = hud_k(rect);
-    draw_toast_at(painter, rect, text, tone, k, bottom.then_some(bottom_inset));
-}
-
-fn draw_toast_scaled(painter: &Painter, rect: Rect, text: &str, tone: Tone, k: f32) {
-    draw_toast_at(painter, rect, text, tone, k, None);
-}
-
-/// Alto que ocupará el toast en esta ventana, medido con el mismo galley que
-/// lo dibuja. El menú reserva exactamente eso: así nunca queda corto.
-pub fn toast_height(ui: &egui::Ui, rect: Rect, text: &str) -> f32 {
-    let k = hud_k(rect);
-    let galley = ui.painter().layout(
-        text.to_string(),
-        proportional(FONT_BODY * k),
-        HUD_TXT,
-        (rect.width() - 120.0 * k).max(120.0),
-    );
-    galley.size().y + 14.0 * k
-}
-
-fn draw_toast_at(
-    painter: &Painter,
-    rect: Rect,
-    text: &str,
-    tone: Tone,
-    k: f32,
-    bottom_inset: Option<f32>,
-) {
     let (fill, outline, fg) = tone.colors();
-    let font = proportional(FONT_BODY * k);
+    let font = head(if lost { FONT_TITLE } else { FONT_BODY } * k);
     let galley = painter.layout(
-        text.to_string(),
+        msg.to_string(),
         font,
         fg,
-        (rect.width() - 120.0 * k).max(120.0),
+        (rect.width() - 72.0 * k).max(64.0),
     );
-    let size = galley.size() + Vec2::new(24.0 * k, 14.0 * k);
-    // Con el menú cerrado va arriba (no tapa el bottom bar). Abierto se pone
-    // sobre la barra de telemetría: arriba se comía el título de la pestaña y
-    // al fondo, el último control del panel (LIMPIAR CHAT).
-    let cy = if let Some(inset) = bottom_inset {
-        // Justo encima de la barra de telemetría, fuera del panel del menú: sus
-        // últimos controles llegan al borde y ahí tapaba LIMPIAR CHAT.
-        // El menú ha cedido una franja de TOAST_BAND_H al pie: el toast se
-        // centra en ella, no encima de ningún control.
-        // `rect` ya excluye la telemetría y el menú le ha cedido una franja al
-        // pie: el toast se centra ahí y no tapa ningún control.
-        let _ = inset;
-        let sobre_tele = rect.bottom() - size.y / 2.0 - SPACE_3;
-        sobre_tele.max(rect.top() + 66.0 + size.y / 2.0)
+    let width = if lost {
+        rect.width() - 32.0 * k
     } else {
-        (rect.top() + 56.0 * k).max(rect.top() + 66.0)
+        galley.size().x + 32.0 * k
     };
-    let center = Pos2::new(rect.center().x, cy);
-    let r = Rect::from_center_size(
-        center,
-        size.min(Vec2::new(rect.width() - 24.0 * k, 80.0 * k)),
-    );
-    painter.rect(
-        r,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(1.0, outline),
-        StrokeKind::Inside,
-    );
-    painter.galley(
-        Pos2::new(r.left() + 12.0 * k, center.y - galley.size().y / 2.0),
-        galley,
+    let height = (galley.size().y + 16.0 * k).max(if lost { 46.0 } else { 36.0 } * k);
+    let y = if pinned {
+        rect.top() + SPACE_2 + height * 0.5
+    } else {
+        rect.top() + 103.0 * k
+    };
+    let band = Rect::from_center_size(Pos2::new(rect.center().x, y), Vec2::new(width, height));
+    boxed(painter, band, fill, if lost { fg } else { outline });
+    painter.galley(band.center() - galley.size() * 0.5, galley, fg);
+    band
+}
+
+/// El área devuelta es la misma que se pinta, también si el texto ocupa varias líneas.
+pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect {
+    let k = hud_k(rect);
+    let (fill, outline, fg) = tone.colors();
+    let mut job = egui::text::LayoutJob::simple(
+        text.to_owned(),
+        proportional(FONT_BODY * k),
         fg,
+        (rect.width() - 80.0 * k).max(120.0),
     );
+    job.wrap.max_rows = 3;
+    let galley = painter.layout_job(job);
+    let size = galley.size() + Vec2::new(28.0 * k, 16.0 * k);
+    let center = Pos2::new(rect.center().x, rect.bottom() - size.y * 0.5 - SPACE_2);
+    let r = Rect::from_center_size(center, size);
+    boxed(painter, r, fill, outline);
+    painter.galley(center - galley.size() * 0.5, galley, fg);
+    r
 }
 
 fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
@@ -547,6 +457,25 @@ fn rec_dot_alpha(secs: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_alerts_fit_at_minimum_window_size() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let frame = Rect::from_min_size(Pos2::ZERO, Vec2::new(706.0, 458.0));
+        let input = egui::RawInput {
+            screen_rect: Some(frame),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let message = "Aviso de conexión. ".repeat(10);
+            let alert = draw_warning(ui.painter(), frame, &message, Tone::Danger, true, true);
+            let toast = draw_toast(ui.painter(), frame, &message.repeat(8), Tone::Warn);
+            assert!(frame.contains_rect(alert) && frame.contains_rect(toast));
+            assert!(alert.bottom() + 240.0 < toast.top());
+        });
+        output.textures_delta.clear();
+    }
 
     #[test]
     fn rec_chip_contains_label_and_dot() {

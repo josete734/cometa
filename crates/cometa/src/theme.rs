@@ -1,28 +1,20 @@
-//! Estética «Cometa»: paleta Geist, fuentes embebidas y helpers de pintado.
-//!
-//! Paleta del rediseño C2 (diciembre 2026): neutros casi negros con un punto azul y
-//! color solo cuando significa algo (azul = acción/selección, verde = en vivo,
-//! ámbar = atención, rojo = peligro). Todo el texto va en Geist.
+//! Cometa. Grafito cálido, selección blanca y color reservado al estado.
+//! Los instrumentos sobre vídeo llevan su propio fondo para seguir siendo
+//! legibles sobre una imagen clara o con mucho detalle.
 
 use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-// ---- Neutros · TEMA OSCURO «NEGRO MINERAL» ----
-// Negro cálido, no azul: el neutro lleva un punto de marrón para que no
-// parezca una pantalla apagada. El acento es champán y solo significa
-// selección, foco o marca. El HUD sobre vídeo NO usa estos grises: ver
-// `hud.rs` (texto claro con sombra, porque sobre cielo o nieve ningún texto
-// oscuro se lee).
-pub const G0: Color32 = Color32::from_rgb(0x0B, 0x0A, 0x09); // fondo de la app
-pub const G1: Color32 = Color32::from_rgb(0x11, 0x10, 0x0F); // paneles y tarjetas
-pub const G2: Color32 = Color32::from_rgb(0x2B, 0x2A, 0x28); // filetes decorativos
-pub const G3: Color32 = Color32::from_rgb(0x17, 0x17, 0x16); // controles en reposo
-pub const G4: Color32 = Color32::from_rgb(0x22, 0x21, 0x1F); // hover/pulsado neutro
-pub const LINE: Color32 = Color32::from_rgb(0x73, 0x6E, 0x65); // borde de lo que se toca (3.5:1)
+pub const G0: Color32 = Color32::from_rgb(0x0A, 0x0A, 0x09); // fondo de la app
+pub const G1: Color32 = Color32::from_rgb(0x12, 0x12, 0x11); // paneles y tarjetas
+pub const G2: Color32 = Color32::from_rgb(0x30, 0x2F, 0x2C); // filetes decorativos
+pub const G3: Color32 = Color32::from_rgb(0x1C, 0x1B, 0x1A); // controles en reposo
+pub const G4: Color32 = Color32::from_rgb(0x26, 0x25, 0x23); // hover/pulsado neutro
+pub const LINE: Color32 = Color32::from_rgb(0x78, 0x75, 0x70); // borde de lo que se toca (3.5:1)
 pub const TXT: Color32 = Color32::from_rgb(0xF7, 0xF7, 0xF7); // blanco roto principal (18.9:1)
-pub const MUT: Color32 = Color32::from_rgb(0xB3, 0xAF, 0xA6); // secundario (8.7:1)
-pub const DIM: Color32 = Color32::from_rgb(0x8F, 0x8A, 0x81); // terciario/inactivo (5.5:1)
+pub const MUT: Color32 = Color32::from_rgb(0xBE, 0xBB, 0xB5); // secundario (8.7:1)
+pub const DIM: Color32 = Color32::from_rgb(0x9E, 0x9B, 0x94); // terciario/inactivo (5.5:1)
 pub const INK: Color32 = Color32::from_rgb(0x12, 0x11, 0x0F); // texto sobre relleno marfil
 
 // ---- Acento: BLANCO ABSOLUTO. Selección, foco y marca. Nada más. ----
@@ -30,8 +22,8 @@ pub const INK: Color32 = Color32::from_rgb(0x12, 0x11, 0x0F); // texto sobre rel
 // limpio y hace que lo seleccionado salte sin parecer «dorado de plantilla».
 pub const ACCENT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // 20.4:1 sobre G0
 /// Relleno de selección: gris muy oscuro con un punto neutro, no cálido.
-pub const ACCENT_BG: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x1E);
-pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x6E, 0x6E, 0x6E); // 3.4:1 sobre ACCENT_BG
+pub const ACCENT_BG: Color32 = Color32::from_rgb(0x2C, 0x2B, 0x29);
+pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x7C, 0x7A, 0x76); // 3.4:1 sobre ACCENT_BG
 
 // ---- Color con significado ----
 pub const GRN: Color32 = Color32::from_rgb(0x7F, 0xC4, 0xA4); // 9.7:1 sobre G0
@@ -56,9 +48,9 @@ pub const ALARM_TXT: Color32 = Color32::from_rgb(0xFF, 0xF7, 0xF2);
 // blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con sombra
 // dura, como un HUD de cámara. Sin champán decorativo.
 pub const HUD_TXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-pub const HUD_MUT: Color32 = Color32::from_rgb(0xD9, 0xE2, 0xEA);
-pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 14, 20, 190);
-pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 46);
+pub const HUD_MUT: Color32 = Color32::from_rgb(0xE5, 0xE4, 0xE2);
+pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 8, 7, 192);
+pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(66, 66, 66, 66);
 
 // ---- Variantes interactivas (hover/pulsado). Viven aquí, no en widgets.rs:
 // había 13 colores literales en el pintor de botones y cambiar el tema dejaba
@@ -67,7 +59,7 @@ pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 46
 pub const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xE6, 0xE2, 0xD9);
 pub const PRIMARY_PRESSED: Color32 = Color32::from_rgb(0xD4, 0xCF, 0xC3);
 /// Relleno de selección al pasar por encima.
-pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2A);
+pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x38, 0x37, 0x35);
 /// Rellenos semánticos al pasar por encima.
 pub const AMB_BG_HOVER: Color32 = Color32::from_rgb(0x30, 0x24, 0x12);
 pub const RED_BG_HOVER: Color32 = Color32::from_rgb(0x36, 0x1A, 0x1A);
@@ -79,6 +71,9 @@ pub const INK_MUT: Color32 = Color32::from_rgb(0x3A, 0x36, 0x30);
 pub const LOGO_SHADE_1: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
 pub const LOGO_SHADE_2: Color32 = Color32::from_rgb(0x3E, 0x3E, 0x3E);
 
+/// Filete interior de superficies elevadas y contornos del fondo en reposo.
+pub const EDGE: Color32 = Color32::from_rgb(0x43, 0x42, 0x3F);
+pub const CARTO: Color32 = Color32::from_rgb(0x37, 0x36, 0x32);
 pub const RADIUS_SM: u8 = 2; // barras y progreso
 pub const RADIUS: u8 = 6; // controles: botones, celdas, chips
 pub const RADIUS_PANEL: u8 = 10; // tarjetas, menú, modales
@@ -114,13 +109,14 @@ pub const CONTROL_H_SM: f32 = 44.0; // acción secundaria (nunca < TOUCH_MIN)
 pub const FONT_LABEL: f32 = 11.0; // etiquetas de sección/campo
 pub const FONT_SMALL: f32 = 12.0; // texto secundario y notas
 pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
+pub const FONT_DISPLAY: f32 = 30.0;
 pub const FONT_H1: f32 = 20.0; // título de modal/tarjeta
 pub const FONT_SUB: f32 = 14.0; // subtítulo de sección
 pub const FONT_KPI: f32 = 24.0; // cifra grande (telemetría, KPI)
 pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
 pub const FONT_BODY: f32 = 13.0;
 pub const FONT_TITLE: f32 = 16.0;
-/// Altura de cada pestaña en la columna del menú (44 px: el mínimo táctil; 36 en la columna compacta).
+/// Altura de cada pestaña en la columna del menú (44 px también en ventanas compactas).
 pub const TAB_ITEM_H: f32 = 44.0;
 
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
@@ -144,9 +140,6 @@ impl Tone {
             Tone::Neutral => (G1, G2, TXT),
             Tone::Quiet => (G3, G2, MUT),
             Tone::Off => (G0, OFF_LINE, DIM),
-            // Info y Time son estado neutro: el champán queda SOLO para
-            // selección/foco/marca. Si un aviso informativo también fuera
-            // champán, el acento dejaría de significar «esto está elegido».
             Tone::Info => (G3, G2, TXT),
             Tone::Ok => (GRN_BG, GRN_LINE, GRN),
             Tone::Warn => (AMB_BG, AMB_LINE, AMB),
@@ -271,10 +264,10 @@ pub fn install(ctx: &egui::Context) {
         .insert(egui::TextStyle::Heading, head(FONT_TITLE));
     style
         .text_styles
-        .insert(egui::TextStyle::Monospace, mono(12.0));
+        .insert(egui::TextStyle::Monospace, mono(FONT_MONO_DATA));
     style.spacing.item_spacing = egui::vec2(SPACE_2, SPACE_2);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
-    // Legion Go: nada táctil por debajo de 38 px de alto.
+    // Legion Go: nada táctil por debajo de 44 px de alto.
     style.spacing.interact_size.y = TOUCH_MIN;
     style.visuals = visuals();
     ctx.set_global_style(style);
@@ -339,18 +332,19 @@ pub fn elide(ui: &egui::Ui, text: &str, font: &FontId, max_w: f32) -> String {
     if galley.size().x <= max_w {
         return text.to_string();
     }
-    let mut out = text.to_string();
-    while !out.is_empty() {
-        out.pop();
-        let candidate = format!("{}…", out.trim_end());
-        let g = ui
-            .painter()
-            .layout_no_wrap(candidate.clone(), font.clone(), TXT);
-        if g.size().x <= max_w {
-            return candidate;
-        }
-    }
-    "…".into()
+    // Acota las mediciones de texto incluso con errores y rutas muy largos.
+    // Los índices de char_indices nunca dividen una secuencia UTF-8.
+    let boundaries: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+    let fits = boundaries.partition_point(|&end| {
+        let candidate = format!("{}…", text[..end].trim_end());
+        ui.painter()
+            .layout_no_wrap(candidate, font.clone(), TXT)
+            .size()
+            .x
+            <= max_w
+    });
+    let end = boundaries.get(fits.saturating_sub(1)).copied().unwrap_or(0);
+    format!("{}…", text[..end].trim_end())
 }
 
 #[cfg(test)]
@@ -401,13 +395,17 @@ mod contrast {
         pairs.push(("primario".into(), INK, TXT));
         // Emergencia: texto cálido sobre rojo profundo.
         pairs.push(("emergencia".into(), ALARM_TXT, RED_DEEP));
-        // Foco/selección: champán sobre su relleno y sobre el fondo.
+        // Foco/selección: blanco sobre su relleno y sobre el fondo.
         pairs.push(("acento/G0".into(), ACCENT, G0));
         pairs.push(("acento/ACCENT_BG".into(), ACCENT, ACCENT_BG));
         // Texto sobre los recesos donde de verdad se escribe.
         pairs.push(("TXT/G3".into(), TXT, G3));
         pairs.push(("TXT/G4".into(), TXT, G4));
         pairs.push(("MUT/G3".into(), MUT, G3));
+        pairs.push(("atajo".into(), MUT, ACCENT_BG));
+        pairs.push(("descripción".into(), DIM, G1));
+        pairs.push(("selector".into(), TXT, ACCENT_BG_HOVER));
+        pairs.push(("interruptor".into(), INK, ACCENT));
         let mut bad = Vec::new();
         for (name, fg, bg) in pairs {
             let r = ratio(fg, bg);

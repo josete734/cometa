@@ -1,4 +1,4 @@
-//! Recursos de Windows: icono del exe (el mismo dron-ámbar del original ally-neo).
+//! Icono de Cometa en el ejecutable de Windows.
 fn main() {
     #[cfg(windows)]
     {

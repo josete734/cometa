@@ -96,7 +96,7 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
             } else {
                 G0
             };
-            (fill, LINE, TXT, MUT)
+            (fill, if pressed || hover { LINE } else { EDGE }, TXT, MUT)
         }
         Kind::Selected => {
             let fill = if pressed || hover {
@@ -108,7 +108,7 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
         }
         Kind::Normal => {
             let fill = if pressed || hover { G4 } else { G3 };
-            (fill, LINE, TXT, MUT)
+            (fill, if pressed || hover { LINE } else { EDGE }, TXT, MUT)
         }
     }
 }
@@ -126,12 +126,35 @@ pub fn touch(
     progress: f64,
     enabled: bool,
 ) -> Response {
+    touch_icon(
+        ui, size, None, text, sub, kind, font_size, progress, enabled,
+    )
+}
+
+/// La misma superficie, estado y retención con un pictograma en el raíl.
+#[allow(clippy::too_many_arguments)]
+pub fn touch_icon(
+    ui: &mut Ui,
+    size: Vec2,
+    symbol: Option<&str>,
+    text: &str,
+    sub: &str,
+    kind: Kind,
+    font_size: f32,
+    progress: f64,
+    enabled: bool,
+) -> Response {
+    let enabled = enabled && ui.is_enabled();
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     let painter = ui.painter_at(rect);
     let pressed = enabled && resp.is_pointer_button_down_on();
     let state = if !enabled {
@@ -149,7 +172,10 @@ pub fn touch(
         rect,
         radius,
         fill,
-        Stroke::new(1.0, line),
+        Stroke::new(
+            if resp.has_focus() { 2.0 } else { 1.0 },
+            if resp.has_focus() { ACCENT } else { line },
+        ),
         StrokeKind::Inside,
     );
     if progress > 0.0 {
@@ -185,26 +211,35 @@ pub fn touch(
             .size()
             .y
     };
-    let text_w = rect.width() - 12.0;
+    let icon_w = if symbol.is_some() { 23.0 } else { 0.0 };
+    let text_w = rect.width() - 12.0 - icon_w;
     let total = line_h * lines.len() as f32 + sub_h;
-    let mut y = rect.center().y - total / 2.0 + line_h / 2.0;
+    let mut y = rect.center().y - total * 0.5;
+    let center = rect.center().x + icon_w * 0.5;
+    if let Some(name) = symbol {
+        icon(
+            &painter,
+            name,
+            Pos2::new(rect.left() + 18.0, rect.center().y),
+            18.0,
+            fg,
+        );
+    }
     for line in &lines {
-        let shown = elide(ui, line, &title_font, text_w);
         painter.text(
-            Pos2::new(rect.center().x, y),
+            Pos2::new(center, y + line_h * 0.5),
             Align2::CENTER_CENTER,
-            &shown,
+            elide(ui, line, &title_font, text_w),
             title_font.clone(),
             fg,
         );
         y += line_h;
     }
     if !sub.is_empty() {
-        let shown = elide(ui, sub, &sub_font, text_w);
         painter.text(
-            Pos2::new(rect.center().x, y),
+            Pos2::new(center, y + sub_h * 0.5),
             Align2::CENTER_CENTER,
-            &shown,
+            elide(ui, sub, &sub_font, text_w),
             sub_font,
             subfg,
         );
@@ -220,8 +255,13 @@ pub fn chip(ui: &mut Ui, text: &str, tone: Tone, height: f32, font: FontId) -> R
     let size = Vec2::new((galley.size().x + 20.0).min(ui.available_width()), height);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let (fill, line, fg) = tone.colors();
-    paint_chip(ui, rect, text, fill, line, fg, &font);
-    resp
+    let shown = elide(ui, text, &font, (rect.width() - 16.0).max(0.0));
+    paint_chip(ui, rect, &shown, fill, line, fg, &font);
+    if shown == text {
+        resp
+    } else {
+        resp.on_hover_text(text)
+    }
 }
 
 pub fn paint_chip(
@@ -244,47 +284,71 @@ pub fn paint_chip(
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
 }
 
-/// Chip de estado del topbar: mismo relleno/borde que `paint_chip`, más un
-/// icono opcional y recorte del texto si no cabe. Antes había TRES pintores
-/// distintos de chip (menú, topbar, HUD) con radios y reglas diferentes.
-pub fn paint_chip_state(
-    ui: &Ui,
-    rect: Rect,
-    text: &str,
-    tone: Tone,
-    icon: Option<&str>,
-    max_w: f32,
-) {
-    let (fill, line, fg) = tone.colors();
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(1.0, line),
-        StrokeKind::Inside,
-    );
-    let font = head(FONT_LABEL);
-    let icon_w = if icon.is_some() { 16.0 } else { 0.0 };
-    let room = (max_w - 16.0 - icon_w).max(20.0);
-    let shown = elide(ui, text, &font, room);
-    let galley = painter.layout_no_wrap(shown, font, fg);
-    let total = icon_w + galley.size().x;
-    let start = rect.center().x - total / 2.0;
-    if let Some(name) = icon {
-        self::icon(
-            &painter,
-            name,
-            Pos2::new(start + 6.0, rect.center().y),
-            12.0,
-            fg,
+/// Una línea de navegación, con el atajo alineado a la derecha.
+pub fn nav_item(
+    ui: &mut Ui,
+    symbol: &str,
+    title: &str,
+    shortcut: &str,
+    selected: bool,
+) -> Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), TAB_ITEM_H), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, title));
+    let p = ui.painter_at(rect);
+    let active = resp.hovered() || resp.has_focus();
+    let fg = if selected || active { TXT } else { MUT };
+    let bg = if resp.is_pointer_button_down_on() {
+        G4
+    } else if selected {
+        ACCENT_BG
+    } else if active {
+        G3
+    } else {
+        Color32::TRANSPARENT
+    };
+    p.rect_filled(rect, CornerRadius::same(RADIUS), bg);
+    if selected {
+        let marker = Rect::from_center_size(
+            rect.left_center() + Vec2::new(1.5, 0.0),
+            Vec2::new(3.0, 20.0),
+        );
+        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), ACCENT);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(RADIUS),
+            Stroke::new(1.0, ACCENT),
+            StrokeKind::Inside,
         );
     }
-    painter.galley(
-        Pos2::new(start + icon_w, rect.center().y - galley.size().y / 2.0),
-        galley,
+    icon(
+        &p,
+        symbol,
+        rect.left_center() + Vec2::new(20.0, 0.0),
+        17.0,
         fg,
     );
+    p.text(
+        rect.left_center() + Vec2::new(37.0, 0.0),
+        Align2::LEFT_CENTER,
+        title,
+        if selected {
+            head(FONT_BODY)
+        } else {
+            medium(FONT_BODY)
+        },
+        fg,
+    );
+    p.text(
+        rect.right_center() - Vec2::new(9.0, 0.0),
+        Align2::RIGHT_CENTER,
+        shortcut,
+        mono(FONT_LABEL),
+        if selected { TXT } else { DIM },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Fila de datos: sin esto, `horizontal_wrapped` arranca con la altura táctil
@@ -331,18 +395,17 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
     });
 }
 
-/// Título de bloque discreto con filete. Jerarquía: la sección debe PESAR MÁS
-/// que su contenido, así que va en Geist semibold y no en mono (la mono es
-/// para datos). Sin `.to_uppercase()`: gritar cada título era el rasgo más
-/// plantilla de la interfaz.
+/// Regla fina que continúa el título, sin añadir otra fila al bloque.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.label(egui::RichText::new(title).font(head(FONT_BODY)).color(TXT));
-    ui.painter().hline(
-        ui.max_rect().x_range(),
-        ui.cursor().top(),
-        Stroke::new(1.0, G2),
-    );
-    ui.add_space(SPACE_2);
+    let title = ui.label(egui::RichText::new(title).font(head(FONT_SUB)).color(TXT));
+    let x = title.rect.right() + SPACE_3;
+    if x < ui.max_rect().right() {
+        ui.painter().hline(
+            x..=ui.max_rect().right(),
+            title.rect.center().y,
+            Stroke::new(1.0, G2),
+        );
+    }
     // Dentro de una sección, los controles van más juntos que dos secciones
     // entre sí: así se lee como grupo y no como una lista continua.
     let prev = ui.spacing().item_spacing.y;
@@ -371,8 +434,8 @@ pub fn stepper(
     let mut changed = None;
     // Ancho: etiqueta a la izquierda y control a la derecha (como `switch`);
     // estrecho: apilado.
-    let wide = ui.available_width() >= 700.0;
-    let control_w = (ui.available_width() * 0.5).min(380.0);
+    let wide = ui.available_width() >= 480.0;
+    let control_w = (ui.available_width() * 0.48).min(340.0);
     let text = |ui: &mut Ui| {
         ui.label(
             egui::RichText::new(label)
@@ -390,7 +453,7 @@ pub fn stepper(
     let mut control = |ui: &mut Ui| {
         ui.horizontal(|ui| {
             let h = TOUCH_MIN;
-            let bw = 54.0;
+            let bw = TOUCH_MIN;
             let avail = if wide {
                 control_w
             } else {
@@ -400,11 +463,15 @@ pub fn stepper(
                 changed = Some((value - step).clamp(lo, hi));
             }
             let (rect, resp) = ui.allocate_exact_size(
-                Vec2::new((avail - 2.0 * (bw + 12.0)).max(40.0), h),
+                Vec2::new(
+                    (avail - 2.0 * (bw + ui.spacing().item_spacing.x)).max(40.0),
+                    h,
+                ),
                 Sense::click_and_drag(),
             );
             let painter = ui.painter_at(rect);
-            let hovered = resp.hovered() || resp.dragged();
+            resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value, label));
+            let hovered = resp.hovered() || resp.dragged() || resp.has_focus();
             painter.rect(
                 rect,
                 CornerRadius::same(RADIUS),
@@ -458,7 +525,7 @@ pub fn stepper(
     };
     if wide {
         ui.horizontal(|ui| {
-            let tw = (ui.available_width() - control_w - 12.0).max(120.0);
+            let tw = (ui.available_width() - control_w - ui.spacing().item_spacing.x).max(120.0);
             ui.allocate_ui_with_layout(
                 Vec2::new(tw, TOUCH_MIN),
                 egui::Layout::top_down(egui::Align::Min),
@@ -518,50 +585,72 @@ fn snap_to_step(raw: f64, lo: f64, hi: f64, step: f64) -> f64 {
     (((raw - lo) / step).round() * step + lo).clamp(lo, hi)
 }
 
-/// Interruptor SÍ/NO grande a la derecha.
+/// El texto y la posición del mando indican el estado incluso sin color.
+/// Sólo el interruptor cambia el valor, para poder desplazar la lista por su texto.
 pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool> {
-    let mut changed = None;
     ui.horizontal(|ui| {
-        let width = (ui.available_width() - 104.0).max(120.0);
+        let w = 88.0;
+        let width = (ui.available_width() - w - ui.spacing().item_spacing.x).max(120.0);
         ui.allocate_ui_with_layout(
-            Vec2::new(width, 46.0),
+            Vec2::new(width, TOUCH_MIN),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                // El texto debe ocupar el ancho reservado: si avanza por su
-                // min_rect (ancho real), el SÍ/NO de al lado cambia de columna.
-                ui.set_min_width(width);
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = SPACE_1;
                 ui.label(
                     egui::RichText::new(label)
-                        .font(medium(FONT_CAPTION))
+                        .font(medium(FONT_BODY))
                         .color(TXT),
                 );
                 if !hint.is_empty() {
                     ui.label(
                         egui::RichText::new(hint)
-                            .font(proportional(FONT_LABEL))
+                            .font(proportional(FONT_SMALL))
                             .color(MUT),
                     );
                 }
             },
         );
-        let kind = if value { Kind::Selected } else { Kind::Normal };
-        if touch(
-            ui,
-            Vec2::new(96.0, 46.0),
-            if value { "SÍ" } else { "NO" },
-            "",
-            kind,
-            12.0,
-            0.0,
-            true,
-        )
-        .clicked()
-        {
-            changed = Some(!value);
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, TOUCH_MIN), Sense::click());
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), value, label)
+        });
+        let p = ui.painter_at(r);
+        let rail = Rect::from_center_size(
+            r.right_center() - Vec2::new(25.0, 0.0),
+            Vec2::new(44.0, 24.0),
+        );
+        let active = resp.hovered() || resp.has_focus();
+        let radius = CornerRadius::same((rail.height() * 0.5) as u8);
+        p.rect(
+            rail,
+            radius,
+            if value { ACCENT } else { G4 },
+            Stroke::new(1.0, if active || value { ACCENT } else { LINE }),
+            StrokeKind::Inside,
+        );
+        let knob = rail.center() + Vec2::new(if value { 10.0 } else { -10.0 }, 0.0);
+        p.circle_filled(knob, 8.5, if value { INK } else { MUT });
+        if active {
+            p.rect_stroke(
+                rail.expand(3.0),
+                CornerRadius::same(radius.nw + 3),
+                Stroke::new(1.0, MUT),
+                StrokeKind::Inside,
+            );
         }
-    });
-    ui.add_space(6.0);
-    changed
+        p.text(
+            rail.left_center() - Vec2::new(10.0, 0.0),
+            Align2::RIGHT_CENTER,
+            if value { "Sí" } else { "No" },
+            medium(FONT_SMALL),
+            if value { TXT } else { MUT },
+        );
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+            .then_some(!value)
+    })
+    .inner
 }
 
 /// Selector de una opción entre varias.
@@ -613,6 +702,136 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
     let p = |x: f32, y: f32| Pos2::new(center.x + (x - 12.0) * k, center.y + (y - 12.0) * k);
     let stroke = Stroke::new(lw, color);
     match name {
+        "link" => {
+            for y in [4.0, 9.0, 14.0] {
+                let half = (19.0 - y) * 0.62;
+                painter.add(Shape::line(
+                    vec![
+                        p(12.0 - half, y + 3.0),
+                        p(12.0 - half * 0.52, y + 0.8),
+                        p(12.0, y),
+                        p(12.0 + half * 0.52, y + 0.8),
+                        p(12.0 + half, y + 3.0),
+                    ],
+                    stroke,
+                ));
+            }
+            painter.circle_filled(p(12.0, 20.0), 1.5 * k, color);
+        }
+        "vision" => {
+            for sx in [-1.0, 1.0] {
+                for sy in [-1.0, 1.0] {
+                    let corner = center + Vec2::new(sx, sy) * (9.0 * k);
+                    painter.add(Shape::line(
+                        vec![
+                            corner - Vec2::new(sx * 5.0 * k, 0.0),
+                            corner,
+                            corner - Vec2::new(0.0, sy * 5.0 * k),
+                        ],
+                        stroke,
+                    ));
+                }
+            }
+            painter.circle_stroke(center, 4.0 * k, stroke);
+        }
+        "log" => {
+            for y in [5.0, 12.0, 19.0] {
+                painter.circle_filled(p(4.0, y), 1.4 * k, color);
+                painter.line_segment([p(8.0, y), p(21.0, y)], stroke);
+            }
+        }
+        "replay" => {
+            painter.add(Shape::line(
+                vec![p(3.0, 3.0), p(3.0, 21.0), p(22.0, 21.0)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![p(6.0, 15.0), p(11.0, 9.0), p(15.0, 13.0), p(21.0, 5.0)],
+                stroke,
+            ));
+        }
+        "pad" => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(1.0, 17.0),
+                    p(3.0, 8.0),
+                    p(6.0, 5.0),
+                    p(18.0, 5.0),
+                    p(21.0, 8.0),
+                    p(23.0, 17.0),
+                    p(21.0, 19.0),
+                    p(19.0, 19.0),
+                    p(16.0, 15.0),
+                    p(8.0, 15.0),
+                    p(5.0, 19.0),
+                    p(3.0, 19.0),
+                ],
+                stroke,
+            ));
+            painter.line_segment([p(5.5, 10.0), p(10.0, 10.0)], stroke);
+            painter.line_segment([p(7.75, 7.8), p(7.75, 12.2)], stroke);
+            painter.circle_filled(p(15.0, 11.0), 1.1 * k, color);
+            painter.circle_filled(p(18.0, 9.0), 1.1 * k, color);
+        }
+        "settings" => {
+            for (x, y) in [(8.0, 5.0), (16.0, 12.0), (10.0, 19.0)] {
+                painter.line_segment([p(2.0, y), p(x - 2.5, y)], stroke);
+                painter.circle_stroke(p(x, y), 2.5 * k, stroke);
+                painter.line_segment([p(x + 2.5, y), p(22.0, y)], stroke);
+            }
+        }
+        "chat" => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(3.0, 5.0),
+                    p(5.0, 3.0),
+                    p(19.0, 3.0),
+                    p(21.0, 5.0),
+                    p(21.0, 15.0),
+                    p(19.0, 17.0),
+                    p(10.0, 17.0),
+                    p(4.0, 21.0),
+                    p(4.0, 17.0),
+                    p(3.0, 15.0),
+                ],
+                stroke,
+            ));
+            for x in [8.0, 12.0, 16.0] {
+                painter.circle_filled(p(x, 10.0), 1.0 * k, color);
+            }
+        }
+        "clock" => {
+            painter.circle_stroke(center, 9.0 * k, stroke);
+            painter.add(Shape::line(
+                vec![p(12.0, 6.0), center, p(16.0, 14.0)],
+                stroke,
+            ));
+        }
+        "menu" => {
+            for y in [5.0, 12.0, 19.0] {
+                painter.line_segment([p(3.0, y), p(21.0, y)], stroke);
+            }
+        }
+        "close" => {
+            painter.line_segment([p(5.0, 5.0), p(19.0, 19.0)], stroke);
+            painter.line_segment([p(5.0, 19.0), p(19.0, 5.0)], stroke);
+        }
+        "home" => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(3.0, 10.0),
+                    p(12.0, 2.5),
+                    p(21.0, 10.0),
+                    p(21.0, 21.0),
+                    p(14.5, 21.0),
+                    p(14.5, 14.0),
+                    p(9.5, 14.0),
+                    p(9.5, 21.0),
+                    p(3.0, 21.0),
+                ],
+                stroke,
+            ));
+        }
         "dot" => {
             painter.circle_filled(center, 4.5 * k, color);
         }
@@ -769,7 +988,7 @@ pub fn brand(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color
             painter.circle_filled(k(0.0, 0.55), 0.16 * s, color);
             for (i, r) in [0.4f32, 0.7, 1.0].iter().enumerate() {
                 let r = r * s;
-                let a0 = -2.25 + 0.0;
+                let a0 = 0.82;
                 let span = 1.50;
                 let pts: Vec<Pos2> = (0..=10)
                     .map(|n| {
@@ -838,21 +1057,12 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
         painter.add(Shape::convex_polygon(pts, fill, edge));
     }
 
-    // Cola: dos trazos en vez de una línea, para que se lea como cometa y no
-    // como un pincho al tamaño del topbar.
-    let tail = |dy: f32, len: f32| {
-        vec![
-            bottom + Vec2::new(-0.6, -0.2) * s,
-            bottom + Vec2::new(-3.0, 3.4 + dy) * s,
-            bottom + Vec2::new(-4.6, 3.0 + dy) * s,
-            bottom + Vec2::new(-6.6, len + dy) * s,
-        ]
-    };
-    let w = (size / 13.0).max(1.2);
-    painter.add(Shape::line(tail(0.0, 5.6), Stroke::new(w, ACCENT)));
+    // La cola queda dentro del símbolo, incluso a escala de icono.
+    let tail = [(-0.15, 0.87), (-0.58, 0.82), (-0.79, 1.11), (-1.20, 1.06)];
+    let points = tail.map(|(x, y)| c + Vec2::new(x, y) * s);
     painter.add(Shape::line(
-        tail(1.4, 5.2),
-        Stroke::new(w * 0.7, LOGO_SHADE_1),
+        points.to_vec(),
+        Stroke::new((size * 0.055).max(1.1), MUT),
     ));
 }
 

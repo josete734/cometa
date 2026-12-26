@@ -21,21 +21,29 @@ const [HEAD, ...ROWS] = readFileSync(file('../../crates/cometa/assets/i18n/ui.ts
 /** The steps press what the Spanish interface says. This is how the others say it. */
 const said = (step, lang) => {
   const [, name, words] = /^(click):(.*)$/.exec(step) ?? []
-  if (!name) return step
+  // A place keeps its name in every language.
+  if (!name || words === 'El Encinar') return step
   const row = ROWS.find((row) => row[0] === words)
   if (!row) throw new Error(`«${words}» is not in ui.tsv`)
   return `${name}:${row[HEAD.indexOf(lang)]}`
 }
 
-// Three seconds forward: with more, it leaves the 60 m fence and the picture shows a warning.
-const FLY = ['wait:1500', 'hold:W', 'wait:5000', 'drop:W', 'hold:ArrowUp', 'wait:3000']
+/** Waits for a reading of the cockpit, by its place: a busy computer does not move the picture. */
+const at = (place, least) =>
+  `until:parseFloat(document.querySelectorAll('footer .num > .sr-only')[${place}].textContent.replace(',', '.')) >= ${least}`
+// Over the first oaks, once the help has gone, and on towards the pine by the track.
+const FLY = ['ready', 'hold:W', at(0, 5.2), 'drop:W', 'wait:7500', 'hold:ArrowUp', at(3, 8)]
+// It brakes and looks at the hill, away from the sun.
+const TURN = [at(3, 19), 'drop:ArrowUp', 'hold:D', 'wait:900', 'drop:D', 'wait:1200']
 const PHOTO = ['click:Capas', 'click:Foto aérea', 'click:Capas']
+// A debug build takes its time to open the sheets of the photo.
+const SHEETS = 'wait:20000'
 const ROUTE = ['700,520', '760,330', '930,250', '1080,340', '1010,480']
 const PICTURES = {
   connect: { langs: ['es', 'en'] },
   cockpit: { demo: true, langs: ['es', 'en', 'ca'], steps: FLY },
-  viewer: { demo: true, langs: ['es', 'en'], steps: [...FLY, 'key:F8'] },
-  map: { demo: true, langs: ['es', 'en'], steps: [...FLY, 'key:Shift+M', 'wait:1000', ...PHOTO] },
+  viewer: { demo: true, langs: ['es', 'en'], steps: [...FLY, ...TURN, 'key:F8'] },
+  map: { demo: true, langs: ['es', 'en'], steps: [...FLY, 'key:Shift+M', 'wait:1000', ...PHOTO, SHEETS] },
   plan: {
     demo: true,
     langs: ['es', 'en'],
@@ -45,13 +53,14 @@ const PICTURES = {
       'click:Planificar',
       'wait:1500',
       ...PHOTO,
-      ...ROUTE.flatMap((at) => [`tap:${at}`, 'wait:500']),
+      ...ROUTE.flatMap((spot) => [`tap:${spot}`, 'wait:500']),
+      SHEETS,
     ],
   },
   compare: {
     demo: true,
     langs: ['es', 'en', 'ca'],
-    steps: [...FLY, 'key:Shift+M', 'wait:1500', 'click:Comparar'],
+    steps: [...FLY, 'key:Shift+M', 'wait:1500', 'click:Comparar', SHEETS],
   },
   flights: { langs: ['es', 'en'], flights: 6, steps: ['key:F4'] },
   flight: {
@@ -104,23 +113,44 @@ const PICTURES = {
     film: true,
     langs: ['es', 'en'],
     steps: [
-      ...['wait:1500', 'key:Shift+M', 'wait:1000', ...PHOTO, 'click:Planificar', 'key:Shift+M'],
-      // The cockpit, above the trees, and the viewer.
-      ...['hold:W', 'wait:5000', 'drop:W', 'film', 'hold:ArrowUp', 'wait:2600', 'drop:ArrowUp'],
-      ...['hold:D', 'wait:500', 'drop:D', 'wait:900', 'key:F8', 'wait:500'],
-      ...['hold:ArrowUp', 'wait:1500', 'drop:ArrowUp', 'wait:600', 'key:F8', 'wait:300'],
+      ...['ready', 'key:Shift+M', 'wait:1000', ...PHOTO, 'click:Planificar', SHEETS, 'key:Shift+M', 'ready'],
+      // The cockpit, between two oaks and along the track, and the viewer beyond the pine.
+      ...['hold:W', at(0, 4.4), 'drop:W', 'wait:7500', 'film', 'hold:ArrowUp', at(3, 12)],
+      ...['hold:A', 'wait:170', 'drop:A', at(3, 31), 'key:F8', 'hold:D', 'wait:420', 'drop:D', 'wait:1900'],
+      ...['drop:ArrowUp', 'wait:700'],
+      // From the ground, over the pilot.
+      ...['hide', 'key:F8', 'key:Escape', 'click:Volver al claro', 'key:C', 'wait:5000', 'show', 'wait:300'],
+      ...['hold:W', 'wait:500', 'drop:W', 'hold:ArrowUp', 'wait:1500', 'drop:ArrowUp', 'hold:D', 'wait:500'],
+      ...['drop:D', 'wait:300'],
+      // The workshop: through the door and under the table.
+      ...['hide', 'key:C', 'key:Escape', 'click:Taller', 'click:Continuar', 'ready', 'hold:S', 'wait:420'],
+      ...['drop:S', 'wait:7500', 'show', 'wait:200', 'hold:ArrowUp', 'wait:3400', 'drop:ArrowUp', 'wait:500'],
       // A plan.
-      ...['hide', 'key:Shift+M', 'ready', 'show', 'wait:600'],
-      ...ROUTE.flatMap((at) => [`tap:${at}`, 'wait:350']),
-      ...['wait:1300', 'hide', 'key:F4', 'ready', 'show', 'wait:800'],
+      ...[
+        'hide',
+        'key:Escape',
+        'click:El Encinar',
+        'click:Continuar',
+        'key:Shift+M',
+        SHEETS,
+        'show',
+        'wait:400',
+      ],
+      ...ROUTE.flatMap((spot) => [`tap:${spot}`, 'wait:350']),
+      ...['wait:1000', 'hide', 'key:F4', 'ready', 'tap:500,200', SHEETS, 'show', 'wait:500'],
       // A recorded flight.
-      ...['hide', 'tap:500,200', 'ready', 'show', 'wait:600'],
       ...[660, 730, 800, 870, 940].map((x) => `drag:${x},480>${x + 70},480`),
-      'wait:900',
+      'wait:700',
       // The drone follows someone, from the clearing.
       ...['hide', 'key:Escape', 'key:Escape', 'key:Escape', 'click:Volver al claro', 'key:F10', 'ready'],
-      ...['show', 'wait:1200', 'click:Preparar simulación', 'wait:800', 'click:Iniciar simulación'],
-      'wait:5000',
+      ...[
+        'click:Preparar simulación',
+        'wait:800',
+        'click:Iniciar simulación',
+        'wait:600',
+        'show',
+        'wait:5000',
+      ],
     ],
   },
 }

@@ -121,7 +121,7 @@ const DO = {
       return `file '${i}.jpg'\nduration ${lasts}`
     })
     writeFileSync(join(dir, 'list.txt'), list.join('\n'))
-    const h264 = '-c:v libx264 -preset slow -crf 29 -pix_fmt yuv420p -movflags +faststart'.split(' ')
+    const h264 = '-c:v libx264 -preset slow -crf 32 -pix_fmt yuv420p -movflags +faststart'.split(' ')
     execFileSync('ffmpeg', [
       ...['-v', 'error', '-y', '-f', 'concat', '-i', join(dir, 'list.txt'), '-vf', 'fps=30', ...h264],
       join(out, name),

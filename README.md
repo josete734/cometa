@@ -16,7 +16,7 @@
 
 Cometa shows the drone's video and telemetry (height, speed, battery, position) on one screen, records the flight and lets you review it afterwards. It works with a keyboard, a gamepad or a Legion Go, follows your system language (seven to choose from) and needs no account.
 
-**New in 2.3.0.** The simulator flies like a drone. Press **F9** and you are three metres above a field you can crash into: the Neo leans, drifts and needs room to brake, the Meteor75 has four motors of its own, and there are challenges, a workshop to fly indoors and a view from the ground. [Full release notes](CHANGELOG.md#230--2026-12-26).
+**New in 2.3.0.** A simulator with weight, wind and crashes. Press **F9** and you are three metres above a field you can crash into: the Neo leans, drifts and needs room to brake, the Meteor75 has four motors of its own, and there are challenges, a workshop to fly indoors and a view from the ground. [Full release notes](CHANGELOG.md#230--2026-12-26).
 
 ## Try it without a drone
 

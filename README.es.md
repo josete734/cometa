@@ -16,7 +16,7 @@
 
 Cometa enseña en una pantalla el vídeo del dron y su telemetría (altura, velocidad, batería y posición), graba el vuelo y te deja repasarlo después. Se maneja con teclado, con mando o con una Legion Go, usa el idioma de tu equipo (hay siete) y no pide cuenta.
 
-**Novedades de la 2.3.0.** El simulador vuela como un dron. Pulsa **F9** y estás a tres metros sobre un campo con el que puedes chocar: el Neo se inclina, deriva y necesita sitio para frenar, el Meteor75 lleva cuatro motores propios, y hay retos, un taller para volar bajo techo y una vista desde tierra. [Todos los cambios](CHANGELOG.md#230--2026-12-26).
+**Novedades de la 2.3.0.** Un simulador con peso, viento y choques. Pulsa **F9** y estás a tres metros sobre un campo con el que puedes chocar: el Neo se inclina, deriva y necesita sitio para frenar, el Meteor75 lleva cuatro motores propios, y hay retos, un taller para volar bajo techo y una vista desde tierra. [Todos los cambios](CHANGELOG.md#230--2026-12-26).
 
 ## Pruébala sin dron
 

@@ -16,7 +16,7 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
-**Novetats de la 2.3.0.** El simulador vola com un dron. Prem **F9** i ets a tres metres sobre un camp amb què pots xocar: el Neo s’inclina, deriva i necessita espai per frenar, el Meteor75 porta quatre motors propis, i hi ha reptes, un taller per volar sota sostre i una vista des de terra. [Tots els canvis](CHANGELOG.md#230--2026-12-26).
+**Novetats de la 2.3.0.** Un simulador amb pes, vent i xocs. Prem **F9** i ets a tres metres sobre un camp amb què pots xocar: el Neo s’inclina, deriva i necessita espai per frenar, el Meteor75 porta quatre motors propis, i hi ha reptes, un taller per volar sota sostre i una vista des de terra. [Tots els canvis](CHANGELOG.md#230--2026-12-26).
 
 ## Prova’l sense dron
 

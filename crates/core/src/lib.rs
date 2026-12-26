@@ -23,6 +23,7 @@ pub mod demo_guide;
 pub mod demo_ortho;
 pub mod demo_sim;
 pub mod demo_video;
+pub mod demo_workshop;
 pub mod demo_world;
 pub mod detect;
 pub mod driver;

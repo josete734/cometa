@@ -41,30 +41,50 @@ function Figure({ kind }: { kind: Reading }) {
     return far.value ? figure((value ?? 0) / 1000, 2) : figure(value, digits, plus)
   })
   const name = kind === 'height' ? slice('flight').value.heightLabel : t(label)
+  const sim = slice('flight').value.source === 'sim'
   return (
-    <div class="flex min-w-0 items-center gap-2.5 compact:gap-2">
+    <div
+      class={cx(
+        'flex min-w-0 items-center gap-2.5 compact:gap-2',
+        sim && 'max-[920px]:grid max-[920px]:grid-cols-[auto_1fr] max-[920px]:gap-x-1.5 max-[920px]:gap-y-0',
+      )}
+    >
       {/* Room for 00,0: neither the comma nor the name moves when a digit or the sign comes and goes. */}
-      <Num value={text.value} class="min-w-[1.75em] justify-end text-d3 compact:text-d2" />
-      <span class="grid text-paper-2 text-sm compact:text-xs">
-        <span class="truncate">{name}</span>
-        <span>{far.value ? 'km' : unit}</span>
+      <Num
+        value={text.value}
+        class={cx('min-w-[1.75em] justify-end text-d3 compact:text-d2', sim && 'max-[920px]:justify-start')}
+      />
+      <span class={cx('grid text-paper-2 text-sm compact:text-xs', sim && 'max-[920px]:contents')}>
+        <span class={cx('truncate', sim && 'max-[920px]:col-span-2 max-[920px]:row-start-1')}>{name}</span>
+        <span class={sim ? 'max-[920px]:self-end max-[920px]:pb-1' : undefined}>
+          {far.value ? 'km' : unit}
+        </span>
       </span>
     </div>
   )
 }
 
 function Battery() {
-  const battery = slice('flight').value.battery
+  const { battery, source } = slice('flight').value
+  const sim = source === 'sim'
   const percent = battery?.percent ?? null
   const low = battery && !battery.stale && (battery.tone === 'warn' || battery.tone === 'danger')
   const color = !battery || battery.stale ? 'text-paper-3' : low ? TEXT[battery.tone] : 'text-paper'
-  // Without a percentage the pilot flies by volts.
-  const byVolts = percent == null && battery?.volts != null
+  // The simulated 1S pack exposes sag under load. Keep the charge bar too.
+  const byVolts = (percent == null || battery?.byVolts) && battery?.volts != null
   return (
-    <div class="flex items-center gap-2.5 compact:gap-2">
+    <div
+      class={cx(
+        'flex items-center gap-2.5 compact:gap-2',
+        sim && 'max-[920px]:grid max-[920px]:grid-cols-[auto_auto] max-[920px]:gap-x-1.5 max-[920px]:gap-y-0',
+      )}
+    >
       {percent != null && (
         <span
-          class="cut h-4 w-27 bg-plate-3 [--cut:4px] compact:w-16 max-[700px]:hidden"
+          class={cx(
+            'cut h-4 w-27 bg-plate-3 [--cut:4px] compact:w-16 max-[700px]:hidden',
+            sim && 'max-[920px]:hidden',
+          )}
           role="img"
           aria-label={`${t('Batería')} ${percent} %`}
         >
@@ -78,9 +98,9 @@ function Battery() {
         value={byVolts ? figure(battery.volts, 2) : figure(percent)}
         class={cx('text-d3 compact:text-d2', color)}
       />
-      <span class="grid text-paper-2 text-sm compact:text-xs">
-        <span>{t('Batería')}</span>
-        <span>{byVolts ? 'V' : '%'}</span>
+      <span class={cx('grid text-paper-2 text-sm compact:text-xs', sim && 'max-[920px]:contents')}>
+        <span class={sim ? 'max-[920px]:col-span-2 max-[920px]:row-start-1' : undefined}>{t('Batería')}</span>
+        <span class={sim ? 'max-[920px]:self-end max-[920px]:pb-1' : undefined}>{byVolts ? 'V' : '%'}</span>
       </span>
     </div>
   )

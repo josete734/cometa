@@ -44,7 +44,7 @@ Buttons that do not apply to your link are not shown. If one is greyed out, it s
 
 ### Take off, return and land
 
-- With a controller and a good GPS fix, **Take off** (**T**, or **Y** on the controller) takes off without asking. With the keyboard or without GPS it asks for confirmation: focus starts on **Cancel** and ← and → move between buttons.
+- With a controller and a good GPS fix, **Take off** (**T**, or **Y** on the controller) takes off without asking. With the keyboard or without GPS it asks for confirmation: focus starts on **Cancel** and ← and → move between buttons. In the simulator, **T** takes off without asking with the keyboard too.
 - With **Keyboard**, press **T**, press **T** again in the confirmation to check the keyboard, then confirm.
 - Without GPS you must confirm every take-off. Without GPS there is no return to the home point (where the drone took off) and no distance limit.
 - **Return home** (**Home** key, from the cockpit only) asks for confirmation. It needs active controls, a link and a home point.
@@ -152,6 +152,10 @@ See [Controller](#controller-1).
 
 If the drone leaves the geofence, the cockpit says so and a warning sounds. With **Descend if it leaves**, it comes down once it goes 20 % past the limit. Distance needs GPS and a home point; height does not. With ELRS none of this acts: no geofence, no battery landing, no GPS wait. With MAVLink at most 6 satellites are asked for, and the autopilot checks the rest. Permission to fly without GPS is never saved. Under **Batteries** you list yours and count their cycles.
 
+In **Batteries**, **Pre-fill with LAVA 1S · 680 mAh** suggests an unused name and selects LiHV. Check the details before adding the pack. Use **Log charge** to record how you left each battery. The reminder counts 48 hours from when you marked it full. Cometa does not measure resting charge or operate the charger.
+
+The minimum recorded in flight can vary with motor load and is shown separately. Adding a cycle clears the earlier charge entry. In the simulator the log is read-only and the cockpit voltage is simulated.
+
 ### Airspace
 
 | Block | Default | What it does |
@@ -179,7 +183,7 @@ In the drawing of the viewer, touch a part to remove it or put it back.
 
 ### Simulator
 
-Drone, wind and ANGLE response (with the Meteor), camera tilt (0 to 50°), field of view (95 to 130°), quality and background video. See [The simulator](#the-simulator).
+Choose a drone, location, wind and propeller sound. With the Meteor you can adjust the camera tilt (0 to 50°), field of view (95 to 130°) and ANGLE response. You can also change the quality and open a background video. See [The simulator](#the-simulator).
 
 ### Web panel and cloud
 
@@ -232,9 +236,10 @@ On some Macs you have to hold **fn** with the F keys.
 | **F1** to **F7**, **F10** | Connection, Vision, Log, Flights, Controller, Assistant, Settings, Autopilot. In the simulator, during or after a manoeuvre, **F4** opens its review |
 | **Shift+M** / **Shift+E** | Maps / Streaming |
 | **F9** | Enter or leave the simulator (demo mode) |
+| **C** | Switch between the onboard and ground views in free flight with WebGL |
 | **Space** | In the simulator, pause or resume the background video |
 | **1** / **2** / **3** | In the simulator, forest, wildlife or fire in the background video |
-| **Enter** | Start the prepared practice |
+| **Enter** | In the simulator, start the prepared practice or, after a crash, return to the H |
 
 With a confirmation open, flight keys and page keys do nothing.
 
@@ -279,9 +284,19 @@ If your radio's throttle has no spring, Cometa does not know where it is until y
 
 ## The simulator
 
-**F9** enters or leaves with no drone or capture card; also from **Connection › Simulator**, or by starting with `--demo` (demo mode). It works offline, and leaving restores your settings. Nothing you see is telemetry from a drone.
+**F9** starts free flight immediately. Press it again to leave. You can also use `--demo` or choose a drone and location in **Connection › Simulator**. Disconnect the drone and capture card first. The simulator works offline and generates its own cockpit readings. Leaving restores your settings.
 
-**Esc** opens the pause: **Continue**, **Start again**, **Start on the ground**, **Return to clearing**, **Vision examples**, **Drone and settings** and **Leave the simulator**. Exercises are in [Learn without a drone](../field-preview.md).
+In **El Encinar** the Neo starts three metres above the H. Follow the tracks and ease off before the oak to judge the braking distance. Press **Esc** or up on the D-pad to pause. You can start on the ground on the same H, switch off the wind or mute **Propellers and air**. After pausing or changing controllers, release the keys and centre the sticks. If the active controller disconnects, choose **Continue** to resume.
+
+In the **Workshop**, fly through the doorway and try passing under the workbench. With **Meteor75, manual throttle**, press **T** or **Y** to start the motors, then add power gradually. Releasing the stick holds the throttle setting. **Angle** helps the drone level itself and **Acro** holds its attitude. On the keyboard, in those two modes, a tap nudges the drone and holding the key takes the stick to its end. Automatic return is unavailable on the Meteor and in the workshop.
+
+Each drone shows its own camera. The Neo's is stabilised and keeps straight lines straight. The Meteor's is a fixed fisheye: the horizon bends towards the edges, the picture smears in fast turns and the sun veils it when it hits the lens.
+
+Brushing the leaves slows the drone down. From about 250 m from the H some trees are only scenery and you fly through them. On Windows the gamepad vibrates with every knock. If one stops the motors, **Enter**, **A** on the gamepad or **Return to clearing** takes you back to the H with the battery you had left. The Meteor only warns about a low battery and the geofence: coming down is up to you until 3% is left.
+
+Use **C** or **From the ground** in the pause menu to see how steering changes when the drone faces you. This view requires free flight with WebGL. Challenges, guided exercises and video analysis use the onboard camera. **F8** clears the view. Select the frame rate to see the rendering measurements.
+
+Open **Challenges** from the pause menu or the drone selection screen. Orbit the oak, follow the walker or land on the H in a crosswind. Each attempt starts when you first move the controls. **In frame** is the share of the course with the subject framed, at the distance and height asked for and without touching anything. **Review** shows your path. **Practise this section** lets you repeat part of your flight without changing your session record, which is kept until you close Cometa. More exercises in [Learn without a drone](../field-preview.md).
 
 ## Where your data is kept
 

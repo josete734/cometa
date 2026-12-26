@@ -231,18 +231,40 @@ fn simulator_output_goes_only_to_the_virtual_vehicle() {
     let app = tokens(APP);
     let step = function(&app, "tick_demo_at");
     check("tick_demo_at", step);
-    let start = step
-        .windows(7)
-        .position(|w| w == ["let", "input", "=", "d", ".", "lesson", "."])
-        .expect("missing simulator guide input");
-    let output = &step[start..];
-    assert!(has(output, "d.sim.step(dt, &input, &cfg)"));
-    // Binding, method name, manual argument and simulator argument.
-    assert_eq!(
-        output.iter().filter(|&&w| w == "input").count(),
-        4,
-        "review additional guide consumers"
-    );
+    assert!(has(
+        step,
+        "d.input = d.lesson.input(&d.sim, dt, input, blocked, idle);
+         notes.extend(d.sim.step(dt, &d.input, &cfg));"
+    ));
+    // The picture between two steps is flown on a copy of the simulator.
+    assert!(has(step, "let mut ahead = d.sim.clone();"));
+    assert!(has(
+        step,
+        "ahead.step(d.pending.as_secs_f64(), &d.input, &cfg);"
+    ));
+    // The output is kept in a field: count every access, whoever holds it,
+    // here and in the modules that can see it.
+    let reads = |code: &[&str]| {
+        code.windows(3)
+            .filter(|w| w[0] == "." && w[1] == "input" && w[2] != "(")
+            .count()
+    };
+    assert_eq!(reads(&app), 3, "review additional guide consumers");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut pending = vec![manifest.join("src/app")];
+    while let Some(path) = pending.pop() {
+        if path.is_dir() {
+            pending.extend(std::fs::read_dir(path).unwrap().map(|e| e.unwrap().path()));
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let src = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                reads(&tokens(&src)),
+                0,
+                "review the guide output in {}",
+                path.display()
+            );
+        }
+    }
     let lesson = tokens(LESSON);
     let prepare = function(&lesson, "prepare_lesson");
     assert!(has(

@@ -124,16 +124,41 @@ function Reserve({ at }: { at: number }) {
   )
 }
 
+function chemistries(): { value: Battery['chemistry']; label: string }[] {
+  return [
+    { value: 'unknown', label: t('Sin especificar') },
+    { value: 'lipo', label: 'LiPo' },
+    { value: 'lihv', label: 'LiHV' },
+  ]
+}
+
+function charges(): { value: Battery['charge']; label: string }[] {
+  return [
+    { value: 'unknown', label: t('Sin anotar') },
+    { value: 'full', label: t('Llena') },
+    { value: 'storage', label: t('Almacenamiento') },
+    { value: 'empty', label: t('Baja') },
+  ]
+}
+
+function charge(pack: Battery) {
+  return pack.charge === 'unknown'
+    ? t('Anotar carga')
+    : charges().find((item) => item.value === pack.charge)?.label
+}
+
 function Batteries({ safety }: { safety: SafetyState }) {
   const [name, setName] = useState('')
   const [cells, setCells] = useState('2')
   const [mah, setMah] = useState('')
+  const [chemistry, setChemistry] = useState<Battery['chemistry']>('unknown')
+  const [editing, setEditing] = useState<string>()
   const [doomed, setDoomed] = useState<Battery | null>(null)
   const capacity = Number(mah)
   const ready = !!name.trim() && capacity >= 100 && capacity <= 20000 && !safety.demo
   const add = () => {
     if (!ready) return
-    ask('battery.add', { name: name.trim(), cells: Number(cells), mah: capacity })
+    ask('battery.add', { name: name.trim(), cells: Number(cells), mah: capacity, chemistry })
     setName('')
     setMah('')
   }
@@ -159,13 +184,31 @@ function Batteries({ safety }: { safety: SafetyState }) {
                 {pack.name}
               </div>
               <div class="text-paper-2 text-sm tabular-nums">
+                {pack.chemistry !== 'unknown' && (pack.chemistry === 'lihv' ? 'LiHV · ' : 'LiPo · ')}
                 {`${pack.cells}S · ${pack.mah} mAh · `}
                 {t('Ciclos: ~', pack.cycles)}
-                {pack.min_cell != null && ` · ${t('mínimo ~ por celda', `${figure(pack.min_cell, 2)} V`)}`}
+                {pack.min_cell != null &&
+                  ` · ${t('mínimo en vuelo ~ por celda', `${figure(pack.min_cell, 2)} V`)}`}
                 {' · '}
                 <span class={cx(TEXT[pack.tone])}>{pack.health}</span>
               </div>
+              {(pack.reminder || pack.charge === 'empty') && (
+                <p class="text-amber text-sm">
+                  {pack.reminder
+                    ? t('Lleva al menos 48 h marcada como llena.')
+                    : t('Anotaste una carga baja en reposo. Revisa la batería.')}
+                </p>
+              )}
             </div>
+            <Button
+              kind="quiet"
+              aria-expanded={editing === pack.id}
+              // The name replaces the visible text, so it has to start with it.
+              label={`${charge(pack)} · ${t('Carga en reposo de ~', pack.name)}`}
+              onClick={() => setEditing(editing === pack.id ? undefined : pack.id)}
+            >
+              {charge(pack)}
+            </Button>
             {pack.active ? (
               <span class="flex items-center gap-2 px-2 text-mint text-sm">
                 <Icon name="check" size={18} />
@@ -186,6 +229,34 @@ function Batteries({ safety }: { safety: SafetyState }) {
               disabled={safety.demo}
               onClick={() => setDoomed(pack)}
             />
+            {editing === pack.id && (
+              <div class="w-full pb-2">
+                <div class="flex flex-wrap gap-2 py-2">
+                  <Select
+                    label={t('Tipo de batería')}
+                    value={pack.chemistry}
+                    disabled={safety.demo}
+                    options={chemistries()}
+                    onChange={(chemistry) => ask('battery.chemistry', { id: pack.id, chemistry })}
+                  />
+                  <Select
+                    label={t('Carga en reposo')}
+                    value={pack.charge}
+                    disabled={safety.demo}
+                    options={charges()}
+                    onChange={(charge) => ask('battery.charge', { id: pack.id, charge })}
+                  />
+                </div>
+                <p class="text-paper-2 text-sm">{t('Anotación manual. Se borra al sumar un ciclo.')}</p>
+                {pack.chemistry === 'lihv' && pack.cells === 1 && pack.mah === 680 && (
+                  <p class="pt-1 text-paper-2 text-sm">
+                    {t('LAVA II 1S · Llena ~ V · Almacenamiento ~ V', figure(4.35, 2), figure(3.85, 2))}
+                    {' · '}
+                    {t('Baja si anotas menos de ~ V en reposo', figure(3.5, 2))}
+                  </p>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -204,6 +275,13 @@ function Batteries({ safety }: { safety: SafetyState }) {
           maxLength={40}
           disabled={safety.demo}
           onInput={setName}
+        />
+        <Select
+          label={t('Tipo de batería')}
+          value={chemistry}
+          disabled={safety.demo}
+          options={chemistries()}
+          onChange={setChemistry}
         />
         <Select
           label={t('Celdas')}
@@ -226,6 +304,23 @@ function Batteries({ safety }: { safety: SafetyState }) {
           {t('Añadir')}
         </Button>
       </form>
+      {!safety.demo && (
+        <Button
+          kind="quiet"
+          class="mt-1"
+          onClick={() => {
+            setCells('1')
+            setMah('680')
+            setChemistry('lihv')
+            const used = new Set(safety.batteries.map((pack) => pack.name.trim().toUpperCase()))
+            let number = 1
+            while (used.has(`LAVA ${number}`)) number++
+            setName(`LAVA ${number}`)
+          }}
+        >
+          {t('Rellenar con LAVA 1S · 680 mAh')}
+        </Button>
+      )}
       {safety.demo && (
         <p class="pt-2 text-paper-3 text-sm">{t('En el simulador no se cambian las baterías.')}</p>
       )}

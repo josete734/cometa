@@ -65,6 +65,9 @@ export const SHORTCUTS: { when: string; note?: string; rows: Shortcut[] }[] = [
     when: msg('En el simulador'),
     rows: [
       { keys: ['F9'], does: msg('Entrar o salir del simulador') },
+      { keys: ['Esc'], does: msg('Pausa (en el mando, la cruceta arriba)'), pad: '↑' },
+      { keys: ['Enter'], does: msg('Volver al claro tras un choque, en vuelo libre'), pad: 'A' },
+      { keys: ['C'], does: msg('Alternar entre el dron y la vista desde tierra en vuelo libre') },
       { keys: ['Space'], does: msg('Parar o seguir el vídeo de fondo') },
       { keys: ['1', '2', '3'], does: msg('Bosque, fauna o incendio en el vídeo de fondo') },
       { keys: ['Enter'], does: msg('Empezar la práctica preparada'), pad: 'A' },

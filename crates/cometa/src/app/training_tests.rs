@@ -43,6 +43,31 @@ fn draw(app: &mut CometaApp, ring: &[[u8; 2]]) {
 }
 
 #[test]
+fn the_planner_changes_to_the_clearing_only_on_an_explicit_start() {
+    let (mut app, _) = demo_app("pilot-scenes");
+    for (task, offline) in [("follow", true), ("watch", false), ("drill", false)] {
+        app.change_workshop(true);
+        if offline {
+            app.toggle_demo();
+        }
+        ask(&mut app, "pilot.task", json!({"to": task}));
+        let _ = pilot(&mut app);
+        assert!(app.demo_workshop);
+        assert_eq!(app.demo.is_none(), offline);
+        app.keys.focused = false;
+        ask(&mut app, "pilot.prepare", json!({}));
+        assert!(app.demo_workshop);
+        app.keys.focused = true;
+        ask(&mut app, "pilot.prepare", json!({}));
+        assert!(!app.demo.as_ref().unwrap().sim.workshop());
+        assert!(!app.demo_workshop);
+        assert_eq!(app.prepared_lesson(), task != "drill");
+        assert_eq!(app.drill_view().is_some(), task == "drill");
+        assert!(app.controller.shared().is_none());
+    }
+}
+
+#[test]
 fn the_page_offers_the_chosen_task_without_starting_anything() {
     let mut app = isolated_app();
     let view = pilot(&mut app);
@@ -235,6 +260,16 @@ fn the_manual_exercise_keeps_its_last_mark() {
     ask(&mut app, "pilot.task", json!({ "to": "drill" }));
     ask(&mut app, "pilot.prepare", json!({}));
     assert!(app.drill_view().is_some() && !app.menu_open && !app.guiding());
+    for _ in 0..1201 {
+        advance(&mut app);
+    }
+    let waiting = app.drill_view().unwrap();
+    assert_eq!(waiting["progress"], 0.);
+    assert_eq!(waiting["done"], false);
+    assert_eq!(app.autopilot.last_drill, None);
+    app.key_axes[0] = 0.6;
+    advance(&mut app);
+    app.key_axes = [0.; 5];
     for _ in 0..1201 {
         advance(&mut app);
     }

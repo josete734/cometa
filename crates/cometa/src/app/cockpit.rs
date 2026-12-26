@@ -28,7 +28,7 @@ pub(crate) const ZONE: Zone = Zone {
         always("trace", 500, trace),
         always("mini", 100, crate::minimap::sketch),
         always("around", 1000, around),
-        always("practice", 100, practice),
+        always("practice", 33, practice),
         slice("diagnosis", 250, diagnosis),
     ],
     command,
@@ -222,14 +222,19 @@ fn battery(app: &CometaApp) -> Value {
         return json!({"percent": null, "volts": null, "tone": tone, "stale": true});
     }
     let percent = s.battery_percent();
-    let level = match battery_state(percent) {
-        "crit" => Tone::Danger,
-        "warn" => Tone::Warn,
-        "ok" => Tone::Ok,
+    let by_volts = app
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.sim.profile().is_whoop())
+        && b.cells == 1;
+    let level = match (by_volts, b.voltage_mv, battery_state(percent)) {
+        (true, 1..=3300, _) | (_, _, "crit") => Tone::Danger,
+        (true, 3301..=3450, _) | (_, _, "warn") => Tone::Warn,
+        (_, _, "ok") => Tone::Ok,
         _ => Tone::Quiet,
     };
     let volts = (b.voltage_mv > 0).then(|| f64::from(b.voltage_mv) / 1000.);
-    json!({"percent": percent, "volts": volts, "tone": tone(level), "stale": false})
+    json!({"percent": percent, "volts": volts, "tone": tone(level), "stale": false, "byVolts": by_volts})
 }
 
 fn flight(app: &mut CometaApp) -> Value {
@@ -250,6 +255,13 @@ fn flight(app: &mut CometaApp) -> Value {
     };
     let home = s.home.is_some_and(|h| h.homepoint_set);
     let gps = match osd {
+        _ if app
+            .demo
+            .as_ref()
+            .is_some_and(|d| d.sim.workshop() || d.sim.profile().is_whoop()) =>
+        {
+            Value::Null
+        }
         Some(o) => {
             let level = if stage == "lost" {
                 Tone::Quiet
@@ -285,7 +297,11 @@ fn flight(app: &mut CometaApp) -> Value {
             "stage": stage,
             "text": words,
             "tone": tone(level),
-            "age": s.link_age_s.map_or(String::new(), |age| flight_deck::sample_age(Some(age))),
+            "age": if source == "sim" {
+                if app.fps > 0. { format!("{:.0} fps", app.fps) } else { String::new() }
+            } else {
+                s.link_age_s.map_or(String::new(), |age| flight_deck::sample_age(Some(age)))
+            },
         },
         "flying": app.flying() && !clip,
         "airborne": s.flight_time_s.filter(|_| !clip).map(|s| s as u64),
@@ -339,7 +355,11 @@ fn deck(app: &mut CometaApp) -> Value {
     let flying = app.flying();
     let flies = !clip && (app.link_up() || app.maybe_flying());
     let assisted = flies && !elrs;
-    let rth = !mavlink || app.controller.link_capabilities.rth;
+    let rth = (!mavlink || app.controller.link_capabilities.rth)
+        && !app
+            .demo
+            .as_ref()
+            .is_some_and(|d| d.sim.workshop() || d.sim.profile().is_whoop());
 
     let safe = assisted.then(|| {
         let why = if app.demo.is_some() {
@@ -455,8 +475,15 @@ fn deck(app: &mut CometaApp) -> Value {
         .demo
         .as_ref()
         .is_some_and(|d| d.sim.profile().is_whoop());
-    let gimbal = (assisted && !mavlink && !fixed && app.capture.is_none())
-        .then(|| json!({"can": flying || s.osd.is_none(), "target": app.gimbal_target.round()}));
+    let gimbal = (assisted && !mavlink && !fixed && app.capture.is_none()).then(|| {
+        // The simulator moves its own camera too: a stale target draws a
+        // second mark on the ruler.
+        let target = app
+            .demo
+            .as_ref()
+            .map_or(app.gimbal_target, |d| d.sim.gimbal_target());
+        json!({"can": flying || s.osd.is_none(), "target": target.round()})
+    });
     json!({
         "safe": safe,
         "main": main,
@@ -653,21 +680,105 @@ fn alerts(app: &mut CometaApp) -> Value {
     json!({"main": main, "second": second, "toasts": toasts.into_iter().collect::<Vec<_>>()})
 }
 
-/// The keys of the simulator, until the pilot is flying.
-fn how_to_fly(app: &CometaApp) -> Option<(&'static str, &'static str)> {
-    let demo = app.demo.as_ref().filter(|d| d.fpv.is_some())?;
-    if app.demo_paused || app.page_open() || app.lesson_visible() {
+/// A held axis can block the start of both a challenge and free flight.
+pub(super) fn neutral_hint(app: &CometaApp) -> Option<&'static str> {
+    if !app.sticks_hold || !app.keys.focused || app.demo_paused || app.menu_open {
         return None;
+    }
+    if app
+        .pad_reading
+        .is_some_and(|p| p.buttons & XINPUT_BACK != 0)
+    {
+        return Some(t("Centra las palancas y suelta los botones"));
+    }
+    if app.settings.input_source == InputSource::Gamepad && app.pad_reading.is_some() {
+        return Some(t("Centra las palancas"));
+    }
+    (app.key_axes != [0.; 5]).then(|| t("Suelta las teclas de vuelo"))
+}
+
+/// How long the keys stay on screen once the pilot is flying with them.
+const KEYS_SHOWN_S: f64 = 8.;
+
+/// The controls of the simulator, until the pilot is flying.
+pub(super) fn how_to_fly(app: &CometaApp) -> Option<(&'static str, &'static str)> {
+    let demo = app.demo.as_ref().filter(|d| d.fpv.is_some())?;
+    if app.demo_paused || app.page_open() || demo.challenge.active() || demo.challenge.finished() {
+        return None;
+    }
+    let pad = app.settings.input_source == InputSource::Gamepad && app.pad_reading.is_some();
+    let pause = match (pad, app.immersive) {
+        (true, _) => t("Cruceta arriba: pausa"),
+        // There the first Esc only leaves the viewer.
+        (false, true) => "",
+        (false, false) => t("Esc: pausa"),
+    };
+    if demo.sim.crashed() {
+        let back = match (pad, demo.sim.workshop()) {
+            (true, true) => t("A vuelve a la H"),
+            (true, false) => t("A vuelve al claro"),
+            (false, true) => t("Intro vuelve a la H"),
+            (false, false) => t("Intro vuelve al claro"),
+        };
+        return Some((back, pause));
+    }
+    // After the crash: a guided manoeuvre that ended in one says nothing else.
+    if app.lesson_visible() {
+        return None;
+    }
+    if let Some(hint) = neutral_hint(app) {
+        return Some((hint, ""));
     }
     let airborne = demo.sim.airborne();
-    if demo.sim.engaged() && airborne {
+    // In the manual trainer T/Y only starts the motors. Tell the pilot
+    // which axis actually adds power until the skids leave the ground.
+    if demo.sim.meteor_throttle().is_some() {
+        if !airborne {
+            return Some((
+                if pad {
+                    t("Y inicia los motores")
+                } else {
+                    t("T inicia los motores")
+                },
+                "",
+            ));
+        }
+        if demo.sim.awaiting_manual_lift() {
+            let hint = if pad {
+                t("Sube el gas poco a poco")
+            } else {
+                match (app.settings.mode == 1, app.settings.invert_throttle) {
+                    (true, false) => t("Mantén ↑ para subir el gas"),
+                    (true, true) => t("Mantén ↓ para subir el gas"),
+                    (false, false) => t("Mantén W para subir el gas"),
+                    (false, true) => t("Mantén S para subir el gas"),
+                }
+            };
+            return Some((hint, t("Al soltar se mantiene")));
+        }
+    }
+    if demo.sim.engaged() && airborne && (pad || demo.sim.pose().time > KEYS_SHOWN_S) {
         return None;
     }
-    Some(match (app.pad_reading.is_some(), airborne) {
-        (true, true) => (t("Mueve las palancas para volar"), t("B aterriza")),
-        (true, false) => (t("Y despega"), ""),
-        (false, true) => (t("WASD y flechas para volar"), t("L aterriza")),
-        (false, false) => (t("T despega"), ""),
+    Some(match (pad, airborne) {
+        (true, true) => (
+            t("Mueve las palancas para volar"),
+            t("B aterriza. Cruceta arriba: pausa"),
+        ),
+        (true, false) => (t("Y despega"), pause),
+        (false, true) => (
+            if app.settings.mode == 1 {
+                t("W/S avanzar · ↑/↓ altura · A/D giro · ←/→ de lado")
+            } else {
+                t("Flechas para moverte · W/S altura · A/D giro")
+            },
+            if app.immersive {
+                ""
+            } else {
+                t("L aterriza. Esc: pausa")
+            },
+        ),
+        (false, false) => (t("T despega"), pause),
     })
 }
 
@@ -710,7 +821,11 @@ fn picture(app: &mut CometaApp) -> Value {
     } else {
         no_picture(app)
     };
-    let ground = app.shown.is_some() && app.demo.as_ref().is_some_and(|d| d.fpv.is_some());
+    let ground = app.shown.is_some()
+        && app
+            .demo
+            .as_ref()
+            .is_some_and(|d| d.fpv.is_some() && !d.sim.workshop());
     let inset = app
         .pip
         .inset()
@@ -858,7 +973,14 @@ fn trace(app: &mut CometaApp) -> Value {
 }
 
 fn around(app: &mut CometaApp) -> Value {
-    let zone = if app.clip_hides_instruments() {
+    if app
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.fpv.is_some() && d.sim.workshop())
+    {
+        return json!({"wind": null, "zone": null});
+    }
+    let zone = if app.demo.is_some() {
         Value::Null
     } else {
         let state = crate::enaire::cabin_status(app);
@@ -905,10 +1027,13 @@ fn practice(app: &mut CometaApp) -> Value {
     json!({
         "paused": app.demo_paused,
         "clip": clip,
-        "scene": "El Encinar",
+        "scene": if demo.sim.workshop() { t("Taller") } else { "El Encinar" },
+        "workshop": demo.sim.workshop(),
+        "observer": app.observer_view(),
+        "challenge": challenge::practice(app),
         "lesson": app.lesson_view(),
         "drill": app.drill_view(),
-        "crashed": !app.demo_paused && demo.fpv.is_some() && demo.sim.collided_recently(),
+        "crashed": !app.demo_paused && demo.fpv.is_some() && demo.sim.crashed(),
     })
 }
 
@@ -942,6 +1067,42 @@ fn diagnosis(app: &mut CometaApp) -> Value {
         ),
         (t("Descartados"), dropped.to_string(), Tone::Quiet),
     ];
+    if app.demo.as_ref().is_some_and(|d| d.fpv.is_some()) {
+        // The OSD and link ages in the simulated snapshot are placeholders.
+        // Show only timings measured on this computer.
+        rows.clear();
+        let (engine, w, h) = if app.page_draws() {
+            let [w, h] = app.renderer.size;
+            ("WebGL", w, h)
+        } else {
+            let (w, h) = app.video_src.unwrap_or_default();
+            ("CPU", w, h)
+        };
+        if w > 0 && h > 0 {
+            rows.push((t("Cámara"), format!("{engine} · {w} × {h}"), Tone::Quiet));
+        }
+        rows.push((
+            t("Imágenes nuevas"),
+            format!("{:.0} fps", app.fps),
+            Tone::Quiet,
+        ));
+        rows.push((t("Último fotograma"), age(frame), Tone::Quiet));
+    }
+    if app.page_draws() {
+        let ms = |v: Option<f64>| v.map_or_else(|| "—".into(), |n| format!("{n:.0} ms"));
+        rows.extend([
+            (
+                t("Mayor intervalo entre imágenes"),
+                ms(app.renderer.longest_ms),
+                Tone::Quiet,
+            ),
+            (
+                t("Del mando a la imagen y vuelta"),
+                ms(app.renderer.response_ms),
+                Tone::Quiet,
+            ),
+        ]);
+    }
     if let Some(drops) = app.hevc_drops() {
         rows.extend([
             ("HEVC GPU", drops.frames_gpu.to_string(), Tone::Quiet),
@@ -957,7 +1118,10 @@ fn diagnosis(app: &mut CometaApp) -> Value {
             ),
         ]);
     }
-    if let Some(worker) = app.video_worker() {
+    if let Some(worker) = app
+        .video_worker()
+        .filter(|_| app.demo.as_ref().is_none_or(|d| d.fpv.is_none()))
+    {
         let graphics = worker.stats.hw_mode.load(Ordering::Relaxed) == 1;
         let name = if graphics {
             cometa_core::decode::GPU_NAME
@@ -974,7 +1138,7 @@ fn diagnosis(app: &mut CometaApp) -> Value {
         ));
     }
     let mut notes = Vec::new();
-    if crate::weather::neo_profile(app) && !s.motors_running() {
+    if app.demo.is_none() && crate::weather::neo_profile(app) && !s.motors_running() {
         notes.extend(app.preflight_block().map(text));
     }
     if app.is_elrs() {
@@ -1034,6 +1198,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         "gimbal" => app.gimbal_set(args.num("target")?),
         "swap" => app.swap_views(),
         "confirm" => app.answer_confirm(args.num("id")? as u64, args.bool("yes")?),
+        _ if name.starts_with("challenge.") => return challenge::command(app, name, args),
         _ if name.starts_with("sim.") || name.starts_with("clip.") => {
             return simulator(app, name, args)
         }
@@ -1054,7 +1219,12 @@ fn simulator(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         return Ok(None);
     };
     match name {
-        "sim.resume" => app.demo_paused = false,
+        "sim.pause" if demo.fpv.is_some() && !app.covered() => {
+            app.demo_paused = true;
+            app.sticks_hold = true;
+        }
+        "sim.observer" => app.set_observer_view(args.bool("on")?),
+        "sim.resume" => app.resume_demo(),
         "sim.restart" => app.restart_demo(false),
         "sim.landed" => app.restart_demo(true),
         "sim.clearing" => app.return_to_clearing(),
@@ -1153,7 +1323,7 @@ fn scenes() -> Vec<CometaApp> {
         step(app);
         assert!(app.guiding());
     }
-    vec![
+    let mut cases = vec![
         isolated_app(),
         real(|app| app.show_settings(menu::SettingsPage::Stream)),
         // The Neo over the field, recording, with something to say about it all.
@@ -1216,6 +1386,7 @@ fn scenes() -> Vec<CometaApp> {
             app.snapshot.method = "wifi".into();
             app.snapshot.link_age_s = Some(30.);
         }),
+        simulated("workshop", |app| app.change_workshop(true)),
         simulated("drill", |app| {
             app.start_manual_practice();
             step(app);
@@ -1239,12 +1410,14 @@ fn scenes() -> Vec<CometaApp> {
                 ConfirmAction::ExitInFlight,
             );
         }),
-    ]
+    ];
+    cases.extend(challenge::scenes());
+    cases
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::interaction::isolated_app;
+    use super::super::interaction::{isolated_app, key};
     use super::*;
     use cometa_core::demo::demo_snapshot;
 
@@ -1422,6 +1595,76 @@ mod tests {
     }
 
     #[test]
+    fn a_workshop_shows_a_floor_plan_and_measured_performance_without_a_satellite_link() {
+        let mut app = isolated_app();
+        app.toggle_demo();
+        app.settings.hud = true;
+        app.change_workshop(true);
+        app.shown = Some((960, 600));
+        app.fps = 59.9;
+        let hud = flight(&mut app);
+        assert!(hud["gps"].is_null());
+        assert_eq!(hud["link"]["age"], "60 fps");
+        assert_eq!(picture(&mut app)["credit"], "");
+        assert_eq!(around(&mut app), json!({"wind":null,"zone":null}));
+        assert!(deck(&mut app)["home"].is_null());
+        assert!(app.return_block().is_some());
+        let map = crate::minimap::sketch(&mut app);
+        assert!(map["ground"].is_null());
+        assert_eq!(map["workshop"]["height"], 120);
+        assert_eq!(map["workshop"]["blocked"], json!([]));
+        assert!(map["workshop"]["solid"]
+            .as_str()
+            .unwrap()
+            .contains("M-158 -768"));
+        let args = Args::of(json!({}));
+        command(&mut app, "sim.pause", &args).unwrap();
+        assert!(app.demo_paused);
+        command(&mut app, "sim.resume", &args).unwrap();
+        assert!(!app.demo_paused);
+        app.change_workshop(false);
+        assert!(deck(&mut app)["home"].is_object());
+        assert!(!flight(&mut app)["gps"].is_null());
+        assert!(crate::minimap::sketch(&mut app).get("workshop").is_none());
+        app.toggle_demo();
+        command(&mut app, "sim.pause", &args).unwrap();
+        assert!(!app.demo_paused && app.demo.is_none());
+    }
+
+    #[test]
+    fn the_manual_trainer_explains_the_selected_throttle_axis_and_has_no_gps() {
+        let mut app = isolated_app();
+        app.toggle_demo();
+        app.set_demo_profile(cometa_core::demo_sim::SimProfile::MeteorElrs);
+        assert!(flight(&mut app)["gps"].is_null());
+        assert!(deck(&mut app)["home"].is_null());
+        assert!(app.return_block().is_some());
+        assert_eq!(how_to_fly(&app).unwrap().0, t("T inicia los motores"));
+        assert!(app.sim_command(SimCommand::Takeoff));
+        for (mode, invert, hint) in [
+            (2, false, "Mantén W para subir el gas"),
+            (1, false, "Mantén ↑ para subir el gas"),
+            (1, true, "Mantén ↓ para subir el gas"),
+            (2, true, "Mantén S para subir el gas"),
+        ] {
+            app.settings.mode = mode;
+            app.settings.invert_throttle = invert;
+            assert_eq!(how_to_fly(&app).unwrap().0, t(hint));
+        }
+        app.toggle_demo();
+        assert!(how_to_fly(&app).is_none());
+    }
+
+    #[test]
+    fn the_camera_ruler_marks_where_the_simulated_camera_is_heading() {
+        let mut app = isolated_app();
+        app.toggle_demo();
+        let gimbal = app.demo.as_ref().unwrap().sim.gimbal_target();
+        assert_ne!(gimbal, app.gimbal_target);
+        assert_eq!(deck(&mut app)["gimbal"]["target"], gimbal.round());
+    }
+
+    #[test]
     fn the_keys_of_the_simulator_are_told_in_the_cockpit_and_not_over_a_page() {
         let mut app = isolated_app();
         app.toggle_demo();
@@ -1429,6 +1672,84 @@ mod tests {
         app.map_studio.open = true;
         assert!(how_to_fly(&app).is_none());
         app.show_cockpit();
-        assert!(how_to_fly(&app).is_some());
+        let (keys, _) = how_to_fly(&app).unwrap();
+        assert_eq!(keys, t("Flechas para moverte · W/S altura · A/D giro"));
+        app.settings.mode = 1;
+        assert_ne!(how_to_fly(&app).unwrap().0, keys);
+        app.settings.mode = 2;
+        // In the viewer Esc leaves it before it pauses anything.
+        app.immersive = true;
+        assert_eq!(how_to_fly(&app), Some((keys, "")));
+        app.immersive = false;
+        // Still there for the first seconds of flight, when they are looked for.
+        let cfg = DemoState::sim_config(&Default::default());
+        let forward = cometa_core::demo_sim::SimInput::from_axes([0., 0.3, 0., 0.], 0.);
+        let mut fly = |s: u32| {
+            let sim = &mut app.demo.as_mut().unwrap().sim;
+            for _ in 0..s * 100 {
+                sim.step(0.01, &forward, &cfg);
+            }
+            how_to_fly(&app).map(|(title, _)| title)
+        };
+        assert_eq!(fly(2), Some(keys));
+        assert_eq!(fly(7), None);
+    }
+
+    #[test]
+    fn the_simulator_takes_off_with_the_keyboard_without_asking() {
+        let mut app = isolated_app();
+        app.settings.input_source = InputSource::Keyboard;
+        app.toggle_demo();
+        app.restart_demo(true);
+        app.snapshot.input_source = InputSource::Keyboard;
+        assert!(format::manual_keyboard(&app.snapshot));
+        app.takeoff();
+        assert!(app.confirm.is_none());
+        assert!(app.demo.as_ref().unwrap().sim.airborne());
+    }
+
+    #[test]
+    fn a_crash_during_a_guided_manoeuvre_still_says_how_to_go_on() {
+        use cometa_core::demo_sim::SimInput;
+        let mut app = isolated_app();
+        app.toggle_demo();
+        app.prepare_lesson(cometa_core::demo_guide::Task::Follow);
+        assert!(app.lesson_visible());
+        app.settings.input_source = InputSource::Gamepad;
+        app.pad_reading = Some(cometa_core::sticks::GamepadReading {
+            lx: 0.,
+            ly: 0.,
+            rx: 0.,
+            ry: 0.,
+            lt: 0.,
+            rt: 0.,
+            buttons: 0,
+            packet: 0,
+            slot: None,
+        });
+        assert!(how_to_fly(&app).is_none());
+        // Drop below the leaves, then fly straight at the wood of the big oak.
+        let cfg = DemoState::sim_config(&Default::default());
+        let sim = &mut app.demo.as_mut().unwrap().sim;
+        sim.set_wind(false);
+        sim.reset_at_home(false, false);
+        for _ in 0..250 {
+            let down = (0.85 - sim.pose().up).clamp(-0.6, 0.6);
+            sim.step(0.01, &SimInput::from_axes([0., 0., down, 0.], 0.), &cfg);
+        }
+        let [e, n] = [-8.0_f64, 9.0];
+        let bearing = e.atan2(n) - sim.pose().yaw.to_radians();
+        let ahead = SimInput::from_axes([bearing.sin(), bearing.cos(), 0., 0.], 0.);
+        for _ in 0..600 {
+            sim.step(0.01, &ahead, &cfg);
+        }
+        assert!(sim.crashed());
+        assert_eq!(how_to_fly(&app).unwrap().0, t("A vuelve al claro"));
+        // The keyboard has its own way back.
+        app.settings.input_source = InputSource::Keyboard;
+        assert_eq!(how_to_fly(&app).unwrap().0, t("Intro vuelve al claro"));
+        app.keys.focused = true;
+        key(&mut app, Key::Enter);
+        assert!(!app.demo.as_ref().unwrap().sim.crashed());
     }
 }

@@ -1,11 +1,12 @@
+import { signal } from '@preact/signals'
 import type { Camera, Pose, Vec } from './types'
 
 /** Where trees change from the near mesh to the far one, and where they end (m). */
 export const NEAR = [85, 95] as const
 export const FAR = [240, 265] as const
-const CLIP = [0.25, 4500] as const
+// The camera can sit a few centimetres off the floor after a landing.
+const CLIP = [0.02, 4500] as const
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 export const cross = (a: Vec, b: Vec): Vec => [
   a[1] * b[2] - a[2] * b[1],
@@ -31,8 +32,8 @@ function rows(x: Vec, y: Vec, z: Vec, w: Vec, t: [number, number, number, number
 const scaled = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k]
 
 /** View and projection of the core's camera, for a picture of that width over height. */
-export function viewProjection({ at, f, r, u, tan }: Camera, aspect: number) {
-  const [near, far] = CLIP
+export function viewProjection({ at, f, r, u, tan }: Camera, aspect: number, indoor = false) {
+  const [near, far] = indoor ? [0.006, 28] : CLIP
   const a = (far + near) / (far - near)
   const x = scaled(r, 1 / tan)
   const y = scaled(u, aspect / tan)
@@ -43,6 +44,9 @@ export function viewProjection({ at, f, r, u, tan }: Camera, aspect: number) {
     -dot(f, at),
   ])
 }
+
+/** The camera of the picture on screen, for whoever marks something on it. */
+export const camera = signal<Camera | null>(null)
 
 /** Where a point of the world falls, in fractions of the picture; `null` behind. */
 export function project(camera: Camera, point: Vec, aspect: number): [number, number] | null {
@@ -55,10 +59,10 @@ export function project(camera: Camera, point: Vec, aspect: number): [number, nu
   return [0.5 + (0.5 * x) / w, 0.5 - (0.5 * y) / w]
 }
 
-/** The static shadow of the sun over ±`half` metres around home. */
-export function sunMatrix(sun: Vec, half: number) {
-  const eye = scaled(sun, 300)
-  const f = unit(scaled(eye, -1))
+/** The static shadow of the sun over ±`half` metres around `centre`: home unless told otherwise. */
+export function sunMatrix(sun: Vec, half: number, centre: Vec = [0, 0, 0]) {
+  const eye: Vec = [centre[0] + sun[0] * 300, centre[1] + sun[1] * 300, centre[2] + sun[2] * 300]
+  const f = unit(scaled(sun, -1))
   const r = unit(cross(f, [0, 0, 1]))
   const u = cross(r, f)
   const [near, far] = [10, 700]
@@ -73,33 +77,124 @@ export function sunMatrix(sun: Vec, half: number) {
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-const blend = (a: Vec, b: Vec, t: number): Vec => [
-  lerp(a[0], b[0], t),
-  lerp(a[1], b[1], t),
-  lerp(a[2], b[2], t),
-]
+
+function same(a: Vec, b: Vec) {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+}
+
+/** Clock and geometry drive the scene. The IPC sequence can advance in a pause. */
+export function sameFrame(a: Pose | null, b: Pose) {
+  if (!a) return false
+  if (a === b) return true
+  return (
+    a.time === b.time &&
+    a.preflight === b.preflight &&
+    a.epoch === b.epoch &&
+    a.workshop === b.workshop &&
+    a.whoop === b.whoop &&
+    a.wind === b.wind &&
+    a.tan === b.tan &&
+    same(a.at, b.at) &&
+    same(a.f, b.f) &&
+    same(a.r, b.r) &&
+    same(a.u, b.u) &&
+    same(a.drone, b.drone) &&
+    (a.observer === b.observer ||
+      (!a.observer && !b.observer) ||
+      (!!a.observer &&
+        !!b.observer &&
+        a.observer.floor === b.observer.floor &&
+        a.observer.whoop === b.observer.whoop &&
+        same(a.observer.eye, b.observer.eye) &&
+        same(a.observer.angles, b.observer.angles) &&
+        a.observer.shafts.every((v, i) => v === b.observer?.shafts[i]))) &&
+    (a.walker === b.walker ||
+      (a.walker !== null && b.walker !== null && a.walker.every((v, i) => v === b.walker?.[i])))
+  )
+}
+
+/** Somewhere between two poses of one flight. What cannot be halved comes from the later one. */
+function between(a: Pose, b: Pose, k: number): Pose {
+  const mix = (p: Vec, q: Vec): Vec => [lerp(p[0], q[0], k), lerp(p[1], q[1], k), lerp(p[2], q[2], k)]
+  const f = unit(mix(a.f, b.f))
+  const u = unit(cross(mix(a.r, b.r), f))
+  const turn = (p: number, q: number) => {
+    const swing = ((q - p + 540) % 360) - 180
+    // Standing on its nose, a drone changes yaw and roll by half a turn at once.
+    return Math.abs(swing) > 90 ? q : p + swing * k
+  }
+  const [from, to] = [a.observer?.angles, b.observer?.angles]
+  return {
+    ...b,
+    at: mix(a.at, b.at),
+    f,
+    r: cross(f, u),
+    u,
+    drone: mix(a.drone, b.drone),
+    time: lerp(a.time ?? 0, b.time ?? 0, k),
+    preflight: lerp(a.preflight ?? 0, b.preflight ?? 0, k),
+    walker: a.walker &&
+      b.walker && [
+        lerp(a.walker[0], b.walker[0], k),
+        lerp(a.walker[1], b.walker[1], k),
+        b.walker[2],
+        lerp(a.walker[3], b.walker[3], k),
+      ],
+    observer:
+      b.observer && from && to
+        ? { ...b.observer, angles: [turn(from[0], to[0]), turn(from[1], to[1]), turn(from[2], to[2])] }
+        : b.observer,
+  }
+}
 
 /**
- * Between two poses of the core, never beyond the newer one. A jump (a restart,
- * back to the clearing) is shown as a jump.
+ * The core has a clock and the screen another. Drawn from the newest pose, the flight comes
+ * out now a little early, now a little late: it trembles. This shows it always equally late,
+ * by as much as the newest pose has lately been at its oldest.
  */
-export function between(a: Pose, b: Pose, t: number): Pose {
-  if (t >= 1 || Math.hypot(...sub(b.at, a.at)) > 5) return b
-  const k = Math.max(0, t)
-  const f = unit(blend(a.f, b.f, k))
-  const r = unit(cross(f, blend(a.u, b.u, k)))
-  const walker =
-    a.walker && b.walker
-      ? (b.walker.map((v, i) => (i === 2 ? v : lerp(a.walker?.[i] ?? v, v, k))) as Pose['walker'])
-      : b.walker
+export function steady() {
+  /** One turn of the core and what a busy computer adds to it, in milliseconds. */
+  const spread = 20
+  const forget = 0.0005
+  let past: Pose[] = []
+  let heard = 0
+  let [youngest, oldest] = [Infinity, -Infinity]
+  const clock = (pose: Pose) => 1000 * ((pose.time ?? 0) + (pose.preflight ?? 0))
   return {
-    at: blend(a.at, b.at, k),
-    f,
-    r,
-    u: cross(r, f),
-    tan: lerp(a.tan, b.tan, k),
-    drone: blend(a.drone, b.drone, k),
-    walker,
+    /** A pose arrives. */
+    hear(pose: Pose | null | undefined, now: number) {
+      const last = past.at(-1)
+      // Nothing joins two flights, two places, two cameras or the two sides of a pause.
+      if (
+        !pose ||
+        !last ||
+        now - heard > 100 ||
+        clock(pose) < clock(last) ||
+        pose.epoch !== last.epoch ||
+        pose.workshop !== last.workshop ||
+        !pose.observer !== !last.observer
+      ) {
+        past = []
+        youngest = Infinity
+        oldest = -Infinity
+      } else if (clock(pose) === clock(last)) past.pop()
+      if (!pose) return
+      heard = now
+      past = past.filter((old) => clock(old) > clock(pose) - 80)
+      past.push(pose)
+    },
+    /** What to draw in the picture of `now`: never ahead of the core, which knows the walls. */
+    at(now: number) {
+      const newest = past.at(-1)
+      if (!newest) return null
+      const age = now - clock(newest)
+      youngest = age < youngest ? age : youngest + (age - youngest) * forget
+      oldest = age > oldest ? age : oldest + (age - oldest) * forget
+      const moment = now - Math.min(oldest, youngest + spread)
+      const next = past.findIndex((pose) => clock(pose) > moment)
+      const [a, b = newest] = [past[next - 1], past[next]]
+      return a ? between(a, b, (moment - clock(a)) / (clock(b) - clock(a))) : b
+    },
   }
 }
 
@@ -108,12 +203,40 @@ export function between(a: Pose, b: Pose, t: number): Pose {
  * mesh by their distance to the camera; in the band between, a tree is in both.
  * Returns how many went to each.
  */
-export function sortTrees(stand: Float32Array, at: Vec, near: Float32Array, far: Float32Array) {
+export function sortTrees(
+  stand: Float32Array,
+  at: Vec,
+  near: Float32Array,
+  far: Float32Array,
+  camera?: Camera,
+  aspect = 16 / 9,
+) {
   let close = 0
   let distant = 0
+  const horizontal = camera?.tan ?? 1
+  const vertical = horizontal / aspect
+  const edgeX = Math.hypot(1, horizontal)
+  const edgeY = Math.hypot(1, vertical)
   for (let i = 0; i < stand.length; i += 8) {
-    const d = Math.hypot((stand[i] as number) - at[0], (stand[i + 1] as number) - at[1])
+    const x = (stand[i] as number) - at[0]
+    const y = (stand[i + 1] as number) - at[1]
+    const d = Math.hypot(x, y)
     if (d > FAR[1]) continue
+    // Keep a generous sphere for overhanging branches, even with the trunk
+    // behind the pilot. Only the camera culls trees, never the sun.
+    if (camera) {
+      const height = stand[i + 3] as number
+      const z = (stand[i + 2] as number) + height * 0.5 - at[2]
+      const radius = Math.hypot(height * 0.62, (stand[i + 4] as number) * 1.4)
+      const along = (v: Vec) => v[0] * x + v[1] * y + v[2] * z
+      const depth = along(camera.f)
+      if (
+        depth < -radius ||
+        Math.abs(along(camera.r)) > horizontal * depth + radius * edgeX ||
+        Math.abs(along(camera.u)) > vertical * depth + radius * edgeY
+      )
+        continue
+    }
     if (d <= NEAR[1]) {
       for (let k = 0; k < 8; k++) near[close * 8 + k] = stand[i + k] as number
       close++
@@ -133,6 +256,18 @@ export interface Grid {
   west: number
   south: number
   heights: Float32Array<ArrayBuffer>
+}
+
+/**
+ * Redistribute the 160-cell inner mesh on the bundled 5 m elevation grid.
+ * Eight samples per cell under the lens bring the maximum height error from
+ * triangulating a bilinear cell below 2 mm. Keep the same ±240 m footprint.
+ */
+export function terrainOffset(value: number) {
+  const i = Math.abs(value) / 3
+  const metres =
+    i <= 16 ? i * 0.625 : i <= 32 ? 10 + (i - 16) * 1.25 : i <= 44 ? 30 + (i - 32) * 2.5 : 60 + (i - 44) * 5
+  return Math.sign(value) * metres
 }
 
 /** Height of the ground (m above home), as the core computes it. */

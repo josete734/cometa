@@ -42,19 +42,6 @@ fn build_ring_mesh(cells: u32, half_m: f32, hole_m: f32) -> (Vec<[f32; 2]>, Vec<
     (verts, indices)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct TreeVertex {
-    pos: [f32; 3],
-    normal: [f32; 3],
-    /// `[part, ao]`: part=0 tronco/ramas, part=1 copa; ao ∈ [0.35, 1.0].
-    part_ao: [f32; 2],
-}
-
-struct TreeMesh {
-    verts: Vec<TreeVertex>,
-    indices: Vec<u32>,
-}
-
 /// Instancia por árbol (32 bytes, divisor=1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct TreeInstance {
@@ -73,326 +60,6 @@ impl TreeInstance {
             shape: [t.crown_r as f32, t.trunk_r() as f32, yaw_rad, seed_unit],
         }
     }
-}
-
-fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn norm3(v: [f32; 3]) -> [f32; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if l < 1e-9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [v[0] / l, v[1] / l, v[2] / l]
-    }
-}
-
-/// Añade un cilindro/rama cónica entre `a` y `b` (en coordenadas normalizadas de tronco:
-/// X/Y en múltiplos de `trunk_r`, Z en fracción de `height`).
-/// El radio se escala en Z por `1/20` (proporción típica tronco/altura) para evitar que
-/// las ramas inclinadas se estiren verticalmente al multiplicar Z por `height`.
-fn push_limb(
-    mesh: &mut TreeMesh,
-    a: [f32; 3],
-    b: [f32; 3],
-    radii: [f32; 2],
-    sides: u32,
-    ao: [f32; 2],
-) {
-    const Z_RATIO: f32 = 22.0;
-    let [ra, rb] = radii;
-    let [ao_a, ao_b] = ao;
-    // Dirección en espacio métrico aproximado (XY en radios, Z en 22·radios).
-    let dir = norm3([b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * Z_RATIO]);
-    let ref_up = if dir[2].abs() > 0.9 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [0.0, 0.0, 1.0]
-    };
-    let u = norm3(cross3(dir, ref_up));
-    let v = cross3(dir, u);
-    let base = mesh.verts.len() as u32;
-    for s in 0..sides {
-        let ang = (s as f32 / sides as f32) * std::f32::consts::TAU;
-        let (sa, ca) = ang.sin_cos();
-        let n = norm3([
-            u[0] * ca + v[0] * sa,
-            u[1] * ca + v[1] * sa,
-            u[2] * ca + v[2] * sa,
-        ]);
-        mesh.verts.push(TreeVertex {
-            pos: [
-                a[0] + n[0] * ra,
-                a[1] + n[1] * ra,
-                a[2] + n[2] * ra / Z_RATIO,
-            ],
-            normal: n,
-            part_ao: [0.0, ao_a],
-        });
-        mesh.verts.push(TreeVertex {
-            pos: [
-                b[0] + n[0] * rb,
-                b[1] + n[1] * rb,
-                b[2] + n[2] * rb / Z_RATIO,
-            ],
-            normal: n,
-            part_ao: [0.0, ao_b],
-        });
-    }
-    for s in 0..sides {
-        let next = (s + 1) % sides;
-        let a0 = base + s * 2;
-        let b0 = a0 + 1;
-        let a1 = base + next * 2;
-        let b1 = a1 + 1;
-        mesh.indices.extend_from_slice(&[a0, a1, b1, a0, b1, b0]);
-    }
-}
-
-/// Añade un lóbulo irregular de copa (esfera UV deformada deterministamente) en espacio
-/// de copa normalizado (X/Y en fracción de `crown_r`, Z en fracción de `rz` sobre `cz`).
-fn push_lobe(
-    mesh: &mut TreeMesh,
-    center: [f32; 3],
-    radii: [f32; 3],
-    rings: u32,
-    segs: u32,
-    seed: f32,
-) {
-    let base = mesh.verts.len() as u32;
-    let stride = segs + 1;
-    for r in 0..=rings {
-        let v = r as f32 / rings as f32;
-        let phi = v * std::f32::consts::PI;
-        let (sp, cp) = phi.sin_cos();
-        for s in 0..=segs {
-            let u = s as f32 / segs as f32;
-            let theta = u * std::f32::consts::TAU;
-            let (st, ct) = theta.sin_cos();
-            let dir = [sp * ct, sp * st, cp];
-            // Ondulación orgánica de ramas/hojas sin romper la silueta.
-            let bump = 1.0
-                + 0.14 * (dir[0] * 3.7 + seed).sin() * (dir[1] * 4.1 - seed * 0.7).cos()
-                + 0.08 * (dir[2] * 5.3 + dir[0] * 2.9 + seed * 1.3).sin();
-            let p = [
-                center[0] + dir[0] * radii[0] * bump,
-                center[1] + dir[1] * radii[1] * bump,
-                center[2] + dir[2] * radii[2] * bump,
-            ];
-            // Normal esférica combinada (global de la copa + local del lóbulo) para dar
-            // volumen suave y legible desde cualquier ángulo.
-            let n = norm3([
-                p[0] * 0.6 + dir[0] * 0.4,
-                p[1] * 0.6 + dir[1] * 0.4,
-                p[2] * 0.65 + dir[2] * 0.35 + 0.15,
-            ]);
-            // AO horneada: más oscura en el interior y bajo la copa, brillante arriba.
-            let dist_c = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
-            let ao =
-                (0.42 + 0.32 * dist_c.clamp(0.0, 1.1) + 0.28 * (p[2] * 0.5 + 0.5)).clamp(0.38, 1.0);
-            mesh.verts.push(TreeVertex {
-                pos: p,
-                normal: n,
-                part_ao: [1.0, ao],
-            });
-        }
-    }
-    for r in 0..rings {
-        for s in 0..segs {
-            let a = base + r * stride + s;
-            let b = a + 1;
-            let c = a + stride;
-            let d = c + 1;
-            mesh.indices.extend_from_slice(&[a, c, b, b, c, d]);
-        }
-    }
-}
-
-/// Sprigs on each lobe of a near tree.
-const LEAVES: u32 = 34;
-
-/// Loose sprigs around a lobe, so a crown does not end in the outline of a ball.
-/// Quads start at a multiple of four: the shader reads the corner from the index.
-fn push_leaves(mesh: &mut TreeMesh, center: [f32; 3], radii: [f32; 3], count: u32, seed: f32) {
-    while !mesh.verts.len().is_multiple_of(4) {
-        mesh.verts.push(TreeVertex {
-            pos: center,
-            normal: [0.0, 0.0, 1.0],
-            part_ao: [1.0, 1.0],
-        });
-    }
-    let hash = |n: f32| ((n * 12.9898 + seed * 78.233).sin() * 43_758.547).rem_euclid(1.0);
-    for i in 0..count {
-        let k = i as f32;
-        // Spread over the sphere, a little inside and outside the surface.
-        let z = 1.0 - 2.0 * (k + 0.5) / count as f32;
-        let turn = k * 2.399_963 + seed;
-        let ring = (1.0 - z * z).sqrt();
-        let dir = [ring * turn.cos(), ring * turn.sin(), z];
-        let out = 0.90 + 0.34 * hash(k);
-        let p: [f32; 3] = std::array::from_fn(|a| center[a] + dir[a] * radii[a] * out);
-        let side = norm3(cross3(dir, [hash(k + 0.3) - 0.5, hash(k + 0.6) - 0.5, 1.0]));
-        let up = cross3(side, dir);
-        let size = 0.085 + 0.055 * hash(k + 0.9);
-        let normal = norm3([
-            p[0] * 0.6 + dir[0] * 0.4,
-            p[1] * 0.6 + dir[1] * 0.4,
-            p[2] * 0.6 + dir[2] * 0.4 + 0.25,
-        ]);
-        let ao = (0.66 + 0.34 * (p[2] * 0.5 + 0.5)).clamp(0.5, 1.0);
-        let base = mesh.verts.len() as u32;
-        for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            mesh.verts.push(TreeVertex {
-                pos: std::array::from_fn(|j| p[j] + (side[j] * a + up[j] * b) * size),
-                normal,
-                part_ao: [2.0, ao],
-            });
-        }
-        mesh.indices
-            .extend_from_slice(&[base, base + 1, base + 3, base, base + 3, base + 2]);
-    }
-}
-
-/// Encina mediterránea: tronco con raíz ensanchada, 3 horquillas visibles bajo la copa
-/// y lóbulos irregulares con huecos que dejan ver detrás al girar.
-fn build_oak_mesh(high: bool) -> TreeMesh {
-    let mut m = TreeMesh {
-        verts: Vec::new(),
-        indices: Vec::new(),
-    };
-    let sides = if high { 10 } else { 5 };
-    // Base enterrada -0.05*height con raíz ensanchada y estrechamiento hacia la cruz.
-    push_limb(
-        &mut m,
-        [0.0, 0.0, -0.05],
-        [0.05, -0.03, 0.14],
-        [1.38, 1.02],
-        sides,
-        [0.52, 0.72],
-    );
-    push_limb(
-        &mut m,
-        [0.05, -0.03, 0.14],
-        [0.02, 0.04, 0.44],
-        [1.02, 0.78],
-        sides,
-        [0.72, 0.64],
-    );
-    if high {
-        // Tres ramas primarias saliendo de la cruz hacia los lóbulos de la copa.
-        let limbs = [
-            ([0.03, 0.02, 0.19], [7.6, 2.2, 0.56], [0.62, 0.24]),
-            ([0.02, 0.04, 0.23], [-7.2, 3.4, 0.59], [0.54, 0.22]),
-            ([0.02, 0.01, 0.16], [1.7, -7.5, 0.55], [0.56, 0.22]),
-        ];
-        for (a, b, radii) in limbs {
-            push_limb(&mut m, a, b, radii, 6, [0.64, 0.52]);
-        }
-    }
-    // Más racimos exteriores con el mismo presupuesto de triángulos.
-    let (rings, segs) = if high { (7, 9) } else { (4, 6) };
-    // Lóbulos en espacio normalizado de la copa (centrados en z = 0.62*h, rz = 0.38*h).
-    let lobes: &[([f32; 3], [f32; 3], f32)] = if high {
-        &[
-            ([0.0, 0.0, 0.18], [0.58, 0.56, 0.62], 1.1),
-            ([0.52, 0.14, -0.06], [0.48, 0.44, 0.48], 2.3),
-            ([-0.48, 0.24, 0.02], [0.48, 0.46, 0.50], 3.7),
-            ([0.12, -0.52, -0.08], [0.46, 0.44, 0.46], 4.9),
-            ([-0.22, -0.44, 0.06], [0.44, 0.42, 0.45], 5.8),
-            ([0.34, 0.44, 0.12], [0.42, 0.40, 0.44], 6.4),
-            ([-0.46, -0.18, -0.12], [0.42, 0.38, 0.42], 7.2),
-            ([0.16, 0.08, 0.52], [0.42, 0.40, 0.38], 8.5),
-            ([0.48, -0.26, -0.16], [0.38, 0.36, 0.36], 9.1),
-            ([0.72, 0.19, -0.41], [0.23, 0.26, 0.32], 10.1),
-            ([-0.66, 0.32, -0.31], [0.28, 0.24, 0.30], 11.7),
-            ([-0.36, -0.67, -0.23], [0.29, 0.27, 0.28], 12.2),
-            ([-0.22, 0.68, 0.16], [0.24, 0.25, 0.31], 13.5),
-        ]
-    } else {
-        &[
-            ([0.0, 0.0, 0.12], [0.76, 0.74, 0.72], 1.1),
-            ([0.44, 0.18, -0.10], [0.50, 0.48, 0.46], 2.3),
-            ([-0.42, -0.20, -0.06], [0.50, 0.46, 0.46], 3.7),
-            ([0.05, 0.36, 0.22], [0.46, 0.44, 0.42], 4.9),
-        ]
-    };
-    for &(c, r, s) in lobes {
-        push_lobe(&mut m, c, r, rings, segs, s);
-        if high {
-            push_leaves(&mut m, c, r, LEAVES, s);
-        }
-    }
-    m
-}
-
-/// Pino mediterráneo: tronco recto alto y copa aparasolada en pisos.
-fn build_pine_mesh(high: bool) -> TreeMesh {
-    let mut m = TreeMesh {
-        verts: Vec::new(),
-        indices: Vec::new(),
-    };
-    let sides = if high { 7 } else { 5 };
-    push_limb(
-        &mut m,
-        [0.0, 0.0, -0.04],
-        [0.0, 0.0, 0.78],
-        [1.20, 0.52],
-        sides,
-        [0.55, 0.70],
-    );
-    let (rings, segs) = if high { (5, 8) } else { (4, 6) };
-    let lobes: &[([f32; 3], [f32; 3], f32)] = if high {
-        &[
-            ([0.0, 0.0, 0.20], [0.92, 0.90, 0.78], 1.5),
-            ([0.42, 0.16, -0.18], [0.56, 0.54, 0.54], 2.9),
-            ([-0.38, 0.24, -0.14], [0.54, 0.52, 0.52], 4.1),
-            ([0.04, -0.42, -0.16], [0.54, 0.52, 0.52], 5.3),
-            ([0.0, 0.0, 0.55], [0.60, 0.58, 0.48], 6.7),
-        ]
-    } else {
-        &[
-            ([0.0, 0.0, 0.12], [0.96, 0.94, 0.86], 1.5),
-            ([0.0, 0.0, 0.48], [0.64, 0.62, 0.52], 6.7),
-        ]
-    };
-    for &(c, r, s) in lobes {
-        push_lobe(&mut m, c, r, rings, segs, s);
-        if high {
-            push_leaves(&mut m, c, r, LEAVES, s);
-        }
-    }
-    m
-}
-
-/// Matorral bajo irregular (sin tronco visto).
-fn build_shrub_mesh(high: bool) -> TreeMesh {
-    let mut m = TreeMesh {
-        verts: Vec::new(),
-        indices: Vec::new(),
-    };
-    let (rings, segs) = if high { (5, 8) } else { (3, 6) };
-    let lobes: &[([f32; 3], [f32; 3], f32)] = if high {
-        &[
-            ([0.0, 0.0, 0.0], [0.68, 0.66, 0.86], 2.1),
-            ([0.40, 0.18, -0.14], [0.54, 0.50, 0.68], 3.4),
-            ([-0.36, 0.22, -0.10], [0.52, 0.48, 0.70], 4.7),
-            ([-0.08, -0.38, -0.16], [0.54, 0.50, 0.66], 6.0),
-        ]
-    } else {
-        &[([0.0, 0.0, -0.04], [0.92, 0.90, 0.92], 2.1)]
-    };
-    for &(c, r, s) in lobes {
-        push_lobe(&mut m, c, r, rings, segs, s);
-        if high {
-            push_leaves(&mut m, c, r, LEAVES, s);
-        }
-    }
-    m
 }
 
 // ---------------------------------------------------------------------------
@@ -436,29 +103,9 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
             })
         })
         .collect();
-    let kinds = [
-        (Kind::Encina, build_oak_mesh as fn(bool) -> TreeMesh),
-        (Kind::Pino, build_pine_mesh),
-        (Kind::Matorral, build_shrub_mesh),
-    ];
-    let trees: Vec<_> = kinds
+    let trees: Vec<_> = [Kind::Encina, Kind::Pino, Kind::Matorral]
         .into_iter()
-        .map(|(kind, mesh)| {
-            let meshes: Vec<_> = [true, false]
-                .into_iter()
-                .map(|high| {
-                    let mesh = mesh(high);
-                    let verts: Vec<f32> = mesh
-                        .verts
-                        .iter()
-                        .flat_map(|v| v.pos.into_iter().chain(v.normal).chain(v.part_ao))
-                        .collect();
-                    json!({
-                        "verts": data.floats(verts.into_iter()),
-                        "indices": data.ints(&mesh.indices),
-                    })
-                })
-                .collect();
+        .map(|kind| {
             let stand: Vec<f32> = world
                 .trees()
                 .iter()
@@ -479,13 +126,14 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
                 seed: 0,
             };
             let (at, half) = unit.crown();
-            json!({"crown": [at, half], "meshes": meshes, "stand": data.floats(stand.into_iter())})
+            json!({"crown": [at, half], "stand": data.floats(stand.into_iter())})
         })
         .collect();
     let mut head = json!({
         "grid": {"nx": nx, "ny": ny, "cell": cell, "west": west, "south": south, "heights": heights},
         "rings": rings,
         "trees": trees,
+        "workshop": cometa_core::demo_workshop::BOXES,
         "ortho": ortho,
         "mean": mean,
         "sun": SUN,
@@ -558,30 +206,6 @@ mod tests {
     }
 
     #[test]
-    fn tree_meshes_are_valid_and_lod_reduces_triangles() {
-        // A few hundred near trees at most: this keeps the scene at 60 frames.
-        assert!(build_oak_mesh(true).indices.len() / 3 <= 3000);
-        for (hi, lo) in [
-            (build_oak_mesh(true), build_oak_mesh(false)),
-            (build_pine_mesh(true), build_pine_mesh(false)),
-            (build_shrub_mesh(true), build_shrub_mesh(false)),
-        ] {
-            assert!(!hi.verts.is_empty() && !hi.indices.is_empty());
-            assert!(hi.indices.len() % 3 == 0 && lo.indices.len() % 3 == 0);
-            assert!(lo.indices.len() < hi.indices.len());
-            for &idx in &hi.indices {
-                assert!((idx as usize) < hi.verts.len());
-            }
-            for v in &hi.verts {
-                assert!(v.pos.iter().chain(&v.normal).all(|c| c.is_finite()));
-            }
-            // The corner of a sprig comes from the index of its vertex.
-            let first = hi.verts.iter().position(|v| v.part_ao[0] == 2.0).unwrap();
-            assert_eq!(first % 4, 0);
-        }
-    }
-
-    #[test]
     fn the_lent_scene_holds_together_and_only_answers_its_own_names() {
         let url = |file: &str| format!("{}/{file}", env!("CARGO_PKG_VERSION"));
         let Some(Loan::Bytes(_, file)) = lend(&url("scene.bin"), "") else {
@@ -602,11 +226,12 @@ mod tests {
         }
         let mut found = Vec::new();
         arrays(&head, &mut found);
-        assert_eq!(found.len(), 1 + 3 * 2 + 3 * 5);
+        assert_eq!(found.len(), 1 + 3 * 2 + 3);
         assert!(found
             .iter()
             .all(|(at, len)| at % 4 == 0 && at + len * 4 <= data));
         assert_eq!(head["ortho"].as_array().unwrap().len(), 3);
+        assert_eq!(head["workshop"], json!(cometa_core::demo_workshop::BOXES));
         let stands: usize = (0..3)
             .map(|i| head["trees"][i]["stand"]["len"].as_u64().unwrap() as usize / 8)
             .sum();

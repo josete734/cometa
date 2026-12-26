@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 // Only observes the simulated pose. There is deliberately no command output.
 struct Drill {
     origin: [f64; 3],
+    started: bool,
     stage: usize,
     held: f64,
     elapsed: f64,
@@ -27,6 +28,7 @@ impl Drill {
     fn new(pos: [f64; 3]) -> Self {
         Self {
             origin: pos,
+            started: false,
             stage: 0,
             held: 0.,
             elapsed: 0.,
@@ -39,6 +41,7 @@ impl Drill {
         if self.finished() || !dt.is_finite() || dt <= 0. {
             return;
         }
+        self.started = true;
         let dt = dt.min(0.1).min(60. - self.elapsed);
         self.elapsed += dt;
         let [e, n, up] = self.origin;
@@ -73,10 +76,15 @@ impl Drill {
     }
     /// The step, the way to it as the pilot flies it (not as a compass has it)
     /// and what is left of the minute.
-    fn view(&self, yaw: f64) -> Value {
+    fn view(&self, yaw: f64, pad: bool) -> Value {
         let done = self.finished();
         let [east, north, up] = self.offset;
-        let (label, detail) = if done {
+        let (label, detail) = if !self.started {
+            (
+                t("Mantén posición").to_owned(),
+                challenge::controls_hint(pad).to_owned(),
+            )
+        } else if done {
             let score = fill("~ de 100 puntos", &[&self.score()]);
             let steps = fill("Posiciones ~ de 3, errores ~", &[&self.stage, &self.misses]);
             (score, steps)
@@ -137,7 +145,7 @@ fn manual_drill_scores_hold_travel_and_return_without_commands() {
         }
     }
     assert!(d.finished());
-    assert_eq!(d.view(0.)["label"], "95 de 100 puntos");
+    assert_eq!(d.view(0., false)["label"], "95 de 100 puntos");
     let mut d = Drill::new([0.; 3]);
     for _ in 0..601 {
         d.observe([2.; 3], false, 0.1);
@@ -150,8 +158,17 @@ fn the_exercise_points_the_way_the_pilot_flies_it() {
     let way = |pos: [f64; 3], yaw: f64| {
         let mut drill = Drill::new([0.; 3]);
         drill.observe(pos, false, 0.1);
-        drill.view(yaw)["detail"].as_str().unwrap().to_owned()
+        drill.view(yaw, false)["detail"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
+    for (pad, hint) in [
+        (false, t("WASD y flechas · Q/E cámara")),
+        (true, t("Palancas · LB/RB cámara")),
+    ] {
+        assert_eq!(Drill::new([0.; 3]).view(0., pad)["detail"], hint);
+    }
     // Three metres south of the mark: ahead looking north, behind looking south.
     assert_eq!(way([0., -3., 0.], 0.), "3,0\u{a0}m adelante");
     assert_eq!(way([0., -3., 0.], 180.), "3,0\u{a0}m atrás");
@@ -218,6 +235,10 @@ impl Lesson {
             run.finish(reason);
         }
     }
+    pub(super) fn has_drill(&self) -> bool {
+        self.drill.is_some()
+    }
+
     pub(super) fn drill_score(&self) -> Option<u32> {
         self.drill
             .as_ref()
@@ -225,9 +246,13 @@ impl Lesson {
             .map(Drill::score)
     }
     pub(super) fn after_step(&mut self, sim: &Sim, manual_dt: f64) {
-        if let Some(drill) = self.drill.as_mut().filter(|_| manual_dt > 0.) {
+        if let Some(drill) = self.drill.as_mut().filter(|d| d.started && manual_dt > 0.) {
             let p = sim.pose();
-            drill.observe([p.e, p.n, p.up], sim.collided_recently(), manual_dt);
+            drill.observe(
+                [p.e, p.n, p.up],
+                sim.in_contact() || sim.crashed(),
+                manual_dt,
+            );
         }
         if let Some(run) = &mut self.run {
             run.after_step(sim);
@@ -242,6 +267,13 @@ impl Lesson {
         blocked: bool,
         idle: bool,
     ) -> SimInput {
+        // A hover frozen at launch is not a 30-point manoeuvre. Require
+        // a real flight axis after the input gates, not a camera adjustment.
+        if let Some(drill) = self.drill.as_mut() {
+            drill.started |= [manual.roll, manual.pitch, manual.throttle, manual.yaw]
+                .iter()
+                .any(|v| v.abs() > 0.05);
+        }
         if blocked || !idle {
             self.finish(if blocked { End::Stopped } else { End::Manual });
         }
@@ -262,7 +294,8 @@ impl DemoState {
             Some("Telemetría del simulador no disponible")
         } else if self.snapshot.dry
             || self.sim.phase() != Phase::Flying
-            || self.sim.collided_recently()
+            || self.sim.in_contact()
+            || self.sim.crashed()
             || self.snapshot.home.is_none()
             || self.snapshot.osd.as_ref().is_none_or(|o| o.sats == 0)
         {
@@ -349,7 +382,8 @@ impl CometaApp {
     }
 
     pub(crate) fn start_manual_practice(&mut self) {
-        if let Some(d) = &mut self.demo {
+        if let Some(d) = self.demo.as_mut().filter(|d| !d.sim.workshop()) {
+            d.leave_challenge(self.demo_wind);
             let p = d.sim.pose();
             d.lesson.drill = Some(Drill::new([p.e, p.n, p.up]));
             self.show_cockpit();
@@ -364,12 +398,15 @@ impl CometaApp {
         if matches!(self.lesson_source(), Source::Offline) {
             self.toggle_demo();
         }
-        let Some(d) = &mut self.demo else { return };
+        let Some(d) = self.demo.as_mut().filter(|d| !d.sim.workshop()) else {
+            return;
+        };
         if let Some(reason) = d.reason() {
             self.toast(t(reason), Tone::Warn);
             return;
         }
         d.lesson.finish(End::Stopped);
+        d.leave_challenge(self.demo_wind);
         d.lesson.drill = None;
         d.lesson.pending = Some((task, area));
         d.lesson.review = false;
@@ -540,7 +577,9 @@ impl CometaApp {
     pub(super) fn drill_view(&self) -> Option<Value> {
         let demo = self.demo.as_ref()?;
         let drill = demo.lesson.drill.as_ref()?;
-        Some(drill.view(demo.sim.pose().yaw))
+        // The device that is flying, chosen as the demo tick chooses it.
+        let pad = self.settings.input_source == InputSource::Gamepad && self.pad_reading.is_some();
+        Some(drill.view(demo.sim.pose().yaw, pad))
     }
 
     pub(super) fn close_lesson(&mut self) {
@@ -562,7 +601,8 @@ impl CometaApp {
         let demo = self.demo.as_ref().filter(|demo| demo.video.is_none())?;
         let guide = demo.lesson.run.as_ref().filter(|g| g.end().is_none())?;
         let (w, h) = self.shown?;
-        let pose = demo.sim.pose();
+        // The ring goes over the picture: same pose as the camera.
+        let pose = *lock(&demo.pose);
         let view = View::new(&pose);
         let world = World::bundled();
         let place = |east: f64, north: f64, above: f64| {

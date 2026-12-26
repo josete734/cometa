@@ -28,6 +28,81 @@ fn on_core(app: &CometaApp) -> bool {
 }
 
 #[test]
+fn a_breeze_before_the_first_command_does_not_spend_flight_time() {
+    let mut app = connected();
+    key(&mut app, Key::F9);
+    say(&mut app, DRAWS);
+    app.tend_camera();
+    let start = pose(&mut app);
+    let after = |app: &mut CometaApp, ms| {
+        let tick = app.demo.as_ref().unwrap().sim_at + Duration::from_millis(ms);
+        app.tick_demo_at(tick);
+        pose(app)
+    };
+    let advance = |app: &mut CometaApp| after(app, 100);
+    let idle = advance(&mut app);
+    assert_eq!(idle["preflight"], 0.1);
+    // Its clock is that of the pose, not that of the last whole step.
+    assert_eq!(after(&mut app, 7)["preflight"], 0.107);
+    let idle = after(&mut app, 3);
+    // It sways and asks for a new picture, without starting the flight.
+    assert_eq!(idle["time"], start["time"]);
+    assert_ne!(idle["drone"], start["drone"]);
+    assert_ne!(idle["seq"], start["seq"]);
+    assert!(idle["gesture"].is_null());
+    assert!(!app.demo.as_ref().unwrap().sim.engaged());
+    app.demo_paused = true;
+    assert_eq!(advance(&mut app), idle);
+    app.resume_demo();
+    advance(&mut app);
+    app.key_axes[2] = 0.7;
+    let flying = advance(&mut app);
+    let later = advance(&mut app);
+    assert_eq!(later["preflight"], flying["preflight"]);
+    assert!(later["time"].as_f64().unwrap() > flying["time"].as_f64().unwrap());
+}
+
+#[test]
+fn the_ground_observer_is_optional_local_and_never_part_of_a_video_feed() {
+    let mut app = connected();
+    key(&mut app, Key::C);
+    assert!(app.observer_view().is_none());
+    key(&mut app, Key::F9);
+    say(&mut app, DRAWS);
+    app.tend_camera();
+    let start = pose(&mut app);
+    assert!(start["observer"].is_null());
+    let before = app.demo.as_ref().unwrap().sim.pose();
+    key(&mut app, Key::C);
+    let side = pose(&mut app);
+    assert_eq!(before, app.demo.as_ref().unwrap().sim.pose());
+    assert_ne!(side["epoch"], start["epoch"]);
+    for field in ["at", "f", "r", "u", "tan", "time", "drone"] {
+        assert_eq!(start[field], side[field], "{field}");
+    }
+    let observer = &side["observer"];
+    assert_eq!(observer["whoop"], false);
+    assert_eq!(observer["eye"][1], -2.7);
+    assert_eq!(observer["angles"][0], before.yaw);
+    assert_eq!(observer["shafts"].as_array().unwrap().len(), 4);
+    app.settings.detect = true;
+    assert!(pose(&mut app)["observer"].is_null());
+    assert!(app.observer_view().is_none());
+    app.settings.detect = false;
+    app.change_workshop(true);
+    app.set_demo_profile(cometa_core::demo_sim::SimProfile::MeteorElrs);
+    app.set_observer_view(true);
+    let indoor = pose(&mut app);
+    assert_eq!(indoor["observer"]["eye"], json!([0., -2.7, 1.65]));
+    assert_eq!(indoor["observer"]["whoop"], true);
+    assert_eq!(indoor["observer"]["shafts"], json!([0., 0., 0., 0.]));
+    app.hand_camera(false);
+    assert!(app.observer_view().is_none());
+    assert!(!app.demo.as_ref().unwrap().observer);
+    assert!(app.controller.shared().is_none());
+}
+
+#[test]
 fn the_first_demo_waits_for_the_page_but_not_for_ever() {
     let mut app = connected();
     key(&mut app, Key::F9);
@@ -205,6 +280,8 @@ fn the_page_and_the_core_put_the_same_point_on_the_same_pixel() {
     sim.set_profile(cometa_core::demo_sim::SimProfile::WhoopAcro);
     sim.set_whoop_cam_tilt(15.);
     sim.set_whoop_fov(120.);
+    let demo = app.demo.as_mut().unwrap();
+    *lock(&demo.pose) = demo.sim.pose();
     see(&mut app);
     let body = format!("{}\n", serde_json::to_string_pretty(&cases).unwrap());
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/test/camera.json");
@@ -214,4 +291,114 @@ fn the_page_and_the_core_put_the_same_point_on_the_same_pixel() {
         std::fs::write(path, body).unwrap();
         panic!("ui/test/camera.json was old and has been written again: run `pnpm test` in ui/");
     }
+}
+
+#[test]
+fn hiding_the_window_stops_both_cameras_without_turning_on_the_cpu() {
+    let mut app = connected();
+    key(&mut app, Key::F9);
+    say(&mut app, DRAWS);
+    app.key_axes = [0.0, 0.0, 0.0, 0.6, 0.0];
+    let start = app.demo.as_ref().unwrap().sim_at;
+    app.tick_demo_at(start + Duration::from_millis(40));
+    let before = pose(&mut app);
+    assert!(before["seq"].as_u64().unwrap() > 0);
+    say(&mut app, r#"{"state":"off","why":"hidden"}"#);
+    app.tend_camera();
+    app.tick_demo_at(start + Duration::from_secs(3));
+    assert!(app.page_draws() && !app.scene_ready());
+    assert_eq!(pose(&mut app)["time"], before["time"]);
+    assert!(rotors(&mut app).is_null());
+    say(&mut app, DRAWS);
+    app.tick_demo_at(start + Duration::from_secs(4));
+    assert_eq!(pose(&mut app)["seq"], before["seq"]);
+    app.key_axes = [0.; 5];
+    app.tick_demo_at(start + Duration::from_millis(4020));
+    assert!(app.scene_ready());
+    assert!(pose(&mut app)["time"].as_f64().unwrap() < 0.07);
+}
+
+#[test]
+fn only_the_first_ack_of_the_current_gesture_counts() {
+    let mut app = connected();
+    key(&mut app, Key::F9);
+    say(&mut app, DRAWS);
+    app.key_axes[2] = 0.5;
+    let start = app.demo.as_ref().unwrap().sim_at;
+    app.tick_demo_at(start + Duration::from_millis(20));
+    let p = pose(&mut app);
+    assert_eq!(p["gesture"], 1);
+    say(
+        &mut app,
+        r#"{"state":"painted","seq":1,"gesture":2,"epoch":0}"#,
+    );
+    say(
+        &mut app,
+        r#"{"state":"painted","seq":1,"gesture":1,"epoch":4}"#,
+    );
+    assert!(app.renderer.response_ms.is_none());
+    say(
+        &mut app,
+        r#"{"state":"painted","seq":1,"gesture":1,"epoch":0}"#,
+    );
+    assert!(app.renderer.response_ms.is_some());
+    assert!(pose(&mut app)["gesture"].is_null());
+    app.restart_demo(false);
+    assert_ne!(pose(&mut app)["epoch"], p["epoch"]);
+    assert!(app.renderer.response_ms.is_none());
+    say(
+        &mut app,
+        r#"{"state":"painted","seq":1,"gesture":1,"epoch":0}"#,
+    );
+    assert!(app.renderer.response_ms.is_none());
+}
+
+#[test]
+fn sound_is_local_to_the_visible_unpaused_demo_and_works_on_the_cpu() {
+    let (mut app, _) = demo_app("rotors");
+    app.settings.sound_volume = 0.6;
+    if std::env::var("COMETA_NO_AUDIO").as_deref() != Ok("1") {
+        assert!(on_core(&app));
+        let sample = rotors(&mut app);
+        assert!(sample["load"].as_f64().unwrap() > 0.);
+        assert!(!sample["inside"].as_bool().unwrap());
+        app.change_workshop(true);
+        assert_eq!(rotors(&mut app)["inside"], true);
+    }
+    app.demo_paused = true;
+    assert!(rotors(&mut app).is_null());
+    app.resume_demo();
+    app.demo_sound = false;
+    assert!(rotors(&mut app).is_null());
+    app.demo_sound = true;
+    app.keys.focused = false;
+    assert!(rotors(&mut app).is_null());
+    app.keys.focused = true;
+    app.set_demo_video(String::new());
+    assert!(rotors(&mut app).is_null());
+    app.toggle_demo();
+    assert!(rotors(&mut app).is_null());
+}
+
+#[test]
+fn a_manoeuvre_prepared_from_outside_waits_for_the_first_picture() {
+    let mut app = connected();
+    app.prepare_lesson(cometa_core::demo_guide::Task::Follow);
+    app.tend_camera();
+    assert!(app.page_draws() && !app.scene_ready());
+    let at = app.demo.as_ref().unwrap().sim_at + Duration::from_millis(20);
+    app.tick_demo_at(at);
+    assert!(app.prepared_lesson());
+}
+
+#[test]
+fn c_changes_the_view_from_the_pause_too() {
+    let mut app = connected();
+    key(&mut app, Key::F9);
+    say(&mut app, DRAWS);
+    app.tend_camera();
+    app.demo_paused = true;
+    key(&mut app, Key::C);
+    assert_eq!(app.observer_view(), Some(true));
+    assert!(app.demo_paused);
 }

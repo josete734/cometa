@@ -1,70 +1,117 @@
 import { ask, slice } from '../bridge/client'
+import type { Practice } from '../bridge/types'
 import { Button } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { TEXT } from '../kit/layout'
 import { Dialog } from '../kit/overlay'
 import { clock, cx } from '../lib/format'
 import { t } from '../lib/t'
+import { PauseReview, Results } from './ChallengeReview'
+import { ChallengeBar, Challenges, challengeTitle, useAttempt } from './Challenges'
+import { FlightOptions } from './FlightOptions'
 
 /** The simulator, paused. The core owns it: Esc and B also go on. */
 export function Pause() {
   const practice = slice('practice').value
   if (!practice?.paused) return null
+  const c = practice.challenge
+  if (c?.review) return <Results challenge={c} review={c.review} />
+  return <PauseMenu practice={practice} />
+}
+
+function PauseMenu({ practice }: { practice: Practice }) {
+  const { busy, run, note } = useAttempt()
+  const c = practice.challenge
   return (
-    <Dialog title={t('En pausa')}>
-      <p>{practice.scene}</p>
-      <div class="grid grid-cols-2 gap-2 text-paper">
-        <Button
-          kind="primary"
-          icon="play"
-          class="col-span-full h-14 text-md"
-          autofocus
-          onClick={() => ask('sim.resume')}
-        >
-          {t('Continuar')}
-        </Button>
-        {practice.clip ? (
-          <Button icon="gamepad-2" onClick={() => ask('sim.fpv')}>
-            {t('Volver al simulador')}
-          </Button>
-        ) : (
-          <>
-            <Button icon="rotate-ccw" onClick={() => ask('sim.restart')}>
-              {t('Empezar de nuevo')}
-            </Button>
-            <Button icon="plane-takeoff" onClick={() => ask('sim.landed')}>
-              {t('Empezar en tierra')}
-            </Button>
-            <Button icon="locate" onClick={() => ask('sim.clearing')}>
-              {t('Volver al claro')}
-            </Button>
-            <Button icon="scan-eye" onClick={() => ask('sim.clips')}>
-              {t('Ejemplos de visión')}
-            </Button>
-            <Button icon="settings-2" onClick={() => ask('page', { to: 'connect', at: 'sim' })}>
-              {t('Dron y ajustes')}
-            </Button>
-          </>
+    <Dialog wide={!practice.clip} title={t('En pausa')}>
+      <p class={cx(!c && !practice.clip && 'tight:hidden')}>
+        {practice.scene}
+        {c && <> · {challengeTitle(c)}</>}
+      </p>
+      {note}
+      <div
+        class={cx(
+          'grid items-start gap-5 tight:gap-3',
+          !practice.clip && 'grid-cols-[minmax(0,1.58fr)_minmax(0,1fr)]',
         )}
-        <Button kind="quiet" icon="log-out" onClick={() => ask('sim.exit')}>
-          {t('Salir del simulador')}
-        </Button>
+      >
+        <div class="grid grid-cols-2 gap-2 text-paper tight:text-sm [&>button]:h-auto [&>button]:min-h-11 [&>button]:gap-1.5 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-2 tight:[&>button]:py-1 tight:[&>button>svg]:size-4">
+          <Button
+            kind="primary"
+            icon="play"
+            class="col-span-full min-h-14! text-md tight:col-span-1 tight:min-h-11! tight:text-base"
+            autofocus
+            onClick={() => ask('sim.resume')}
+          >
+            {t('Continuar')}
+          </Button>
+          {practice.clip ? (
+            <Button icon="gamepad-2" onClick={() => ask('sim.fpv')}>
+              {t('Volver al simulador')}
+            </Button>
+          ) : c ? (
+            <>
+              <Button icon="rotate-ccw" disabled={busy} onClick={() => run('challenge.retry')}>
+                {t('Reintentar')}
+              </Button>
+              <Challenges disabled={busy} />
+              <PauseReview challenge={c} />
+              {c.section && (
+                <Button icon="history" disabled={busy} onClick={() => run('challenge.section')}>
+                  {t('Ensayar el tramo')}
+                </Button>
+              )}
+              <Button icon="gamepad-2" onClick={() => ask('challenge.free')}>
+                {t('Vuelo libre')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Challenges />
+              <Button icon="rotate-ccw" onClick={() => ask('sim.restart')}>
+                {t('Empezar de nuevo')}
+              </Button>
+              <Button icon="plane-takeoff" onClick={() => ask('sim.landed')}>
+                {t('Empezar en tierra')}
+              </Button>
+              <Button icon="locate" onClick={() => ask('sim.clearing')}>
+                {practice.workshop ? t('Volver a la H') : t('Volver al claro')}
+              </Button>
+              <Button icon="scan-eye" onClick={() => ask('sim.clips')}>
+                {t('Ejemplos de visión')}
+              </Button>
+              <Button icon="settings-2" onClick={() => ask('page', { to: 'connect', at: 'sim' })}>
+                {t('Dron y ajustes')}
+              </Button>
+            </>
+          )}
+          <Button
+            kind="quiet"
+            class="col-span-full tight:col-span-1"
+            icon="log-out"
+            onClick={() => ask('sim.exit')}
+          >
+            {t('Salir del simulador')}
+          </Button>
+        </div>
+        {!practice.clip && <FlightOptions compact observer={practice.observer} />}
       </div>
     </Dialog>
   )
 }
 
 /** The bar of a recorded clip, a guided manoeuvre or a manual exercise. */
-export function PracticeBar() {
+export function PracticeBar({ viewer = false }: { viewer?: boolean }) {
   const practice = slice('practice').value
   if (!practice) return null
-  const { clip, lesson, drill, crashed } = practice
+  const { clip, lesson, drill, crashed, challenge } = practice
+  if (challenge) return challenge.review ? null : <ChallengeBar c={challenge} viewer={viewer} />
   if (crashed)
     return (
       <Plate label={t('El dron ha chocado')}>
         <strong class="min-w-0 flex-1 truncate pl-3 font-semibold">{t('El dron ha chocado')}</strong>
         <Button kind="primary" icon="locate" onClick={() => ask('sim.clearing')}>
-          {t('Volver al claro')}
+          {practice.workshop ? t('Volver a la H') : t('Volver al claro')}
         </Button>
       </Plate>
     )

@@ -4,6 +4,7 @@ import { leaving, linked, slice } from './bridge/client'
 import type { Page } from './bridge/types'
 import { AlertLane, FlightConfirm } from './cockpit/Alerts'
 import { Cockpit } from './cockpit/Cockpit'
+import { FlightSound } from './cockpit/FlightSound'
 import { Icon } from './kit/Icon'
 import { useModal } from './kit/overlay'
 import { t } from './lib/t'
@@ -54,7 +55,8 @@ function LinkLost() {
 export function App() {
   const { page, still } = slice('view').value
   const confirm = slice('confirm').value
-  const paused = !!slice('practice').value?.paused
+  const practice = slice('practice').value
+  const paused = !!practice?.paused
   useEffect(() => {
     const root = document.documentElement
     // While the simulator is paused the keys are for its panel.
@@ -63,6 +65,7 @@ export function App() {
   }, [page, still, confirm, paused])
   return (
     <>
+      {practice && !practice.clip && linked.value && !leaving.value && <FlightSound />}
       {page ? (
         <div class="flex h-full">
           <Sidebar page={page} />

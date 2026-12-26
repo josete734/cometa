@@ -65,7 +65,13 @@ export interface Flight {
   }
   flying: boolean
   airborne: number | null
-  battery: { percent: number | null; volts: number | null; tone: Tone; stale: boolean } | null
+  battery: {
+    percent: number | null
+    volts: number | null
+    tone: Tone
+    stale: boolean
+    byVolts?: boolean
+  } | null
   gps: { satellites: number | null; tone: Tone } | null
   /** «Altura» over the take-off point, «Altitud» by GPS. */
   heightLabel: string
@@ -203,6 +209,16 @@ export interface MiniMap {
   /** The active plan. */
   route: [number, number][]
   marks: (Spot & { x: number; y: number })[]
+  /** Local plan in centimetres, north up. The bright slice intersects the prop guards. */
+  workshop?: {
+    x: number
+    y: number
+    yaw: number
+    height: number
+    solid: string
+    outline: string
+    blocked: [number, number][]
+  }
 }
 
 /** Something drawn on every map. */
@@ -243,9 +259,58 @@ export interface Diagnosis {
   notes: string[]
 }
 
+/** A manual challenge never produces a flight log. All coordinates in a review
+ * are metres east and north from the H, followed by simulator seconds. */
+export interface ChallengeMark {
+  complete: boolean
+  title: string
+  framed: number | null
+  error: number | null
+  contacts: number
+}
+
+export interface ChallengeReview {
+  /** Initial cursor for a failure or a mid-flight review, in seconds. */
+  focus?: number
+  result: ChallengeMark
+  previous: ChallengeMark | null
+  best: ChallengeMark | null
+  path: [number, number, number][]
+  /** East, north, time, issue (frame, contact, distance, height, hidden), recovery time. */
+  events: [number, number, number, 0 | 1 | 2 | 3 | 4, number?][]
+  sections: number[]
+  reference: [number, number][]
+}
+
+export interface Challenge {
+  canReview?: boolean
+  kind: 'oak' | 'walk' | 'pad'
+  phase: 'approach' | 'orbit' | 'follow' | 'outbound' | 'home'
+  quarter: boolean
+  wind: boolean
+  practice: boolean
+  section: boolean
+  progress: number
+  elapsed: number
+  framed: number | null
+  distance: number
+  centered: boolean
+  /** Only when visible, in fractions of the uncropped camera image. */
+  point: [number, number] | null
+  /** The same mark in the world: metres east, north and up. */
+  spot?: [number, number, number] | null
+  figure: { point: [number, number]; height: number; steps: number } | null
+  cue: string
+  review: ChallengeReview | null
+}
+
 /** Only in the simulator and its recorded clips. */
 export interface Practice {
   paused: boolean
+  workshop?: boolean
+  /** Unavailable when an exercise or a video consumer needs the onboard lens. */
+  observer?: boolean | null
+  challenge?: Challenge | null
   clip: {
     paused: boolean
     chapter: number

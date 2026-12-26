@@ -10,21 +10,37 @@ const at = vi.hoisted(() => ({
   copying: -1,
   draws: [] as number[],
   pictures: [] as number[],
+  views: [] as Pose[],
+  reports: [] as Record<string, unknown>[],
+  hear: (_pose: Pose | null) => {},
 }))
 vi.mock('../src/bridge/client', () => ({
-  slice: (name: 'scene' | 'pose') => ({ peek: () => at[name] }),
+  slice: () => ({
+    peek: () => at.scene,
+    subscribe(hear: typeof at.hear) {
+      at.hear = hear
+    },
+  }),
   postBinary: (message: Uint8Array) => {
     if (message[0] === 2) return void at.pictures.push(at.now)
-    const { state, w, h } = JSON.parse(new TextDecoder().decode(message.subarray(1)))
+    const report = JSON.parse(new TextDecoder().decode(message.subarray(1)))
+    at.reports.push(report)
+    const { state, w, h } = report
     if (state === 'on') at.size = `${w}x${h}`
   },
 }))
-vi.mock('../src/world/scene', () => ({ load: async () => ({}) }))
+vi.mock('../src/world/scene', () => ({ load: async () => ({ photos: [] }) }))
 /** The card copies one picture at a time, and has it ready on the next turn. */
 vi.mock('../src/world/renderer', () => ({
   READBACK: [960, 540],
   createRenderer: () => ({
-    draw: () => at.draws.push(at.now),
+    draw: (view: Pose) => {
+      at.views.push(view)
+      at.draws.push(at.now)
+    },
+    discard() {
+      at.copying = -1
+    },
     capture() {
       if (at.copying >= 0) return false
       at.copying = at.now
@@ -55,6 +71,66 @@ const element = () =>
 /** Milliseconds that the card takes for a picture, at a moment. */
 const idle = (_now: number) => 0
 
+/** Drive individual frames, including a delayed one after a window was hidden. */
+async function screen({ readback = false, rest = 0 } = {}) {
+  let turn: FrameRequestCallback = () => {}
+  let visibility = () => {}
+  let scheduled = false
+  const page = {
+    hidden: false,
+    createElement: element,
+    addEventListener(name: string, handler: () => void) {
+      if (name === 'visibilitychange') visibility = handler
+    },
+  }
+  vi.stubGlobal('devicePixelRatio', 1)
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
+    scheduled = true
+    turn = next
+    return 1
+  })
+  vi.stubGlobal('cancelAnimationFrame', () => {
+    scheduled = false
+  })
+  vi.resetModules()
+  at.scene = { ...at.scene, readback, rest }
+  at.copying = -1
+  at.views = []
+  at.draws = []
+  at.reports = []
+  at.pictures = []
+  const { show } = await import('../src/world/host')
+  show(element())
+  const draw = (now: number, patch: Partial<Pose> = {}) => {
+    at.now = now
+    at.pose = {
+      at: [0, 0, 1],
+      f: [0, 1, 0],
+      r: [1, 0, 0],
+      u: [0, 0, 1],
+      tan: 1,
+      drone: [0, 0, 1],
+      walker: null,
+      epoch: 1,
+      seq: 1,
+      ...patch,
+    }
+    at.hear(at.pose)
+    turn(now)
+  }
+  draw(1000)
+  await Promise.resolve()
+  return {
+    draw,
+    hidden(value: boolean) {
+      page.hidden = value
+      visibility()
+      return scheduled
+    },
+  }
+}
+
 /**
  * Flies for 20 s on a screen of `hz`, whose clock trembles half a millisecond, with a card as
  * busy as `card` says. As a browser does, it gives no turn with two pictures still to paint.
@@ -71,6 +147,8 @@ async function fly(hz: number, rest: number, { card = idle, readback = false } =
   at.scene = { ...at.scene, rest, readback }
   at.draws = []
   at.pictures = []
+  at.views = []
+  at.reports = []
   at.copying = -1
   const { show } = await import('../src/world/host')
   show(element())
@@ -90,6 +168,7 @@ async function fly(hz: number, rest: number, { card = idle, readback = false } =
       drone: [i, 0, 9],
       walker: null,
     }
+    at.hear(at.pose)
     turn(at.now)
     if (at.draws.length > drawn) painting.push(Math.max(now, painting.at(-1) ?? 0) + card(now))
     // The world loads between two turns.
@@ -111,6 +190,83 @@ function spread(moments: number[]) {
 
 describe('the canvas of the simulator', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('switches the view while paused and always records the onboard lens, even with a late pose', async () => {
+    const { draw } = await screen()
+    const observer: NonNullable<Pose['observer']> = {
+      eye: [0, -2.7, 1.65],
+      angles: [0, 0, 0],
+      whoop: true,
+      floor: 0,
+      shafts: [330, 330, 330, 330],
+    }
+    draw(1016)
+    draw(1032, { observer })
+    expect(at.views.at(-1)?.observer).toBe(observer)
+    draw(1048, { observer: { ...observer, shafts: [330, 330, 330, 330] } })
+    expect(at.views).toHaveLength(2)
+    at.scene.readback = true
+    draw(1064, { observer })
+    expect(at.views.at(-1)?.observer).toBeNull()
+    expect(at.copying).toBe(1064)
+    expect(observer.eye).toEqual([0, -2.7, 1.65])
+    draw(1080)
+    expect(at.pictures).toEqual([1080])
+    expect(at.views).toHaveLength(3)
+  })
+
+  it('presents the latest pose immediately and acknowledges the first image once per gesture and epoch', async () => {
+    const { draw } = await screen({ rest: 19.5 })
+    draw(1016)
+    draw(1020, { at: [0.2, 0, 1], seq: 5, gesture: 3 })
+    expect(at.views.at(-1)?.at[0]).toBe(0.2)
+    expect(at.reports.at(-1)).toEqual({ state: 'painted', epoch: 1, seq: 5, gesture: 3 })
+    draw(1040, { at: [0.4, 0, 1], seq: 6, gesture: 3 })
+    draw(1060, { at: [0.7, 0, 1], seq: 8, gesture: 8 })
+    draw(1065, { at: [0, 0, 1], seq: 8, gesture: 8, epoch: 2, workshop: true })
+    expect(at.reports.filter((r) => r.state === 'painted')).toEqual([
+      { state: 'painted', epoch: 1, seq: 5, gesture: 3 },
+      { state: 'painted', epoch: 1, seq: 8, gesture: 8 },
+      { state: 'painted', epoch: 2, seq: 8, gesture: 8 },
+    ])
+    expect(at.views.at(-1)?.at[0]).toBe(0)
+  })
+
+  it('counts changed pictures, keeps long stalls and records the last image during a pause', async () => {
+    const { draw } = await screen({ readback: true })
+    draw(1016)
+    draw(1032, { seq: 2 })
+    draw(1050, { seq: 3, time: 0.1 })
+    draw(1350, { seq: 4, time: 0.4 })
+    expect(at.reports.at(-1)).toMatchObject({ state: 'on', drawn: 2, ms: [34, 300] })
+    expect(at.reports.at(-1)?.fps).toBeCloseTo(2000 / 334)
+    for (let i = 1; i <= 20; i++) draw(1350 + 17 * i, { seq: 4 + i, time: 0.4 })
+    expect(at.views).toHaveLength(3)
+    expect(at.pictures.length).toBeGreaterThan(9)
+    expect(at.reports.at(-1)).toMatchObject({ state: 'on', drawn: 0, fps: 0, ms: [] })
+  })
+
+  it('drops pending pixels on restart, cancels hidden work and resumes without catch-up', async () => {
+    const { draw, hidden } = await screen({ readback: true })
+    draw(1016)
+    expect(at.copying).toBe(1016)
+    draw(1032, { epoch: 2, workshop: true })
+    expect(at.pictures).toEqual([])
+    expect(at.copying).toBe(1032)
+    expect(hidden(true)).toBe(false)
+    expect(at.copying).toBe(-1)
+    expect(at.reports.at(-1)).toEqual({ state: 'off', why: 'hidden' })
+    draw(1500)
+    expect(at.views).toHaveLength(2)
+    expect(hidden(false)).toBe(true)
+    expect(at.reports.at(-1)).toEqual({ state: 'loading' })
+    draw(8000, { epoch: 2, workshop: true })
+    draw(8016, { epoch: 2, workshop: true })
+    expect(at.views).toHaveLength(3)
+    expect(at.pictures).toEqual([8016])
+    expect(at.copying).toBe(-1)
+    expect(at.reports.at(-1)).toMatchObject({ state: 'on', ms: [], drawn: 1 })
+  })
 
   it('draws one of every so many turns, always as many', async () => {
     const turns = async (hz: number, card = idle) => {

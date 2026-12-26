@@ -23,6 +23,7 @@ pub(crate) enum Key {
     #[serde(rename = "3")]
     Num3,
     A,
+    C,
     D,
     E,
     F,
@@ -83,6 +84,9 @@ impl Modifiers {
 pub(crate) struct Keys {
     /// The window has had the keyboard since the last turn, without a gap.
     pub(crate) focused: bool,
+    /// The page stopped reporting while in front, with no control held.
+    /// Only the simulator distinguishes this from a blur during initial load.
+    pub(crate) idle_timeout: bool,
     /// The window is in front, even if its page died or froze: there is no
     /// keyboard then, but the pilot and the gamepad are still here.
     pub(crate) front: bool,

@@ -84,6 +84,7 @@ fn mime(name: &str) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg") => "image/jpeg",
+        Some("webp") => "image/webp",
         Some("ttf") => "font/ttf",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",

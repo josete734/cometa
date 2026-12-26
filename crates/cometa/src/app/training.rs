@@ -79,7 +79,7 @@ fn clearing() -> Sim {
 /// the clearing.
 fn start(app: &CometaApp) -> Sim {
     match &app.demo {
-        Some(demo) if demo.reason().is_none() => demo.sim.clone(),
+        Some(demo) if !demo.sim.workshop() && demo.reason().is_none() => demo.sim.clone(),
         _ => clearing(),
     }
 }
@@ -563,6 +563,18 @@ fn playhead(app: &mut CometaApp) -> Value {
     })
 }
 
+/// Preparing an outdoor exercise is an explicit scene choice on the planner
+/// page. A running lesson can neither start nor reset the workshop.
+fn prepare(app: &mut CometaApp, task: Task) {
+    if app.confirm.is_some() || app.bench.is_some() || !app.keys.focused {
+        return;
+    }
+    if app.demo_workshop && (app.demo.is_some() || matches!(app.lesson_source(), Source::Offline)) {
+        app.change_workshop(false);
+    }
+    app.prepare_lesson(task);
+}
+
 /// The manual exercise: the same two confirmations are not needed, the pilot
 /// flies it and nothing moves by itself.
 fn practise(app: &mut CometaApp) {
@@ -571,6 +583,9 @@ fn practise(app: &mut CometaApp) {
     }
     if matches!(app.lesson_source(), Source::Offline) {
         app.toggle_demo();
+    }
+    if app.demo.is_some() && app.demo_workshop {
+        app.change_workshop(false);
     }
     let Some(demo) = &app.demo else { return };
     let why = if demo.video.is_some() || demo.fpv.is_none() {
@@ -677,7 +692,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             if app.autopilot.drill {
                 practise(app);
             } else {
-                app.prepare_lesson(app.autopilot.task);
+                prepare(app, app.autopilot.task);
             }
         }
         "pilot.fix" => match app.demo.as_ref().and_then(fix) {
@@ -706,7 +721,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             }
             app.set_lesson_review(false);
             if name == "pilot.repeat" {
-                app.prepare_lesson(task);
+                prepare(app, task);
             }
         }
         "pilot.delete" => app.delete_lesson(),

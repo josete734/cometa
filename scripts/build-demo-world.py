@@ -15,11 +15,15 @@ byte-identical files:
       west to east. Header: magic CMTR, u32 version=1, u32 nx, u32 ny,
       f32 cell_m, f32 west_e, f32 south_n, f32 home_h.
   crates/core/assets/demo-trees.csv     e_m,n_m,height_m,crown_r_m,kind with
-      kind in {encina, pino, matorral}, metres east/north of HOME.
+      kind in {encina, pino, matorral}, metres east/north of HOME. First the
+      crowns that stand alone on the photo, then the thicket: the merged scrub
+      masses split into single crowns (thicket()), kept off the take-off point,
+      the hero oaks, the dirt track and the walker's path.
   crates/core/assets/demo-ortho-z19-clean.jpg   copy of demo-ortho-z19.jpg with
-      the crowns and cast shadows under 3D trees (encina, pino and the 2 hero
-      oaks) replaced by surrounding soil so the GPU L0 ring shows no painted
-      crown or double shadow.
+      the crowns and cast shadows under the 3D trees that stand alone (encina,
+      pino and the 2 hero oaks) replaced by surrounding soil so the GPU L0 ring
+      shows no painted crown or double shadow. The thicket keeps its own: there
+      is no soil around it to copy, and it reads as undergrowth.
 
 Also writes target/demo-world-debug.png (not committed): terrain hillshade
 with the detected crowns drawn over the orthophoto, for eyeballing the
@@ -35,6 +39,10 @@ e = (lon - lon0) * 111320 * cos(lat0), n = (lat - lat0) * 111320.
 
     python3 -I scripts/build-demo-world.py <tile-cache-dir>
     python3 -I scripts/build-demo-world.py --clean-ortho
+    python3 -I scripts/build-demo-world.py --thicket <out.csv>
+
+--thicket needs no network: it reads the repo's demo-trees.csv and z19 photo
+and writes the complete tree list (idempotent on an already thickened CSV).
 """
 
 import array
@@ -92,6 +100,25 @@ ISOLATION_IN_M, ISOLATION_OUT_M = 6.0, 14.0
 PINO_GREEN_MIN = 7.0  # mean G-R at or above this reads as pine
 HOME_CLEARANCE_M = 8.0  # take-off clearing: nothing within this radius
 TREE_CAP = 2500
+
+# Thicket: single crowns inside the masses detect_trees() leaves out.
+CSV_CAP = 3400  # rows in the whole file
+THICKET_R_MIN, THICKET_R_MAX = 0.9, 4.5
+THICKET_GROW = 1.1  # the mask loses the sparse rim of a crown
+THICKET_EDGE_PX = 1.7  # half-res pixels: thinner slivers are not a bush
+RIM_RATIO = 0.4  # this much smaller and touching: a lobe of the neighbour
+ENCINA_R_MIN = 2.6  # a crown this wide stands on a trunk
+# Kept clear, measured to the crown's edge.
+HOME_OPEN_M, HERO_OPEN_M, TRACK_HALF_M, WALK_OPEN_M = 25.0, 24.0, 4.0, 8.0
+RTH_TOP_M = 28.5  # over home: 1.5 m under RTH_ALT in demo_sim.rs
+# Axis of the dirt track, traced by hand on the 2304 px z19 mosaic.
+TRACK_PX = [
+    (584, 0), (608, 54), (650, 131), (686, 227), (727, 334), (769, 441), (799, 525),
+    (835, 602), (871, 704), (906, 811), (942, 906), (960, 1002), (984, 1109),
+    (1002, 1204), (1020, 1312), (1038, 1419), (1055, 1526), (1079, 1634),
+    (1103, 1717), (1127, 1813), (1163, 1896), (1192, 1968), (1204, 2027),
+    (1198, 2123), (1187, 2206), (1181, 2304),
+]
 
 BLUR_SIGMA = 1.5  # cells; the terraces are 1 m steps every ~5 m
 BLUR_RADIUS = 5  # ceil(3 * BLUR_SIGMA)
@@ -331,8 +358,8 @@ def isolation(pix, cx, cy, mask, width, height, mpp):
     return dark / total if total else 1.0
 
 
-def detect_trees():
-    """Crowns on the z19 orthophoto as (e, n, height, crown_r, kind), sorted by (n, e)."""
+def vegetation():
+    """(rgb bytes, dark-vegetation mask, side, metres per px) of z19 at half resolution."""
     img = Image.open(ORTHO_PATH).convert("RGB")
     if img.size != (2304, 2304):
         raise ValueError("demo-ortho-z19.jpg is not the 2304 px mosaic")
@@ -349,6 +376,12 @@ def detect_trees():
         lum = (r * 299 + g * 587 + data[3 * p + 2] * 114) // 1000
         if lum < MASK_LUM_MAX and g >= r:
             mask[p] = 1
+    return data, mask, side, mpp
+
+
+def detect_trees():
+    """Crowns on the z19 orthophoto as (e, n, height, crown_r, kind), sorted by (n, e)."""
+    data, mask, side, mpp = vegetation()
     trees = []
     for pix in components(mask, side, side):
         area = len(pix)
@@ -391,6 +424,167 @@ def detect_trees():
     return trees
 
 
+def chamfer(mask, side):
+    """Distance in pixels to the nearest unmasked pixel, two-pass 1/sqrt(2)."""
+    far, diag = float(side * 2), math.sqrt(2)
+    dist = [far if m else 0.0 for m in mask]
+    for order, step in ((range(side * side), -1), (range(side * side - 1, -1, -1), 1)):
+        for p in order:
+            if not dist[p]:
+                continue
+            x, y = p % side, p // side
+            best = dist[p]
+            if 0 <= x + step < side:
+                best = min(best, dist[p + step] + 1)
+            if 0 <= y + step < side:
+                q = p + step * side
+                best = min(best, dist[q] + 1)
+                if x > 0:
+                    best = min(best, dist[q - 1] + diag)
+                if x < side - 1:
+                    best = min(best, dist[q + 1] + diag)
+            dist[p] = best
+    return dist
+
+
+def segment_distance(p, a, b):
+    ax, ay = b[0] - a[0], b[1] - a[1]
+    length2 = ax * ax + ay * ay
+    t = ((p[0] - a[0]) * ax + (p[1] - a[1]) * ay) / length2 if length2 else 0.0
+    t = min(max(t, 0.0), 1.0)
+    return math.hypot(p[0] - a[0] - t * ax, p[1] - a[1] - t * ay)
+
+
+def walk_path():
+    """The walker's trail, keep in step with trail() and preview() in demo_guide.rs."""
+    return [
+        (-5.0 * (1.0 - math.exp(-n / 12.0)) + 0.7 * math.sin(n * 0.27), float(n))
+        for n in range(63)  # from the H to the end of the followed walk
+    ]
+
+
+def ground_reader():
+    """Height over home under (e, n), bilinear as ground_h() in demo_world.rs."""
+    data = (OUT_DIR / "demo-terrain.bin").read_bytes()
+    heights = struct.unpack(f"<{GRID * GRID}h", data[32:])
+
+    def ground(e, n):
+        x = min(max((e + HALF_SPAN_M) / CELL_M, 0), GRID - 1)
+        y = min(max((n + HALF_SPAN_M) / CELL_M, 0), GRID - 1)
+        i, j = min(int(x), GRID - 2), min(int(y), GRID - 2)
+        at = [heights[b * GRID + a] / 10 for b in (j, j + 1) for a in (i, i + 1)]
+        south = at[0] + (at[1] - at[0]) * (x - i)
+        north = at[2] + (at[3] - at[2]) * (x - i)
+        return south + (north - south) * (y - j)
+
+    return ground
+
+
+def keep_clear(e, n, r, track, walk):
+    if math.hypot(e, n) - r < HOME_OPEN_M:
+        return False
+    if any(math.hypot(e - h[0], n - h[1]) - r < HERO_OPEN_M for h in HEROES):
+        return False
+    for line, open_m in ((track, TRACK_HALF_M), (walk, WALK_OPEN_M)):
+        if any(segment_distance((e, n), a, b) - r < open_m for a, b in zip(line, line[1:])):
+            return False
+    return True
+
+
+def near(buckets, e, n):
+    """Crowns in a 12 m hash, wide enough for any two radii that can touch."""
+    i, j = int(e // 12), int(n // 12)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            yield from buckets.get((i + di, j + dj), ())
+
+
+def thicket(trees):
+    """`trees` plus single crowns for the dense masses detect_trees() drops.
+
+    Crown centres are the maxima of the distance transform, taken largest first;
+    a neighbour may overlap by up to a third. Returns (all rows, rows cut).
+    """
+    data, mask, side, mpp = vegetation()
+    masses = bytearray(side * side)
+    for pix in components(mask, side, side):
+        area = len(pix)
+        diam = 2 * math.sqrt(area / math.pi) * mpp
+        if diam < TREE_MIN_M:
+            continue
+        if diam <= TREE_MAX_M:
+            cx = sum(p % side for p in pix) / area
+            cy = sum(p // side for p in pix) / area
+            if isolation(pix, cx, cy, mask, side, side, mpp) < ISOLATION_MAX:
+                continue  # already a tree
+        for p in pix:
+            masses[p] = 1
+    dist = chamfer(masses, side)
+
+    hx, hy, k = ortho_geo()
+    track = [((x - hx) / k, (hy - y) / k) for x, y in TRACK_PX]
+    walk = walk_path()
+    buckets = {}
+
+    def add(e, n, r):
+        buckets.setdefault((int(e // 12), int(n // 12)), []).append((e, n, r))
+
+    for e, n, _h, r, _kind in trees:
+        add(e, n, r)
+    found = []
+    for d, p in sorted((-dist[p], p) for p in range(side * side) if dist[p] >= THICKET_EDGE_PX):
+        e, n = pixel_to_en(p % side, p // side)
+        e, n = round(e, 1), round(n, 1)
+        r = round(min(max(-d * mpp * THICKET_GROW, THICKET_R_MIN), THICKET_R_MAX), 1)
+        # The centre also stays outside the other crown, or ragged rims of one
+        # big oak grow a ring of little bushes.
+        if any(
+            math.hypot(e - oe, n - on)
+            < max((r + other) * 2 / 3, other + (r if r < other * RIM_RATIO else 0.5))
+            for oe, on, other in near(buckets, e, n)
+        ):
+            continue
+        if keep_clear(e, n, r, track, walk):
+            add(e, n, r)
+            found.append((e, n, r))
+
+    # Over the cap, the small and far ones go first: 1 m of radius buys 100 m.
+    found.sort(key=lambda c: (math.hypot(c[0], c[1]) / 100 - c[2], c[1], c[0]))
+    room = max(CSV_CAP - len(trees), 0)
+    found, cut = found[:room], found[room:]
+    ground = ground_reader()
+    rows = []
+    for e, n, r in found:
+        if r >= ENCINA_R_MIN:
+            kind = "encina"
+            height = 4.3 + (r - ENCINA_R_MIN) / (THICKET_R_MAX - ENCINA_R_MIN) * 2.7
+        else:
+            kind = "matorral"
+            height = 1.5 + (r - THICKET_R_MIN) / (ENCINA_R_MIN - THICKET_R_MIN) * 1.3
+        # Told apart by their place, so that every run gives the same wood.
+        height += (int(abs(e) * 10) * 7 + int(abs(n) * 10) * 13) % 5 * 0.15 - 0.3
+        height = round(height, 1)
+        if ground(e, n) + height <= RTH_TOP_M:  # no new wall across the way home
+            rows.append((e, n, height, r, kind))
+    rows.sort(key=lambda t: (t[1], t[0]))
+    return trees + rows, cut
+
+
+def write_trees_csv(trees, path):
+    lines = ["e_m,n_m,height_m,crown_r_m,kind"]
+    lines += [f"{e},{n},{h},{r},{kind}" for e, n, h, r, kind in trees]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def report_cut(cut):
+    if cut:
+        print(
+            f"thicket: {len(cut)} crowns over the {CSV_CAP} row cap, dropped "
+            f"(radius <= {max(c[2] for c in cut)} m, "
+            f">= {min(math.hypot(c[0], c[1]) for c in cut):.0f} m from HOME)"
+        )
+
+
 def ortho_geo():
     """Return (home_px_x, home_px_y, px_per_m) for the full-resolution z19 mosaic."""
     lat0, lon0 = HOME
@@ -402,7 +596,9 @@ def ortho_geo():
 
 
 def clean_ortho(trees, out_path=ORTHO_CLEAN_PATH):
-    """Remove crowns and cast shadows under 3D trees (encina/pino + HEROES) from z19.
+    """Remove crowns and cast shadows under lone 3D trees (encina/pino + HEROES) from z19.
+
+    `trees` is what detect_trees() finds, without the thicket.
 
     Fills each masked footprint using the mean colour of its unmasked surrounding soil
     annulus combined with deterministic ground texture patches and an 8 px soft edge
@@ -703,10 +899,19 @@ def load_trees_csv(path):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--thicket":
+        # Only the isolated crowns are the base: thickening twice adds nothing.
+        isolated = set(detect_trees())
+        base = [t for t in load_trees_csv(OUT_DIR / "demo-trees.csv") if t in isolated]
+        if len(base) != len(isolated):
+            raise ValueError("demo-trees.csv no longer matches the photo detection")
+        trees, cut = thicket(base)
+        write_trees_csv(trees, Path(sys.argv[2]))
+        report_cut(cut)
+        print(f"{len(base)} kept + {len(trees) - len(base)} thicket = {len(trees)} rows")
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "--clean-ortho":
-        csv_path = OUT_DIR / "demo-trees.csv"
-        trees = load_trees_csv(csv_path) if csv_path.exists() else detect_trees()
-        clean_path, cleaned = clean_ortho(trees, ORTHO_CLEAN_PATH)
+        clean_path, cleaned = clean_ortho(detect_trees(), ORTHO_CLEAN_PATH)
         digest = hashlib.sha256(clean_path.read_bytes()).hexdigest()
         print(
             f"cleaned {cleaned} trees -> {clean_path}: "
@@ -741,12 +946,12 @@ def main():
         )
         + struct.pack(f"<{GRID * GRID}h", *heights)
     )
-    trees = detect_trees()
+    lone = detect_trees()
+    trees, cut = thicket(lone)
+    report_cut(cut)
     csv_path = OUT_DIR / "demo-trees.csv"
-    lines = ["e_m,n_m,height_m,crown_r_m,kind"]
-    lines += [f"{e},{n},{h},{r},{kind}" for e, n, h, r, kind in trees]
-    csv_path.write_text("\n".join(lines) + "\n")
-    clean_path, cleaned = clean_ortho(trees, ORTHO_CLEAN_PATH)
+    write_trees_csv(trees, csv_path)
+    clean_path, cleaned = clean_ortho(lone, ORTHO_CLEAN_PATH)
     write_debug_png(grid, home_h, trees, DEBUG_PNG)
     counts = {}
     for _e, _n, _h, _r, kind in trees:

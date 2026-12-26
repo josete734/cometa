@@ -4,8 +4,8 @@
 //! engine (battery landing, geofence, RTH, 120 m ceiling) and an FPV camera over IGN's
 //! aerial photo (`demo_ortho`), painted on its own thread into the same `frame_slot` a
 //! real decoder fills. Away from the photo it draws fields, a road and trees.
-//! With a `demo_world` the ground has relief and the trees are solid: the drone stops
-//! against them and the camera draws their trunks and crowns.
+//! The clearing and the workshop share flight dynamics. The scene supplies its
+//! own surfaces, for both the camera and the contact response.
 //! `step` takes the elapsed time, so tests fly it with fixed steps.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,33 +20,43 @@ use crate::flight::{GimbalPos, CH_CENTER, CH_MAX, NEUTRAL_STICKS};
 use crate::session::Snapshot;
 use crate::video::{RgbFrame, VideoWorker};
 
+mod contact;
+mod motors;
+use contact::Contacts;
+use motors::Motors;
+
 pub(crate) const M_PER_DEG: f64 = 111_320.0;
-/// Horizontal speed at full stick with gain 1.0 (sport); the normal gain scales it down.
-const MAX_SPEED: f64 = 14.0;
-const MAX_CLIMB: f64 = 3.0;
-const MAX_SINK: f64 = 3.0;
+/// Reference envelope for the game. The real link is untouched. The normal
+/// transmitter sends 60% of a horizontal channel and 70% vertically at full
+/// deflection, so its physical limits are lower than the per-channel scales.
+const MAX_SPEED: f64 = 6.0;
+const MAX_CLIMB: f64 = 2.0;
+const MAX_SINK: f64 = 2.0;
+const SPORT_SPEED: f64 = 8.0;
+pub(crate) const SPEED_PER_CHANNEL: f64 = MAX_SPEED / 0.6;
+pub(crate) const CLIMB_PER_CHANNEL: f64 = MAX_CLIMB / 0.7;
 const MAX_YAW: f64 = 130.0;
-const LAG_S: f64 = 0.6;
-const MAX_ACCEL: f64 = 6.0;
+const VELOCITY_TAU: f64 = 0.45;
+const CLIMB_TAU: f64 = 0.34;
+const MAX_ACCEL: f64 = 4.3;
 const TAKEOFF_ALT: f64 = 1.2;
 const RTH_ALT: f64 = 30.0;
 const RTH_SPEED: f64 = 6.0;
 const CEILING: f64 = 120.0;
 /// Hover endurance from 100 % to 0 %.
 const ENDURANCE_S: f64 = 18.0 * 60.0;
-/// Quadratic drag: about 25° of lean holds 14 m/s of airspeed.
-const DRAG: f64 = 0.023;
 const G: f64 = 9.81;
 /// Mean wind from the WSW (blowing towards the ENE) at ~3 m/s.
 const WIND: [f64; 2] = [2.82, 1.03];
-/// The drone as a sphere against trunks and crowns (a Neo is 13 cm across).
-pub const DRONE_R: f64 = 0.15;
+/// Rotor guards represented by a sphere for contacts with obstacles.
+pub const DRONE_R: f64 = 0.08;
+const WHOOP_R: f64 = 0.064;
 /// The demo opens hovering this high over the take-off point...
 pub const START_AGL: f64 = 3.0;
 /// ...facing north-north-west: the track on the left between the two hero oaks.
 pub const START_YAW: f64 = 345.0;
 /// A swept move never jumps more than this between two collision checks.
-const SWEEP_M: f64 = 0.1;
+const SWEEP_M: f64 = 0.045;
 
 /// BetaFPV Meteor75 Pro P1 / HD · Betaflight 4.5.3 ACTUAL rates & physics constants.
 pub const WHOOP_RC_RATE: f64 = 5.0; // 50 °/s at centre
@@ -57,26 +67,30 @@ pub const WHOOP_ANGLE_LIMIT_DEG: f64 = 60.0;
 pub const WHOOP_ANGLE_P_GAIN: f64 = 50.0; // 5.0 s^-1
 pub const WHOOP_THR_MID: f64 = 0.45;
 pub const WHOOP_THR_EXPO: f64 = 0.50;
-pub const WHOOP_HOVER_THR: f64 = 0.35;
+/// Approximate post-curve throttle in a level hover on a fresh LiHV pack.
+pub const WHOOP_HOVER_THR: f64 = 0.293;
 pub const WHOOP_DEFAULT_TILT_DEG: f64 = 25.0;
 pub const WHOOP_DEFAULT_FOV_DEG: f64 = 115.0;
-const WHOOP_IDLE: f64 = 0.05;
-/// Thrust-to-weight calibrated so u = WHOOP_HOVER_THR (0.35) yields T/W = 1.0 exactly.
-const WHOOP_TWR: f64 = 1.0 / (WHOOP_IDLE + (1.0 - WHOOP_IDLE) * (0.35 * 0.35 + 0.65 * 0.35 * 0.35));
-const WHOOP_RATE_TAU_S: f64 = 0.020;
-const WHOOP_MOTOR_TAU_S: f64 = 0.040;
+/// DJI gives 117.6° across the diagonal of its 4:3 photo, 106° along its width, less what the stabiliser crops.
+const NEO_FOV_DEG: f64 = 100.0;
+/// The assisted drone spins its props this long on the ground before it lifts.
+const SPOOL_S: f64 = 0.8;
+/// How late the wind is cancelled: longer holding a point, so gusts move it about 0.25 m
+/// (DJI quotes ±0.3 m with vision), shorter under way, where nothing pulls it back.
+const WIND_LAG_HOVER_S: f64 = 1.6;
+const WIND_LAG_S: f64 = 0.7;
 const WHOOP_DRAG_LIN: f64 = 0.35;
 const WHOOP_DRAG_QUAD: f64 = 0.045;
 
 /// Simulator-only flight profile (NEVER used in real DJI/ELRS flight).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SimProfile {
-    /// GPS-assisted camera drone (Neo-style, stabilised gimbal, 90° FOV).
+    /// GPS-assisted camera drone (Neo-style, stabilised gimbal, 100° FOV).
     #[default]
     Assisted,
     /// ELRS transmitter response, progressive manual throttle, still air by default.
     MeteorElrs,
-    /// BetaFPV Meteor75 Pro P1 / HD · Angle mode with assisted hover throttle (~35 % at centre).
+    /// BetaFPV Meteor75 Pro P1 / HD · Angle mode with assisted hover throttle.
     WhoopAngle,
     /// BetaFPV Meteor75 Pro P1 / HD · Acro mode with pure Betaflight 4.5 ACTUAL rates.
     WhoopAcro,
@@ -104,6 +118,16 @@ impl SimProfile {
     }
 }
 
+/// Height the assisted drone keeps over rising ground, as its downward vision does.
+const CLEARANCE: f64 = 1.2;
+/// Hover sway: metres (horizontal calm and windy, vertical) and degrees of yaw.
+const SWAY_CALM: f64 = 0.05;
+const SWAY_WIND: f64 = 0.12;
+const SWAY_UP: f64 = 0.03;
+const SWAY_YAW_CALM: f64 = 0.25;
+const SWAY_YAW_WIND: f64 = 0.4;
+const SWAY_MIN_AGL: f64 = 0.4;
+
 /// Betaflight 4.5 ACTUAL rates (`src/main/fc/rc.c:209-219`), returning °/s for stick in `[-1, 1]`.
 pub fn actual_rate_deg_s(stick: f64, rc_rate: f64, expo: f64, srate: f64) -> f64 {
     let s = stick.clamp(-1.0, 1.0);
@@ -126,9 +150,35 @@ pub fn lookup_throttle_rc(u: f64, thr_mid: f64, thr_expo: f64) -> f64 {
     curved.clamp(0.0, 1.0)
 }
 
-fn whoop_thrust_norm(u: f64) -> f64 {
-    let u = u.clamp(0.0, 1.0);
-    WHOOP_IDLE + (1.0 - WHOOP_IDLE) * (0.35 * u + 0.65 * u * u)
+fn throttle_stick_for(throttle: f64) -> f64 {
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..28 {
+        let mid = (lo + hi) / 2.;
+        if lookup_throttle_rc(mid, WHOOP_THR_MID, WHOOP_THR_EXPO) < throttle {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) / 2.
+}
+
+/// Unit wander of a hover (east, north, up; yaw), a pure function of time.
+/// Each stays within 1, and the horizontal pair within a radius of 1.
+fn sway(t: f64) -> ([f64; 3], f64) {
+    let wave = |a: f64, pa: f64, b: f64, pb: f64| {
+        let w = std::f64::consts::TAU * t;
+        0.6 * (w / a + pa).sin() + 0.4 * (w / b + pb).sin()
+    };
+    let flat = std::f64::consts::FRAC_1_SQRT_2;
+    (
+        [
+            wave(7.3, 0.0, 3.1, 1.0) * flat,
+            wave(9.1, 2.0, 4.3, 0.0) * flat,
+            wave(5.7, 0.5, 3.7, 2.5),
+        ],
+        wave(10.9, 1.0, 4.9, 0.0),
+    )
 }
 
 fn quat_norm(q: [f64; 4]) -> [f64; 4] {
@@ -228,6 +278,8 @@ pub struct SimInput {
     /// Gimbal speed, -1 (down) .. 1 (up).
     pub gimbal: f64,
     pub channels: [u16; 4],
+    /// Gain already applied to the pilot's channels. Scripted inputs keep the default.
+    gain: f64,
 }
 
 impl SimInput {
@@ -243,6 +295,7 @@ impl SimInput {
             yaw: n(channels[3]),
             gimbal: gimbal.clamp(-1.0, 1.0),
             channels,
+            gain: 0.6,
         }
     }
 
@@ -263,6 +316,7 @@ impl SimInput {
             yaw,
             gimbal: gimbal.clamp(-1.0, 1.0),
             channels,
+            gain: 0.6,
         }
     }
 
@@ -314,7 +368,16 @@ pub fn sim_input_for_profile(
         SimInput::from_axes(axes, gimbal)
     } else {
         let channels = crate::flight::axes_to_channels(axes, expo, gain);
-        SimInput::from_channels(channels, gimbal)
+        let mut input = SimInput::from_channels(channels, gimbal);
+        input.gain = gain;
+        // The keyboard can hit both corners at once. Preserve the actual DJI
+        // channels for the HUD but give the simulated stick a circular gate.
+        let length = input.roll.hypot(input.pitch);
+        if length > gain && gain > 0.0 {
+            input.roll *= gain / length;
+            input.pitch *= gain / length;
+        }
+        input
     }
 }
 
@@ -373,7 +436,7 @@ impl Note {
 }
 
 /// Where the camera is: metres from home (east, north, up) and attitude in degrees.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub e: f64,
     pub n: f64,
@@ -393,10 +456,14 @@ pub struct Pose {
     pub quat: [f64; 4],
     /// Upward camera tilt in degrees for the fixed whoop camera (default 25°).
     pub cam_tilt_deg: f64,
-    /// Horizontal field of view in degrees (90° assisted, ~115° whoop).
+    /// Horizontal field of view in degrees (100° assisted, ~115° whoop).
     pub fov_h_deg: f64,
     /// Active simulator flight/camera profile.
     pub profile: SimProfile,
+    /// Interior coordinates have a flat, local floor, independent of the DEM.
+    pub workshop: bool,
+    /// Degrees a knock shakes the stabilised camera; the whoop's moves with its body.
+    pub jolt: f64,
 }
 
 impl Default for Pose {
@@ -415,8 +482,10 @@ impl Default for Pose {
             ground: 0.0,
             quat: [1.0, 0.0, 0.0, 0.0],
             cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
-            fov_h_deg: 90.0,
+            fov_h_deg: NEO_FOV_DEG,
             profile: SimProfile::Assisted,
+            workshop: false,
+            jolt: 0.0,
         }
     }
 }
@@ -444,6 +513,8 @@ pub struct Sim {
     soc: f64,
     phase: Phase,
     reason: Reason,
+    /// Keep the result through the frame where a landing becomes Landed.
+    automatic_touchdown: bool,
     /// Throttle up cancels a landing only after it was released once: holding it up
     /// when the landing starts must not cancel it on the spot.
     cancel_armed: bool,
@@ -455,6 +526,9 @@ pub struct Sim {
     flight_s: f64,
     session_s: f64,
     ground_s: f64,
+    takeoff_target: f64,
+    /// Seconds of the assisted prop start still to run.
+    spool_s: f64,
     rth_alt: f64,
     gohome_state: u8,
     batt_cancel_soc: Option<f64>,
@@ -463,18 +537,29 @@ pub struct Sim {
     flew: bool,
     channels: [u16; 4],
     world: &'static World,
-    /// When the last tree contact was announced.
-    contact_at: Option<f64>,
-    /// True after `hover_at_home()`: HUD reflects this pose even before the first stick moves.
-    home_hover: bool,
+    workshop: bool,
+    contacts: Contacts,
+    /// Start the HUD at the same place as the camera, even before the first input.
+    at_start: bool,
+    outdoor_wind: bool,
+    wind_estimate: Option<[f64; 2]>,
+    /// Time and fraction of the breeze screened by the local trees.
+    wind_shadow: Option<(f64, f64)>,
+    /// Once the brakes settle, hold this point rather than integrating gusts.
+    hold: Option<[f64; 2]>,
+    /// `time` when the point was taken: the sway fades in from there.
+    hold_since: f64,
+    /// Clock of the sway before the first input, apart from the flight's.
+    idle_t: f64,
+    /// Normalised rotor effort for the assisted aircraft.
+    assisted_load: f64,
     /// Active simulator profile (Assisted, Whoop Angle, Whoop Acro).
     profile: SimProfile,
     /// Body attitude quaternion `[w, x, y, z]`.
     quat: [f64; 4],
     /// Body angular velocity `[wx_pitch, wy_roll, wz_yaw]` in rad/s (whoop).
     omega: [f64; 3],
-    /// Filtered whoop motor throttle `[0, 1]` (40 ms motor lag).
-    whoop_thr: f64,
+    motors: Motors,
     meteor_level: f64,
     meteor_locked: bool,
     pub meteor_wind: bool,
@@ -483,8 +568,6 @@ pub struct Sim {
     whoop_cam_tilt_deg: f64,
     /// Horizontal FOV in degrees for whoop profiles (default 115°).
     whoop_fov_deg: f64,
-    /// Last obstacle-free airborne position recorded before any collision.
-    last_free: [f64; 3],
 }
 
 impl Sim {
@@ -519,6 +602,7 @@ impl Sim {
             soc: start.batt.map_or(100.0, |b| f64::from(b.soc)),
             phase: if flying { Phase::Flying } else { Phase::Landed },
             reason: Reason::Pilot,
+            automatic_touchdown: false,
             cancel_armed: false,
             gps,
             sport: start.sport_mode,
@@ -531,6 +615,8 @@ impl Sim {
             },
             session_s: start.session_age_s.unwrap_or(0.0),
             ground_s: 0.0,
+            takeoff_target: TAKEOFF_ALT,
+            spool_s: 0.0,
             rth_alt: RTH_ALT,
             gohome_state: 0,
             batt_cancel_soc: None,
@@ -539,8 +625,16 @@ impl Sim {
             flew: flying,
             channels: start.last_sticks,
             world: World::flat(),
-            contact_at: None,
-            home_hover: false,
+            workshop: false,
+            contacts: Contacts::default(),
+            at_start: false,
+            outdoor_wind: true,
+            wind_estimate: None,
+            wind_shadow: None,
+            hold: None,
+            hold_since: 0.0,
+            idle_t: 0.0,
+            assisted_load: if flying { 0.46 } else { 0.0 },
             profile: SimProfile::Assisted,
             quat: quat_from_euler(
                 osd.map_or(0.0, |o| o.yaw.rem_euclid(360.0)),
@@ -548,14 +642,13 @@ impl Sim {
                 osd.map_or(0.0, |o| o.roll),
             ),
             omega: [0.0; 3],
-            whoop_thr: WHOOP_HOVER_THR,
+            motors: Motors::new(100., false),
             meteor_level: 0.,
             meteor_locked: true,
             meteor_wind: false,
             meteor_angle_curve: false,
             whoop_cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
             whoop_fov_deg: WHOOP_DEFAULT_FOV_DEG,
-            last_free: [0.0, 0.0, START_AGL],
         }
     }
 
@@ -572,28 +665,84 @@ impl Sim {
         sim
     }
 
-    /// Hovering `START_AGL` over the take-off point, still and facing the track.
-    /// Stays frozen (`engaged = false`) until the first real stick movement or accepted
-    /// command, while `write()` already exposes this clean 3 m hover to the HUD.
+    /// Reset the entire attempt (including the clocks, gust phase, battery and camera).
+    /// Keep the pilot's choice of aircraft and controls. The original snapshot is
+    /// only a source of telemetry defaults, never the start of a new route.
+    pub fn reset_at_home(&mut self, landed: bool, workshop: bool) {
+        let mut next = Self::new(&self.base);
+        next.world = self.world;
+        next.workshop = workshop;
+        next.profile = self.profile;
+        next.outdoor_wind = self.outdoor_wind;
+        next.meteor_wind = self.meteor_wind;
+        next.meteor_angle_curve = self.meteor_angle_curve;
+        next.whoop_cam_tilt_deg = self.whoop_cam_tilt_deg;
+        next.whoop_fov_deg = self.whoop_fov_deg;
+        next.sport = self.sport;
+        next.soc = 100.0;
+        next.session_s = 0.0;
+        next.flight_s = 0.0;
+        next.flew = !landed;
+        next.place_at_home(landed);
+        *self = next;
+    }
+
+    /// Keep the far edge of the clearing (or the top of the doorway) in view.
+    /// Guided camera exercises have their own prescribed starting composition.
+    pub fn reset_free_flight(&mut self, landed: bool, workshop: bool) {
+        self.reset_at_home(landed, workshop);
+        if !self.profile.is_whoop() {
+            self.gimbal = if landed {
+                0.0
+            } else if workshop {
+                -6.0
+            } else {
+                -9.0
+            };
+            self.gimbal_target = self.gimbal;
+        }
+    }
+
+    /// Hovering over the take-off point until the first stick movement.
     pub fn hover_at_home(&mut self) {
-        self.pos = [0.0, 0.0, self.world.ground_h(0.0, 0.0) + START_AGL];
+        self.reset_at_home(false, self.workshop);
+    }
+
+    fn place_at_home(&mut self, landed: bool) {
+        self.pos = [0.0; 3];
+        self.pos[2] = self.ground()
+            + if landed {
+                0.0
+            } else if self.workshop {
+                1.2
+            } else {
+                START_AGL
+            };
         self.vel = [0.0; 3];
-        self.yaw = START_YAW;
+        self.hold = None;
+        self.idle_t = 0.0;
+        self.wind_estimate = None;
+        self.assisted_load = if landed { 0.0 } else { 0.46 };
+        self.yaw = if self.workshop { 0.0 } else { START_YAW };
         self.yaw_rate = 0.0;
         self.pitch = 0.0;
         self.roll = 0.0;
-        self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
+        self.quat = quat_from_euler(self.yaw, 0.0, 0.0);
         self.omega = [0.0; 3];
-        self.whoop_thr = WHOOP_HOVER_THR;
-        self.reset_meteor(true);
-        self.phase = Phase::Flying;
+        self.reset_meteor(!landed);
+        self.phase = if landed { Phase::Landed } else { Phase::Flying };
         self.reason = Reason::Pilot;
-        self.flight_s = 0.0;
-        self.flew = true;
+        self.automatic_touchdown = false;
+        self.cancel_armed = false;
+        self.ground_s = 0.0;
+        self.channels = NEUTRAL_STICKS;
         self.engaged = false;
-        self.home_hover = true;
-        self.contact_at = None;
-        self.last_free = self.pos;
+        self.at_start = true;
+        self.contacts = Contacts::default();
+    }
+
+    pub fn workshop(&self) -> bool {
+        self.workshop
     }
 
     pub fn profile(&self) -> SimProfile {
@@ -604,30 +753,32 @@ impl Sim {
         (self.profile == SimProfile::MeteorElrs).then(|| (self.meteor_level * 100.).round() as u8)
     }
 
+    /// Only prompt for power when the motors can actually respond. A workbench
+    /// can support an idle quad just like the ground under the home marker.
+    pub fn awaiting_manual_lift(&self) -> bool {
+        self.profile == SimProfile::MeteorElrs
+            && self.phase == Phase::Flying
+            && !self.meteor_locked
+            && self.pos[2] <= self.landing_surface() + 0.025
+    }
+
     fn reset_meteor(&mut self, airborne: bool) {
+        self.motors = Motors::new(self.soc, airborne);
+        self.wind_shadow = None;
         self.meteor_locked = !airborne;
-        self.meteor_level = 0.;
-        if airborne {
-            // Invert the simulated motor curve only for an explicit airborne reset.
-            let (mut lo, mut hi) = (0., 1.);
-            for _ in 0..32 {
-                let mid = (lo + hi) / 2.;
-                if lookup_throttle_rc(mid, WHOOP_THR_MID, WHOOP_THR_EXPO) < WHOOP_HOVER_THR {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            self.meteor_level = (lo + hi) / 2.;
-        }
+        self.meteor_level = if airborne {
+            throttle_stick_for(self.motors.throttle_for_lift(1.0))
+        } else {
+            0.
+        };
     }
 
     pub fn set_profile(&mut self, profile: SimProfile) {
         self.profile = profile;
+        self.hold = None;
         self.reset_meteor(self.airborne());
         self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
         self.omega = [0.0; 3];
-        self.whoop_thr = WHOOP_HOVER_THR;
     }
 
     pub fn whoop_cam_tilt(&self) -> f64 {
@@ -646,42 +797,47 @@ impl Sim {
         self.whoop_fov_deg = deg.clamp(95.0, 130.0);
     }
 
-    /// True shortly after contacting a tree so the UI can offer «Volver al claro».
-    pub fn collided_recently(&self) -> bool {
-        self.contact_at.is_some_and(|t| self.time - t < 12.0)
-    }
-
-    /// Returns the drone cleanly to the take-off clearing (free of trees, level hover)
-    /// while preserving the active simulator profile and camera parameters.
+    /// Recover at the local start without refilling the battery or rewinding time.
     pub fn return_to_clearing(&mut self) {
-        self.pos = [0.0, 0.0, self.world.ground_h(0.0, 0.0) + START_AGL];
-        self.vel = [0.0; 3];
-        self.yaw = START_YAW;
-        self.yaw_rate = 0.0;
-        self.pitch = 0.0;
-        self.roll = 0.0;
-        self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
-        self.omega = [0.0; 3];
-        self.whoop_thr = WHOOP_HOVER_THR;
-        self.reset_meteor(true);
-        self.phase = Phase::Flying;
-        self.reason = Reason::Pilot;
-        self.contact_at = None;
-        self.last_free = self.pos;
-        self.home_hover = true;
-        self.engaged = false;
+        self.place_at_home(false);
     }
 
     fn ground(&self) -> f64 {
-        self.world.ground_h(self.pos[0], self.pos[1])
+        if self.workshop {
+            0.0
+        } else {
+            self.world.ground_h(self.pos[0], self.pos[1])
+        }
     }
 
     pub fn phase(&self) -> Phase {
         self.phase
     }
 
+    /// Where the gimbal is heading, before it gets there.
+    pub fn gimbal_target(&self) -> f64 {
+        self.gimbal_target
+    }
+
     pub fn engaged(&self) -> bool {
         self.engaged
+    }
+
+    /// A practice checkpoint keeps its velocities, rotor speeds and gust phase.
+    /// Do not integrate any of them until the pilot takes control again.
+    pub fn wait_for_input(&mut self) {
+        self.engaged = false;
+        self.at_start = true;
+        self.channels = NEUTRAL_STICKS;
+    }
+
+    pub fn automatic_landing(&self) -> bool {
+        match self.phase {
+            Phase::GoingHome | Phase::ForceLanding => true,
+            Phase::Landing => self.reason != Reason::Pilot,
+            Phase::Landed => self.automatic_touchdown,
+            _ => false,
+        }
     }
 
     pub fn airborne(&self) -> bool {
@@ -690,6 +846,9 @@ impl Sim {
 
     /// The buttons of the flight rail. A refused command says why.
     pub fn command(&mut self, cmd: Command, cfg: &SimConfig) -> Option<Note> {
+        if self.crashed() {
+            return Some(Note::warn("Vuelve a empezar en el aire desde Pausa."));
+        }
         match cmd {
             Command::Takeoff if self.phase == Phase::Landed => {
                 if self.soc <= f64::from(cfg.batt_land_soc) {
@@ -697,15 +856,17 @@ impl Sim {
                 }
                 if self.profile == SimProfile::MeteorElrs {
                     self.phase = Phase::Flying;
-                    self.whoop_thr = 0.;
                     self.meteor_level = 0.;
                     self.meteor_locked = false;
                     self.ground_s = 0.;
                 } else {
+                    self.takeoff_target = (self.pos[2] + TAKEOFF_ALT).min(CEILING);
                     self.phase = Phase::TakingOff;
+                    self.spool_s = SPOOL_S;
                 }
                 self.flight_s = 0.0;
                 self.flew = true;
+                self.automatic_touchdown = false;
                 self.batt_cancel_soc = None;
                 self.geo_cancelled = false;
             }
@@ -718,6 +879,14 @@ impl Sim {
                 self.start_landing(Reason::Pilot);
             }
             Command::ForceLand if self.airborne() => self.phase = Phase::ForceLanding,
+            Command::GoHome if self.workshop && self.airborne() => {
+                return Some(Note::warn(
+                    "La vuelta a casa no está disponible en el taller",
+                ));
+            }
+            Command::GoHome if self.profile.is_whoop() => {
+                return Some(Note::warn("Volver a casa no está disponible con este dron"));
+            }
             Command::GoHome if !self.gps && self.airborne() => {
                 return Some(Note::warn(
                     "No puede volver a casa · Aún no tiene punto de casa",
@@ -733,7 +902,8 @@ impl Sim {
                 } else if far {
                     self.pos[2].max(RTH_ALT.min(fence))
                 } else {
-                    self.pos[2]
+                    // Downhill of home the current height can be under its ground.
+                    self.pos[2].max(CLEARANCE)
                 };
                 // Asking for home during a battery landing counts as cancelling it once.
                 if self.phase == Phase::Landing && self.reason == Reason::Battery {
@@ -760,8 +930,30 @@ impl Sim {
 
     /// A gimbal preset: it turns there at its own speed (only in the air).
     pub fn aim_gimbal(&mut self, pitch: f64) {
-        self.gimbal_target = pitch.clamp(-90.0, 10.0);
+        self.gimbal_target = pitch.clamp(-90.0, 60.0);
         self.engaged = true;
+    }
+
+    /// The wait before the first input: an assisted drone in the air keeps swaying
+    /// around its spot. Nothing else runs (no velocity, battery, wind or clocks).
+    pub fn idle(&mut self, dt: f64) {
+        if self.engaged
+            || !self.airborne()
+            || self.crashed()
+            || self.profile.is_whoop()
+            || self.pos[2] - self.landing_surface() < SWAY_MIN_AGL
+        {
+            return;
+        }
+        let next = self.idle_t + dt.clamp(0.0, 0.1);
+        let ((a, a_yaw), (b, b_yaw)) = (sway(self.idle_t), sway(next));
+        let scale = if self.workshop { 1.0 / 3.0 } else { 1.0 };
+        for (k, amp) in [SWAY_CALM, SWAY_CALM, SWAY_UP].into_iter().enumerate() {
+            self.pos[k] += (b[k] - a[k]) * amp * scale;
+        }
+        self.yaw = (self.yaw + (b_yaw - a_yaw) * SWAY_YAW_CALM * scale).rem_euclid(360.0);
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
+        self.idle_t = next;
     }
 
     /// Advances `dt` seconds (capped at 0.1 s: a stalled window must not teleport it).
@@ -775,10 +967,12 @@ impl Sim {
         }
         self.channels = input.channels;
         let mut left = dt.clamp(0.0, 0.1);
-        let max_h = if self.profile.is_whoop() { 0.001 } else { 0.02 };
+        let max_h = if self.profile.is_whoop() { 0.001 } else { 0.01 };
         while left > 1e-9 {
             let h = left.min(max_h);
-            if self.profile.is_whoop() {
+            if self.crashed() {
+                self.fall(h);
+            } else if self.profile.is_whoop() {
                 self.substep_whoop(h, input, cfg, &mut notes);
             } else {
                 self.substep(h, input, cfg, &mut notes);
@@ -789,7 +983,7 @@ impl Sim {
     }
 
     /// 1 ms 6-DOF quaternion physics for the BetaFPV Meteor75 Pro P1 / HD whoop profile.
-    /// Angle mode provides assisted hover throttle (~35 % at centre) and 60° tilt limit;
+    /// Angle mode provides assisted hover throttle and a 60° tilt limit.
     /// Acro mode uses pure Betaflight 4.5 ACTUAL rates.
     fn substep_whoop(&mut self, h: f64, i: &SimInput, cfg: &SimConfig, notes: &mut Vec<Note>) {
         self.time += h;
@@ -801,35 +995,41 @@ impl Sim {
             self.pitch = 0.0;
             self.roll = 0.0;
             self.quat = quat_from_euler(self.yaw, 0.0, 0.0);
-            self.whoop_thr = 0.0;
-            self.pos[2] = self.ground();
+            self.pos[2] = self.landing_surface();
             return;
         }
         self.flight_s += h;
         self.safety(cfg, i, notes);
-        let agl = self.pos[2] - self.ground();
+        let agl = self.pos[2] - self.landing_surface();
+        self.update_wind_shadow();
+        let manual = self.profile == SimProfile::MeteorElrs;
+        // The cut comes first: it has to work during an automatic landing too.
+        if manual && (i.throttle <= -1. || !i.throttle.is_finite()) {
+            self.meteor_level = 0.;
+            self.meteor_locked = true;
+        }
         // Auto-land / ForceLand / TakingOff reuse clean vertical guidance while upright.
-        if matches!(
-            self.phase,
-            Phase::TakingOff | Phase::Landing | Phase::ForceLanding | Phase::GoingHome
-        ) {
+        // Cut motors stay cut: the guidance would spin them up again.
+        if !(manual && self.meteor_locked)
+            && matches!(
+                self.phase,
+                Phase::TakingOff | Phase::Landing | Phase::ForceLanding | Phase::GoingHome
+            )
+        {
             self.substep_whoop_auto(h, agl, i, cfg, notes);
             return;
         }
 
-        let manual = self.profile == SimProfile::MeteorElrs;
         if manual {
-            if i.throttle <= -1. || !i.throttle.is_finite() {
-                self.meteor_level = 0.;
-                self.meteor_locked = true;
-            } else if !self.meteor_locked {
+            if !self.meteor_locked {
                 self.meteor_level =
                     crate::drivers::crsf::progressive_level(self.meteor_level, i.throttle, h);
             }
             self.channels[2] = crate::flight::axis(2. * self.meteor_level - 1.);
         }
         // A locked minimum must survive spring return until a fresh start.
-        if agl <= 0.05
+        if agl <= 0.002
+            && self.vel[2].abs() < 0.10
             && (if manual {
                 self.meteor_locked
             } else {
@@ -849,32 +1049,72 @@ impl Sim {
         let sp_pitch = actual_rate_deg_s(i.pitch, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
         let sp_yaw = actual_rate_deg_s(i.yaw, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_YAW);
 
-        let (omega_roll_deg, omega_pitch_deg, omega_yaw_deg) = match self.profile {
+        let target_omega = match self.profile {
             SimProfile::WhoopAngle | SimProfile::MeteorElrs => {
-                let (_, cur_pitch, cur_roll) = euler_from_quat(self.quat);
-                // Betaflight 4.5 Angle: angleTarget = angle_limit * setpoint / maxRate.
-                let max_r = WHOOP_SRATE_RP * 10.0;
-                let target_roll = WHOOP_ANGLE_LIMIT_DEG * (sp_roll / max_r);
-                let target_pitch = -WHOOP_ANGLE_LIMIT_DEG * (sp_pitch / max_r);
-                let p_gain = WHOOP_ANGLE_P_GAIN / 10.0; // 5.0 s^-1
-                let wr = ((target_roll - cur_roll) * p_gain).clamp(-max_r, max_r);
-                let wp = ((target_pitch - cur_pitch) * p_gain).clamp(-max_r, max_r);
-                (wr, wp, sp_yaw)
+                let (_, pitch, roll) = euler_from_quat(self.quat);
+                // Betaflight Angle converts the rate setpoint to a target angle.
+                let limit = if self.workshop {
+                    18.
+                } else {
+                    WHOOP_ANGLE_LIMIT_DEG
+                };
+                let rate = WHOOP_SRATE_RP * 10.;
+                let scale = limit / rate.max(sp_roll.hypot(sp_pitch));
+                let gain = WHOOP_ANGLE_P_GAIN / 10.;
+                let roll_rate = ((sp_roll * scale - roll) * gain).clamp(-rate, rate);
+                let pitch_rate = ((-sp_pitch * scale - pitch) * gain).clamp(-rate, rate);
+                [
+                    pitch_rate,
+                    roll_rate,
+                    -sp_yaw * if self.workshop { 0.40 } else { 1. },
+                ]
             }
-            SimProfile::WhoopAcro => (sp_roll, -sp_pitch, sp_yaw),
+            SimProfile::WhoopAcro => {
+                // In the workshop the same rate stick has shorter travel.
+                let rate = if self.workshop { 0.46 } else { 1. };
+                [-sp_pitch * rate, sp_roll * rate, -sp_yaw * rate]
+            }
+            SimProfile::Assisted => unreachable!(),
+        }
+        .map(f64::to_radians);
+        let throttle = match self.profile {
+            SimProfile::WhoopAngle => {
+                let target_vz = i.throttle * if self.workshop { 1.2 } else { 4.0 };
+                let az = (target_vz - self.vel[2]) * 3.5;
+                let vertical = quat_rot(self.quat, [0., 0., 1.])[2];
+                self.motors
+                    .throttle_for_lift((1.0 + az / G) / vertical.max(0.45))
+            }
+            SimProfile::MeteorElrs => {
+                lookup_throttle_rc(self.meteor_level, WHOOP_THR_MID, WHOOP_THR_EXPO)
+            }
+            SimProfile::WhoopAcro => {
+                // Spring-centred controller, no altitude feedback or tilt
+                // compensation. Centre is the fresh-pack hover setting,
+                // with a continuous slope and full authority at both ends.
+                let stick = i.throttle.clamp(-1., 1.);
+                WHOOP_HOVER_THR * (1. + stick) + (1. - 2. * WHOOP_HOVER_THR) * stick.max(0.).powi(2)
+            }
             SimProfile::Assisted => unreachable!(),
         };
-
-        // First-order gyro/PID angular rate tracking (tau ≈ 20 ms).
-        let target_omega = [
-            omega_pitch_deg.to_radians(), // +X_b: nose up
-            omega_roll_deg.to_radians(),  // +Y_b: right wing down
-            -omega_yaw_deg.to_radians(),  // +Z_b: CCW (+yaw is clockwise)
-        ];
-        let k_rate = (h / WHOOP_RATE_TAU_S).min(1.0);
-        for a in 0..3 {
-            self.omega[a] += (target_omega[a] - self.omega[a]) * k_rate;
-        }
+        let wind = self.wind();
+        let air = [self.vel[0] - wind[0], self.vel[1] - wind[1], self.vel[2]];
+        let gaps = self.rotor_clearances(agl);
+        self.motors
+            .update_inflow(h, gaps, air, quat_rot(self.quat, [0., 0., 1.]));
+        // At minimum manual throttle the mixer must not spool up the
+        // motors to follow a roll command while sitting on the floor.
+        let lift = if manual && self.meteor_locked {
+            self.motors.coast(h, &mut self.soc, notes)
+        } else {
+            let target = if manual && agl <= 0. && self.meteor_level < 0.06 {
+                [0.; 3]
+            } else {
+                target_omega
+            };
+            self.motors
+                .step(h, throttle, target, &mut self.omega, &mut self.soc, notes)
+        };
         // Quaternion integration: dq = 0.5 * q * [0, wx, wy, wz] * h.
         let dq = quat_mul(
             self.quat,
@@ -891,38 +1131,7 @@ impl Sim {
         self.yaw_rate = -self.omega[2].to_degrees();
 
         let bu = quat_rot(self.quat, [0.0, 0.0, 1.0]);
-        let thr_cmd = match self.profile {
-            SimProfile::WhoopAngle => {
-                // Assisted hover throttle for spring-centred sticks: centre = hover (~35 %).
-                let target_vz = i.throttle * 4.0;
-                let az = (target_vz - self.vel[2]) * 3.5;
-                let tilt_comp = 1.0 / bu[2].max(0.45);
-                let desired_norm =
-                    (((G + az) * tilt_comp) / (G * WHOOP_TWR)).clamp(WHOOP_IDLE, 1.0);
-                // Invert `whoop_thrust_norm(u)` smoothly around WHOOP_HOVER_THR.
-                let y = ((desired_norm - WHOOP_IDLE) / (1.0 - WHOOP_IDLE)).clamp(0.0, 1.0);
-                // Solve 0.65*u^2 + 0.35*u - y = 0 for u >= 0.
-                ((-0.35 + (0.35 * 0.35 + 4.0 * 0.65 * y).sqrt()) / (2.0 * 0.65)).clamp(0.0, 1.0)
-            }
-            SimProfile::MeteorElrs => {
-                lookup_throttle_rc(self.meteor_level, WHOOP_THR_MID, WHOOP_THR_EXPO)
-            }
-            SimProfile::WhoopAcro => {
-                let raw_u = ((i.throttle + 1.0) * 0.5).clamp(0.0, 1.0);
-                lookup_throttle_rc(raw_u, WHOOP_THR_MID, WHOOP_THR_EXPO)
-            }
-            SimProfile::Assisted => unreachable!(),
-        };
-        let k_mot = (h / WHOOP_MOTOR_TAU_S).min(1.0);
-        self.whoop_thr += (thr_cmd - self.whoop_thr) * k_mot;
-
-        let thrust = G * WHOOP_TWR * whoop_thrust_norm(self.whoop_thr);
-        let wind = self.wind();
-        let air = [
-            self.vel[0] - wind[0] * 0.35,
-            self.vel[1] - wind[1] * 0.35,
-            self.vel[2],
-        ];
+        let thrust = G * lift;
         let air_speed = (air[0] * air[0] + air[1] * air[1] + air[2] * air[2]).sqrt();
         let drag_k = WHOOP_DRAG_LIN + WHOOP_DRAG_QUAD * air_speed;
         let acc = [
@@ -934,23 +1143,14 @@ impl Sim {
             self.vel[k] += acc[k] * h;
         }
         self.advance(h, notes);
+        if self.crashed() {
+            return;
+        }
         if self.pos[2] >= CEILING {
             self.pos[2] = CEILING;
             self.vel[2] = self.vel[2].min(0.0);
         }
-        let ground = self.ground();
-        if self.pos[2] <= ground {
-            self.pos[2] = ground;
-            self.vel[0] *= (1.0 - 6.0 * h).max(0.0);
-            self.vel[1] *= (1.0 - 6.0 * h).max(0.0);
-            self.vel[2] = self.vel[2].max(0.0);
-        }
-        // Track last obstacle-free airborne spot (outside tree reach by ≥ 1.5 m).
-        if self.pos[2] > ground + 0.8 && self.world.collide(self.pos, DRONE_R + 1.5).is_none() {
-            self.last_free = self.pos;
-        }
-        // Drain the battery so the shared safety rules (battery landing) apply.
-        self.soc = (self.soc - h * 100.0 / (ENDURANCE_S * 0.6)).max(0.0);
+        self.meet_ground(h, notes);
     }
 
     fn substep_whoop_auto(
@@ -966,18 +1166,11 @@ impl Sim {
         self.roll += -self.roll * (h / 0.15).min(1.0);
         self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
         self.omega = [0.0; 3];
-        self.whoop_thr = WHOOP_HOVER_THR;
         let mut target = [0.0; 2];
         let mut climb = 0.0;
         let mut turn = 0.0;
         match self.phase {
-            Phase::TakingOff => {
-                let left = TAKEOFF_ALT - agl;
-                climb = (left * 2.5 + 0.15).min(1.5);
-                if left <= 0.03 {
-                    self.phase = Phase::Flying;
-                }
-            }
+            Phase::TakingOff => climb = self.takeoff_climb(h),
             Phase::Landing => {
                 climb = if agl > 3.0 { -2.0 } else { -0.8 };
             }
@@ -1006,7 +1199,7 @@ impl Sim {
             }
             _ => {}
         }
-        self.integrate(h, target, climb, turn, notes);
+        self.integrate(h, target, climb, turn, false, notes);
         self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
     }
 
@@ -1018,7 +1211,7 @@ impl Sim {
             self.yaw_rate = 0.0;
             self.pitch = 0.0;
             self.roll = 0.0;
-            self.pos[2] = self.ground();
+            self.pos[2] = self.landing_surface();
             return;
         }
         self.flight_s += h;
@@ -1027,39 +1220,52 @@ impl Sim {
         let thr = self.throttle_stick(cfg, i);
         let (sy, cy) = self.yaw.to_radians().sin_cos();
         let stick = |scale: f64| {
-            let fwd = i.pitch * MAX_SPEED * scale;
-            let right = i.roll * MAX_SPEED * scale;
+            let (per_channel, limit) = if self.workshop {
+                (3.0, 1.8)
+            } else if self.sport {
+                (SPORT_SPEED, SPORT_SPEED)
+            } else {
+                // The whole stick travel stays alive at gains above the default.
+                (MAX_SPEED / i.gain.max(0.6), MAX_SPEED)
+            };
+            let rate = scale * limit / i.roll.hypot(i.pitch).max(limit / per_channel);
+            let fwd = i.pitch * rate;
+            let right = i.roll * rate;
             [fwd * sy + right * cy, fwd * cy - right * sy]
         };
         let mut target = [0.0; 2];
         let mut climb = 0.0;
         let mut turn = 0.0;
         // Height over the ground under it: what the landing rules look at.
-        let agl = self.pos[2] - self.ground();
+        let agl = self.pos[2] - self.landing_surface();
         match self.phase {
             Phase::Landed => return,
-            Phase::TakingOff => {
-                // Slows down on the way up so it settles at the take-off height.
-                let left = TAKEOFF_ALT - agl;
-                climb = (left * 2.5 + 0.15).min(1.5);
-                if left <= 0.03 {
-                    self.phase = Phase::Flying;
-                }
+            Phase::TakingOff if self.spool_s > 0.0 => {
+                self.spool_s -= h;
+                self.assisted_load += (0.46 - self.assisted_load) * (1.0 - (-h / 0.3).exp());
+                return;
             }
+            Phase::TakingOff => climb = self.takeoff_climb(h),
             Phase::Flying => {
                 target = stick(1.0);
-                climb = i.throttle
-                    * if i.throttle > 0.0 {
-                        MAX_CLIMB
-                    } else {
-                        MAX_SINK
-                    };
-                turn = i.yaw * MAX_YAW;
+                climb = if self.workshop {
+                    (i.throttle * 1.25).clamp(-0.9, 0.9)
+                } else if self.sport {
+                    i.throttle * if i.throttle > 0.0 { 3.0 } else { MAX_SINK }
+                } else {
+                    let full = crate::flight::throttle_gain(i.gain).max(0.7);
+                    (i.throttle * MAX_CLIMB / full).clamp(-MAX_SINK, MAX_CLIMB)
+                };
+                turn = i.yaw * if self.workshop { 85.0 } else { MAX_YAW };
                 if agl < 2.0 {
                     climb = climb.max(-0.8); // landing protection near the ground
                 }
+                // Flying into rising ground it climbs with it; throttle down still lands.
+                if !self.workshop && i.throttle >= 0.0 && self.rising(target) {
+                    climb = climb.max((CLEARANCE - agl) * 2.0);
+                }
                 // On the ground, throttle held down for a second stops the motors.
-                if agl <= 0.02 && thr < -0.6 {
+                if agl <= 0.002 && self.vel[2].abs() < 0.10 && thr < -0.6 {
                     self.ground_s += h;
                     if self.ground_s >= 1.0 {
                         self.touch_down(notes);
@@ -1077,7 +1283,11 @@ impl Sim {
                     target = [target[0] + pull[0] * k, target[1] + pull[1] * k];
                 }
                 turn = i.yaw * MAX_YAW * 0.5;
-                climb = if agl > 3.0 { -2.0 } else { -0.8 };
+                climb = if agl > 3.0 {
+                    -2.0
+                } else {
+                    -(agl * 1.5 + 0.22).min(0.8)
+                };
             }
             Phase::ForceLanding => climb = if agl > 3.0 { -2.5 } else { -1.0 },
             Phase::GoingHome => {
@@ -1086,6 +1296,9 @@ impl Sim {
                     notes.push(Note::info("Vuelta a casa cancelada"));
                 } else {
                     (target, climb, turn) = self.homing();
+                    if !self.workshop && agl < CLEARANCE {
+                        climb = climb.max((CLEARANCE - agl) * 2.0);
+                    }
                     let at_home = self.pos[0].hypot(self.pos[1]) < 0.8;
                     if at_home && self.vel[0].hypot(self.vel[1]) < 0.6 {
                         self.start_landing(Reason::Home);
@@ -1094,7 +1307,36 @@ impl Sim {
                 }
             }
         }
-        self.integrate(h, target, climb, turn, notes);
+        let hovering =
+            self.phase == Phase::Flying && !i.moving() && agl >= SWAY_MIN_AGL && !self.in_contact();
+        self.integrate(h, target, climb, turn, hovering, notes);
+    }
+
+    /// Whether the ground climbs where `target` (m/s) is taking the drone.
+    fn rising(&self, target: [f64; 2]) -> bool {
+        let here = self.ground();
+        target != [0.0; 2]
+            && [0.05, 0.5].into_iter().any(|secs| {
+                let (e, n) = (
+                    self.pos[0] + target[0] * secs,
+                    self.pos[1] + target[1] * secs,
+                );
+                self.world.ground_h(e, n) > here + 0.002
+            })
+    }
+
+    fn takeoff_climb(&mut self, h: f64) -> f64 {
+        // With the vertical control at neutral, the remaining distance
+        // of a first-order stop is v * (tau - h). Brake before the mark.
+        let stopping = self.vel[2].max(0.) * (CLIMB_TAU - h);
+        let left = self.takeoff_target - self.pos[2] - stopping;
+        if left <= 0.004 {
+            if self.vel[2] < 0.08 {
+                self.phase = Phase::Flying;
+            }
+            return 0.;
+        }
+        (4.0 * left + 0.15).min(1.5)
     }
 
     /// RTH: climb to the return height, turn to home, cruise and brake over it.
@@ -1151,6 +1393,11 @@ impl Sim {
             notes.push(Note::warn("Batería agotada · Aterrizando ya"));
             return;
         }
+        // A whoop has neither: it only warns (by voltage and on the HUD) and the
+        // pilot decides. The empty pack above still ends the flight.
+        if self.profile.is_whoop() {
+            return;
+        }
         let cruising = matches!(self.phase, Phase::Flying | Phase::GoingHome);
         if cruising && self.batt_cancel_soc.is_none() && self.soc <= f64::from(cfg.batt_land_soc) {
             self.start_landing(Reason::Battery);
@@ -1197,54 +1444,134 @@ impl Sim {
 
     fn tick_gimbal(&mut self, h: f64, i: &SimInput) {
         if i.gimbal.abs() > 0.05 {
-            self.gimbal = (self.gimbal + i.gimbal * 60.0 * h).clamp(-90.0, 10.0);
+            self.gimbal = (self.gimbal + i.gimbal * 100.0 * h).clamp(-90.0, 60.0);
             self.gimbal_target = self.gimbal;
         } else {
-            let step = 45.0 * h;
-            self.gimbal += (self.gimbal_target.clamp(-90.0, 10.0) - self.gimbal).clamp(-step, step);
+            let step = 100.0 * h;
+            self.gimbal += (self.gimbal_target - self.gimbal).clamp(-step, step);
         }
     }
 
     fn integrate(
         &mut self,
         h: f64,
-        target: [f64; 2],
-        climb: f64,
-        turn: f64,
+        mut target: [f64; 2],
+        mut climb: f64,
+        mut turn: f64,
+        hovering: bool,
         notes: &mut Vec<Note>,
     ) {
         let wind = self.wind();
-        // Without GPS (ATTI) the sticks set the speed through the air: the wind carries it.
-        let target = if self.gps {
-            target
+        // Brake first, and only then hold the point where the aircraft came
+        // to rest. Latching on stick release would pull it back several metres.
+        let speed = self.vel[0].hypot(self.vel[1]);
+        if self.gps && target == [0.; 2] && !self.in_contact() {
+            if speed < 0.22 && self.hold.is_none() {
+                self.hold = Some([self.pos[0], self.pos[1]]);
+                self.hold_since = self.time;
+            }
+            if let Some(point) = self.hold {
+                // A real hover drifts a few centimetres and corrects. Vertical and
+                // yaw take the sway's rate, so their mean stays put.
+                let fade = if hovering {
+                    smoothstep(0.0, 2.0, self.time - self.hold_since)
+                } else {
+                    0.0
+                };
+                let scale = fade * if self.workshop { 1.0 / 3.0 } else { 1.0 };
+                let (reach, yaw) = if self.still_air() {
+                    (SWAY_CALM, SWAY_YAW_CALM)
+                } else {
+                    (SWAY_WIND, SWAY_YAW_WIND)
+                };
+                let ((now, now_yaw), (next, next_yaw)) = (sway(self.time), sway(self.time + h));
+                climb += (next[2] - now[2]) / h * SWAY_UP * scale;
+                turn += (next_yaw - now_yaw) / h * yaw * scale;
+                target = std::array::from_fn(|i| {
+                    (point[i] + now[i] * reach * scale - self.pos[i]).clamp(-0.65, 0.65)
+                });
+            }
         } else {
-            [target[0] + wind[0], target[1] + wind[1]]
-        };
-        let mut acc = [
-            (target[0] - self.vel[0]) / LAG_S,
-            (target[1] - self.vel[1]) / LAG_S,
-        ];
-        let cap = if self.sport {
-            MAX_ACCEL * 1.4
+            self.hold = None;
+        }
+        // In ATTI the pilot commands airspeed, not ground speed.
+        if !self.gps {
+            for i in 0..2 {
+                target[i] += wind[i];
+            }
+        }
+        let braking = target[0] * self.vel[0] + target[1] * self.vel[1] < speed * speed;
+        let cap = if self.workshop {
+            3.2
+        } else if self.sport {
+            5.6
+        } else if braking {
+            5.1
         } else {
             MAX_ACCEL
         };
-        let a = acc[0].hypot(acc[1]);
-        if a > cap {
-            acc = [acc[0] * cap / a, acc[1] * cap / a];
-        }
-        // GPS hold is not perfect: gusts nudge the drone before the loop corrects it.
-        let gust = if self.still_air() {
-            [0.; 2]
+        let tau = if self.workshop { 0.32 } else { VELOCITY_TAU };
+        let error = [target[0] - self.vel[0], target[1] - self.vel[1]];
+        let gain = cap / error[0].hypot(error[1]).max(cap * tau);
+        // The controller estimates the wind a little behind each gust.
+        // Continuous crosswind should not turn into side slip during a pass.
+        let lag = if self.hold.is_some() {
+            WIND_LAG_HOVER_S
         } else {
-            [wind[0] - WIND[0], wind[1] - WIND[1]]
+            WIND_LAG_S
         };
-        self.vel[0] += (acc[0] + gust[0] * 0.4) * h;
-        self.vel[1] += (acc[1] + gust[1] * 0.4) * h;
-        self.vel[2] += ((climb - self.vel[2]) / 0.35).clamp(-5.0, 5.0) * h;
+        let estimate = self.wind_estimate.get_or_insert(wind);
+        for (estimated, actual) in estimate.iter_mut().zip(wind) {
+            *estimated += (actual - *estimated) * (1.0 - (-h / lag).exp());
+        }
+        let drag = |w: [f64; 2]| {
+            let air = [self.vel[0] - w[0], self.vel[1] - w[1]];
+            let k = 0.21 + 0.026 * air[0].hypot(air[1]);
+            [k * air[0], k * air[1]]
+        };
+        let estimated = drag(*estimate);
+        let resistance = drag(wind);
+        let thrust = [
+            error[0] * gain + estimated[0],
+            error[1] * gain + estimated[1],
+        ];
+        let az = ((climb - self.vel[2]) / CLIMB_TAU).clamp(-4.3, 4.3);
         self.yaw_rate += (turn - self.yaw_rate) * (h / 0.15).min(1.0);
         self.yaw = (self.yaw + self.yaw_rate * h).rem_euclid(360.0);
+        // The motor thrust is along body up. Filter the attitude, then use
+        // that actual lean to accelerate, so a reversal has weight and lag.
+        let (sy, cy) = self.yaw.to_radians().sin_cos();
+        let fwd = thrust[0] * sy + thrust[1] * cy;
+        let right = thrust[0] * cy - thrust[1] * sy;
+        let vertical = G + az;
+        let max_tilt = if self.sport { 35.0 } else { 30.0 };
+        let target_pitch = (-fwd)
+            .atan2(vertical)
+            .to_degrees()
+            .clamp(-max_tilt, max_tilt);
+        let target_roll = right
+            .atan2(vertical.hypot(fwd))
+            .to_degrees()
+            .clamp(-max_tilt, max_tilt);
+        let response = 1.0 - (-h / 0.115).exp();
+        self.pitch += (target_pitch - self.pitch) * response;
+        self.roll += (target_roll - self.roll) * response;
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
+        let up = quat_rot(self.quat, [0.0, 0.0, 1.0]);
+        let effort = vertical / up[2].max(0.65);
+        self.vel[0] += (up[0] * effort - resistance[0]) * h;
+        self.vel[1] += (up[1] * effort - resistance[1]) * h;
+        self.vel[2] += az * h;
+        let load = (effort / G).powf(1.5)
+            + 0.045 * speed
+            + 0.10 * self.vel[2].max(0.0)
+            + 0.0007 * self.yaw_rate.abs();
+        self.assisted_load +=
+            (0.46 * load.sqrt() - self.assisted_load) * (1.0 - (-h / 0.055).exp());
         self.advance(h, notes);
+        if self.crashed() {
+            return;
+        }
         if self.pos[2] >= CEILING {
             self.pos[2] = CEILING;
             self.vel[2] = self.vel[2].min(0.0);
@@ -1255,78 +1582,110 @@ impl Sim {
         } else if self.pos[2] < CEILING - 5.0 {
             self.ceiling_warned = false;
         }
-        let ground = self.ground();
-        if self.pos[2] <= ground {
-            self.pos[2] = ground;
-            self.vel = [0.0, 0.0, self.vel[2].max(0.0)];
-            if matches!(self.phase, Phase::Landing | Phase::ForceLanding) {
-                self.touch_down(notes);
-                return;
-            }
+        self.meet_ground(h, notes);
+        if self.crashed() || self.phase == Phase::Landed {
+            return;
         }
-        // Lean: the thrust tilts towards the acceleration plus what holds it against drag.
-        let air = [self.vel[0] - wind[0], self.vel[1] - wind[1]];
-        let airspeed = air[0].hypot(air[1]);
-        let need = [
-            acc[0] + DRAG * airspeed * air[0],
-            acc[1] + DRAG * airspeed * air[1],
-        ];
-        let (sy, cy) = self.yaw.to_radians().sin_cos();
-        let fwd = need[0] * sy + need[1] * cy;
-        let right = need[0] * cy - need[1] * sy;
-        let k = (h / 0.12).min(1.0);
-        let pitch = (-fwd / G).atan().to_degrees().clamp(-30.0, 30.0);
-        let roll = (right / G).atan().to_degrees().clamp(-30.0, 30.0);
-        self.pitch += (pitch - self.pitch) * k;
-        self.roll += (roll - self.roll) * k;
-        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
-        if self.pos[2] > ground + 0.8 && self.world.collide(self.pos, DRONE_R + 1.5).is_none() {
-            self.last_free = self.pos;
-        }
-        let speed = self.vel[0].hypot(self.vel[1]);
-        let load = 1.0 + 0.03 * speed + 0.08 * self.vel[2].max(0.0) + 0.02 * wind[0].hypot(wind[1]);
-        self.soc = (self.soc - h * load * 100.0 / ENDURANCE_S).max(0.0);
-    }
-
-    /// Moves by the velocity over `h`, in short hops so no trunk is skipped at full
-    /// speed. A tree stops it dead, pushed back out to where it touched.
-    fn advance(&mut self, h: f64, notes: &mut Vec<Note>) {
-        let mv = [self.vel[0] * h, self.vel[1] * h, self.vel[2] * h];
-        let hops = (dot(mv, mv).sqrt() / SWEEP_M).ceil().max(1.0);
-        for _ in 0..hops as usize {
-            for (p, m) in self.pos.iter_mut().zip(mv) {
-                *p += m / hops;
-            }
-            let Some(hit) = self.world.collide(self.pos, DRONE_R) else {
-                continue;
-            };
-            for k in 0..3 {
-                self.pos[k] += hit.push[k];
-            }
-            self.vel = [0.0; 3];
-            if self.contact_at.is_none_or(|t| self.time - t >= 3.0) {
-                self.contact_at = Some(self.time);
-                notes.push(Note::warn("Contacto con un árbol"));
-            }
-            break;
+        if self.profile.is_whoop() {
+            self.motors.assist(h, effort / G, &mut self.soc, notes);
+        } else {
+            self.soc = (self.soc - h * load * 100.0 / ENDURANCE_S).max(0.0);
         }
     }
 
     fn touch_down(&mut self, notes: &mut Vec<Note>) {
         self.reset_meteor(false);
+        self.automatic_touchdown = self.automatic_landing();
         self.phase = Phase::Landed;
         self.reason = Reason::Pilot;
-        self.pos[2] = self.ground();
+        self.pos[2] = self.landing_surface();
         self.vel = [0.0; 3];
+        self.assisted_load = 0.0;
+        self.hold = None;
+        // The breeze changes while it waits on the ground: the next climb feels it afresh.
+        self.wind_estimate = None;
         self.yaw_rate = 0.0;
         self.pitch = 0.0;
         self.roll = 0.0;
+        self.quat = quat_from_euler(self.yaw, 0.0, 0.0);
+        self.omega = [0.0; 3];
         self.ground_s = 0.0;
         notes.push(Note::info("Aterrizado · Motores parados"));
     }
 
     pub fn still_air(&self) -> bool {
-        self.profile == SimProfile::MeteorElrs && !self.meteor_wind
+        !self.wind_enabled()
+    }
+
+    pub fn set_wind(&mut self, on: bool) {
+        if self.workshop {
+            return;
+        }
+        self.wind_estimate = None;
+        self.wind_shadow = None;
+        if self.profile == SimProfile::MeteorElrs {
+            self.meteor_wind = on;
+        } else {
+            self.outdoor_wind = on;
+        }
+    }
+
+    pub fn wind_enabled(&self) -> bool {
+        !self.workshop
+            && if self.profile == SimProfile::MeteorElrs {
+                self.meteor_wind
+            } else {
+                self.outdoor_wind
+            }
+    }
+
+    /// Sample shelter at 50 Hz, independently of the 1 kHz rotor loop.
+    /// Only the strongest upwind obstruction contributes. Intersect the
+    /// crown at flight height, so a clear pass above it feels the full wind.
+    fn update_wind_shadow(&mut self) {
+        if self.still_air() {
+            self.wind_shadow = None;
+            return;
+        }
+        let elapsed = self
+            .wind_shadow
+            .map_or(f64::INFINITY, |(at, _)| self.time - at);
+        if elapsed < 0.02 - 1e-9 {
+            return;
+        }
+        let [e, n, z] = self.pos;
+        let speed = WIND[0].hypot(WIND[1]);
+        let mut target = 0.0_f64;
+        for tree in self.world.trees_near(e, n, 8.) {
+            let (x, y) = (e - tree.e, n - tree.n);
+            let along = (x * WIND[0] + y * WIND[1]) / speed;
+            if !(0.0..8.).contains(&along) {
+                continue;
+            }
+            let (cz, rz) = tree.crown();
+            let h = z - tree.base;
+            let slice = 1. - ((h - cz) / rz).powi(2);
+            let radius = if slice > 0. {
+                tree.crown_r * slice.sqrt()
+            } else if (0.0..cz).contains(&h) {
+                tree.trunk_r()
+            } else {
+                continue;
+            };
+            if radius <= 0. || along > 6. * radius {
+                continue;
+            }
+            let across = (x * WIND[1] - y * WIND[0]).abs() / speed;
+            let width = radius + 0.13 * along;
+            let shadow = (1. - smoothstep(radius.min(4.), (6. * radius).min(8.), along))
+                * (1. - smoothstep(0., width, across));
+            target = target.max(0.6 * shadow);
+        }
+        let last = self.wind_shadow.map_or(target, |(_, value)| value);
+        self.wind_shadow = Some((
+            self.time,
+            last + (target - last) * (1. - (-elapsed / 0.12).exp()),
+        ));
     }
 
     /// The mean wind plus slow gusts, along and across it.
@@ -1334,20 +1693,29 @@ impl Sim {
         if self.still_air() {
             return [0.; 2];
         }
-        let t = self.time;
+        // Seeded by simulation time and position. Replaying a checkpoint
+        // reproduces the gust. The small quad is sheltered near the floor.
+        let t = self.time + 0.022 * self.pos[0] + 0.013 * self.pos[1];
         let along = 1.2 * (0.37 * t).sin() + 0.6 * (1.13 * t + 1.0).sin();
         let across = 0.5 * (0.71 * t + 2.0).sin();
         let (de, dn) = (0.940, 0.342);
+        let scale = if self.profile.is_whoop() {
+            let agl = (self.pos[2] - self.ground()).max(0.0);
+            let shelter = self.wind_shadow.map_or(0., |(_, value)| value);
+            (0.10 + 0.90 * (1.0 - (-agl / 7.0).exp())) * (1. - shelter)
+        } else {
+            1.0
+        };
         [
-            WIND[0] + along * de + across * dn,
-            WIND[1] + along * dn - across * de,
+            (WIND[0] + along * de + across * dn) * scale,
+            (WIND[1] + along * dn - across * de) * scale,
         ]
     }
 
     /// Writes the simulated telemetry. Until the pilot engages (or `hover_at_home`
     /// places the drone over the clearing), `s` stays as it was.
     pub fn write(&self, s: &mut Snapshot, cfg: &SimConfig) {
-        if !self.engaged && !self.home_hover {
+        if !self.engaged && !self.at_start {
             return;
         }
         let Some(mut o) = self.base.osd.clone() else {
@@ -1361,7 +1729,7 @@ impl Sim {
             o.lat = self.home[0] + n / M_PER_DEG;
             o.lon = self.home[1] + e / (M_PER_DEG * cos);
         }
-        let agl = up - self.ground();
+        let agl = up - self.landing_surface();
         o.height_m = up;
         o.vgx = self.vel[1];
         o.vgy = self.vel[0];
@@ -1373,8 +1741,8 @@ impl Sim {
         } else {
             self.yaw
         };
-        o.motor_on = airborne;
-        o.on_ground = agl <= 0.05;
+        o.motor_on = airborne && !self.crashed();
+        o.on_ground = !airborne || agl <= 0.05;
         o.in_air = airborne && agl > 0.05;
         o.flyc_state = match self.phase {
             Phase::TakingOff => 0x0B,
@@ -1396,12 +1764,23 @@ impl Sim {
         s.osd = Some(o);
         if let Some(b) = s.batt.as_mut() {
             b.soc = self.soc.round().clamp(0.0, 100.0) as u8;
-            b.voltage_mv = (2.0 * (3.40 + 0.00685 * self.soc) * 1000.0) as u32;
-            b.current_ma = if airborne {
-                (5200.0 + 260.0 * speed + 900.0 * self.vel[2].max(0.0)) as i32
+            if self.profile.is_whoop() {
+                b.cells = 1;
+                b.full_mah = motors::CAPACITY_MAH;
+                b.voltage_mv = (self.motors.volts * 1000.).round() as u32;
+                b.current_ma = (self.motors.amps * 1000.).round() as i32;
             } else {
-                0
-            };
+                b.cells = 2;
+                b.full_mah = 1435;
+                let hover_ma = f64::from(b.full_mah) * 3600. / ENDURANCE_S;
+                let current = if airborne && !self.crashed() {
+                    hover_ma * (self.assisted_load / 0.46).powi(2)
+                } else {
+                    0.
+                };
+                b.current_ma = current.round() as i32;
+                b.voltage_mv = (2. * (3460. + 7.4 * self.soc) - 0.035 * current).round() as u32;
+            }
             b.remain_mah = (f64::from(b.full_mah) * self.soc / 100.0) as u32;
         }
         s.gimbal = Some(GimbalPos {
@@ -1458,9 +1837,11 @@ impl Sim {
             fov_h_deg: if self.profile.is_whoop() {
                 self.whoop_fov_deg
             } else {
-                90.0
+                NEO_FOV_DEG
             },
             profile: self.profile,
+            workshop: self.workshop,
+            jolt: self.jolt(),
         }
     }
 }
@@ -1473,11 +1854,11 @@ pub fn bench_input(t: f64) -> SimInput {
     const ROUTE: [(f64, f64, f64, f64, f64); 7] = [
         (2.0, 0.0, 0.0, 0.0, 0.0),
         (3.3, 0.0, 0.0, 0.0, -0.45),
-        (4.5, 0.0, 0.2, 0.0, 0.0),
-        (12.0, 0.25, 0.0, 0.0, 0.0),
+        (4.5, 0.0, 0.28, 0.0, 0.0),
+        (12.0, 0.35, 0.0, 0.0, 0.0),
         (13.0, 0.0, 0.0, 0.0, 0.0),
-        (19.0, 0.0, 0.1, 0.8, 0.0),
-        (f64::INFINITY, 0.0, 0.15, 0.0, 0.3),
+        (19.0, 0.0, 0.14, 0.8, 0.0),
+        (f64::INFINITY, 0.0, 0.21, 0.0, 0.3),
     ];
     let &(_, roll, pitch, throttle, yaw) = ROUTE
         .iter()
@@ -1501,6 +1882,8 @@ const ANISO: f64 = 4.0;
 /// Radius of the take-off pad, painted over the photo too.
 const PAD_R: f64 = 2.3;
 const SUN: [f64; 3] = crate::demo_world::SUN;
+/// A guarded rotor can pass a few centimetres from a leg or a branch.
+const NEAR: f64 = 0.02;
 /// Trees farther than this are left to the photo (the CPU camera's budget).
 const TREE_DRAW_M: f64 = 260.0;
 /// March one ray in this many (each axis) and refine at the silhouette.
@@ -1528,7 +1911,9 @@ impl View {
     /// Camera orientation: fixed to the body (tilted up by `cam_tilt_deg`, no gimbal)
     /// for whoop profiles, or Neo's stabilised gimbal for the assisted profile.
     pub fn new(p: &Pose) -> Self {
-        let pos = [p.e, p.n, p.up.max(p.ground + 0.2) + 0.08];
+        // Keep the lens inside the contact sphere, including beneath furniture.
+        let height = if p.profile.is_whoop() { 0.022 } else { 0.032 };
+        let pos = [p.e, p.n, p.up.max(p.ground) + height];
         if p.profile.is_whoop() {
             let q_cam = quat_mul(quat_norm(p.quat), quat_axis_x(p.cam_tilt_deg.to_radians()));
             return Self {
@@ -1538,9 +1923,16 @@ impl View {
                 u: quat_rot(q_cam, [0.0, 0.0, 1.0]),
             };
         }
-        let wobble = p.shake * 0.25;
-        let pitch = (p.gimbal + 0.3 * p.pitch + wobble * (5.1 * p.time).sin()).clamp(-90.0, 30.0);
-        let roll = 0.5 * p.roll + wobble * (7.3 * p.time).sin();
+        // The gimbal stabilises pitch. Horizon correction absorbs the first
+        // 30° of bank, but it cannot hide a roll after a hard strike.
+        let wobble = p.shake * 0.045;
+        let (knock_pitch, knock_roll) = (std::f64::consts::TAU * 12.0 * p.time).sin_cos();
+        let pitch = (p.gimbal + p.pitch - p.pitch.clamp(-30., 30.)
+            + wobble * (5.1 * p.time).sin()
+            + p.jolt * knock_pitch)
+            .clamp(-90.0, 60.0);
+        let roll =
+            p.roll - p.roll.clamp(-30., 30.) + wobble * (7.3 * p.time).sin() + p.jolt * knock_roll;
         let (sy, cy) = p.yaw.to_radians().sin_cos();
         let (sp, cp) = pitch.to_radians().sin_cos();
         let (sr, cr) = roll.to_radians().sin_cos();
@@ -1601,7 +1993,7 @@ impl Camera {
     fn project(&self, q: [f64; 3]) -> Option<(f32, f32, f64)> {
         let v = [q[0] - self.pos[0], q[1] - self.pos[1], q[2] - self.pos[2]];
         let z = dot(v, self.f);
-        if z < 0.5 {
+        if z < NEAR {
             return None;
         }
         let sx = dot(v, self.r) / z / self.k;
@@ -1615,6 +2007,9 @@ impl Camera {
 /// branching cylinders, crowns as overlapping clumps of foliage).
 pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>, world: Option<&World>) -> RgbFrame {
     let (w, h) = (w.max(2), h.max(2));
+    if p.workshop {
+        return crate::demo_workshop::render(p, w, h);
+    }
     let cam = Camera::new(p, w, h);
     let photo = photo.and_then(|ph| ph.around(p.home));
     let Some(mut px) = Pixmap::new(w, h) else {
@@ -1700,7 +2095,7 @@ impl Scene<'_> {
         );
         let near = a.0.min(b.0).min(c.0).min(e.0);
         if !near.is_finite() {
-            return if d[2] > 0.02 * d[0].hypot(d[1]) {
+            return if d[2] > 0. && d[2] * d[2] > 0.0004 * (d[0] * d[0] + d[1] * d[1]) {
                 None
             } else {
                 self.trace(cam, d, 0.0)
@@ -1752,10 +2147,18 @@ fn paint_world(
     w: usize,
     h: usize,
 ) {
-    let band = h.div_ceil(threads()).max(1);
+    // Narrow bands share the work on a mixed CPU. A quarter of the picture
+    // can be empty sky while the next quarter contains most of a tree.
+    let workers = threads().min(h);
+    let band = h.div_ceil(workers * 8).max(1);
+    let jobs = Mutex::new(data.chunks_mut(band * w * 4).enumerate());
     std::thread::scope(|s| {
-        for (k, rows) in data.chunks_mut(band * w * 4).enumerate() {
-            s.spawn(move || paint_rows(cam, time, photo, scene, rows, w, k * band));
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let job = crate::sync::lock(&jobs).next();
+                let Some((k, rows)) = job else { break };
+                paint_rows(cam, time, photo, scene, rows, w, k * band);
+            });
         }
     });
 }
@@ -1789,7 +2192,7 @@ fn paint_rows(
                     let dist = t * len;
                     let (e, n) = (cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]);
                     let g = match photo {
-                        Some(ph) if e.hypot(n) >= PAD_R => {
+                        Some(ph) if e * e + n * n >= PAD_R * PAD_R => {
                             // Ground under the pixel: its width across the ray, longer
                             // along it at a glancing angle.
                             let across = dist * cam.k / len;
@@ -1800,7 +2203,12 @@ fn paint_rows(
                     };
                     // Slopes facing the sun brighter, the others darker; flat stays as is.
                     let lit = (0.55 + 0.45 * dot(nrm, SUN).max(0.0)) / (0.55 + 0.45 * SUN[2]);
-                    mix(shade(g, lit - 1.0), HAZE, 1.0 - (-dist / fog).exp())
+                    let shadow = if t < 8.0 { ground_shadow(d, t) } else { 0. };
+                    mix(
+                        shade(g, lit * (1. - shadow) - 1.),
+                        HAZE,
+                        1.0 - (-dist / fog).exp(),
+                    )
                 }
             };
             line[x * 4..x * 4 + 4].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
@@ -1808,6 +2216,9 @@ fn paint_rows(
         if let Some(sc) = scene {
             for v in sc.trees.iter().filter(|v| (v.y0..=v.y1).contains(&y)) {
                 for x in v.x0..=v.x1.min(w - 1) {
+                    if depth[x] <= v.near {
+                        continue;
+                    }
                     let d = cam.ray(x as f64, y as f64);
                     let Some((t, color)) = v.sample(cam, d, depth[x]) else {
                         continue;
@@ -1821,13 +2232,31 @@ fn paint_rows(
     }
 }
 
+/// Project the aircraft along the same sun direction used for the trees.
+/// The penumbra broadens and fades as the aircraft leaves the ground.
+fn ground_shadow(ray: [f64; 3], distance: f64) -> f64 {
+    let vertical = -ray[2] * distance;
+    if !(0.0..5.0).contains(&vertical) {
+        return 0.;
+    }
+    let x = ray[0] * distance + SUN[0] * vertical / SUN[2];
+    let y = ray[1] * distance + SUN[1] * vertical / SUN[2];
+    let radius = DRONE_R + 0.042 * vertical;
+    let r2 = x * x + 0.75 * y * y;
+    if r2 >= radius * radius {
+        return 0.;
+    }
+    let cover = 1.0 - smoothstep(0.06 * DRONE_R * DRONE_R, radius * radius, r2);
+    0.44 * cover * (1.0 - smoothstep(0., 5., vertical))
+}
+
 /// How far along `d` (not normalised) the ray from `o` meets the ground. Steps are as
 /// long as the slope bound allows, so no hill is stepped over, but at least 2 % of the
 /// way so far (a pixel there is wider than what that could skip); then a few halvings.
 fn march(sc: &Scene, o: [f64; 3], d: [f64; 3], from: f64) -> Option<f64> {
     let gap = |t: f64| o[2] + t * d[2] - sc.world.ground_h(o[0] + t * d[0], o[1] + t * d[1]);
     // The fastest the gap to the ground can close, per unit of t.
-    let close = sc.slope * d[0].hypot(d[1]) - d[2];
+    let close = sc.slope * (d[0] * d[0] + d[1] * d[1]).sqrt() - d[2];
     if close <= 0.0 {
         return None;
     }
@@ -1916,6 +2345,10 @@ fn visible_trees(cam: &Camera, world: &World) -> Vec<VisTree> {
         if dist > TREE_DRAW_M || dot(delta, cam.f) < -t.height - r {
             continue;
         }
+        // Past 60 m a bush a few pixels wide is left to the photo underneath.
+        if t.kind == demo_world::Kind::Matorral && dist > 60.0 && r < 3.0 * dist * cam.k {
+            continue;
+        }
         let mut add = |center, radius, height, slope, bark, tint| {
             if let Some(part) = VisTree::project(cam, center, radius, height, slope, bark, tint) {
                 parts.push(part);
@@ -1941,8 +2374,11 @@ fn visible_trees(cam: &Camera, world: &World) -> Vec<VisTree> {
         };
         let rand = |i| unit(hash(i, i64::from(t.seed)));
         let tint = shade(base, 0.26 * (rand(0) - 0.5));
-        let detail = 1.0 - smoothstep(48.0, 92.0, dist);
-        let fine = 1.0 - smoothstep(18.0, 36.0, dist);
+        // A bush is about half an oak across, so it loses its leaves at half the
+        // distance: the thicket has thousands of them.
+        let lod = if trunk == 0.0 { 2.0 * dist } else { dist };
+        let detail = 1.0 - smoothstep(48.0, 92.0, lod);
+        let fine = 1.0 - smoothstep(18.0, 36.0, lod);
         let core_h = if trunk == 0.0 {
             rz
         } else {
@@ -2041,7 +2477,7 @@ impl VisTree {
                 + half_h * (axis[2] + slope[0] * axis[0] + slope[1] * axis[1]).abs()
         };
         let far = depth + extent(cam.f);
-        if far < 0.5
+        if far < NEAR
             || dot(delta, cam.r).abs() > far * cam.k * cam.w * 0.5 + extent(cam.r)
             || dot(delta, cam.u).abs() > far * cam.k * cam.h * 0.5 + extent(cam.u)
         {
@@ -2093,7 +2529,9 @@ impl VisTree {
             z,
             half_h,
             tint,
-            near: depth - radius,
+            // A conservative depth bound also covers leaning trunks and
+            // crowns viewed from above. This is used to skip occluded rays.
+            near: depth - extent(cam.f),
             x0: x0 as usize,
             x1: x1.ceil().min(cam.w - 1.0) as usize,
             y0: y0 as usize,
@@ -2133,13 +2571,27 @@ impl VisTree {
         let sun = dot(n, SUN) / dot(n, n).sqrt();
         let [x, y, z] = std::array::from_fn(|i| cam.pos[i] + t * d[i]);
         if self.stretch == 0.0 {
-            let ridge = value_noise(18.0 * x + 24.0 * y, z * 3.5) - 0.5;
-            let fissure = value_noise(43.0 * x - 32.0 * y, z * 6.0) - 0.5;
+            // Long, twisting splits in the bark. Fade the small flakes
+            // before a pixel covers more than one, to avoid shimmer.
+            let foot = t * cam.k;
+            let warp = value_noise(5. * x + 6. * y, z * 1.8);
+            let ridge = value_noise(18.0 * x + 24.0 * y + 2. * warp, z * 3.5) - 0.5;
+            let mut detail = 0.;
+            if foot < 0.036 {
+                let fissure = value_noise(43.0 * x - 32.0 * y + 3. * warp, z * 6.0);
+                detail = (0.16 - 0.36 * (1. - smoothstep(0.18, 0.53, fissure)))
+                    * (1. - smoothstep(0.006, 0.036, foot));
+                if foot < 0.012 {
+                    let grain = value_noise(145.0 * x + 87.0 * y, z * 108.0);
+                    detail += (grain - 0.5) * 0.32 * (1. - smoothstep(0.002, 0.012, foot));
+                }
+            }
+            let base = 1.0 - smoothstep(0., 0.65, t * d[2] - self.z + self.half_h);
             return Some((
                 t,
                 shade(
                     self.tint,
-                    0.52 * sun.max(0.0) - 0.25 + 0.45 * ridge + 0.30 * fissure,
+                    0.52 * sun.max(0.0) - 0.25 + 0.48 * ridge + detail - 0.27 * base,
                 ),
             ));
         }
@@ -2574,6 +3026,123 @@ fn value_noise(x: f64, y: f64) -> f64 {
     top + (bottom - top) * sy
 }
 
+/// Centre-weighted metering for the software feed. Using simulation time
+/// keeps exposure frozen during pause and independent of the display rate.
+#[derive(Default)]
+struct Exposure {
+    last: Option<(f64, bool)>,
+    gain: f64,
+}
+
+impl Exposure {
+    fn adjust(&mut self, p: &Pose, frame: &mut RgbFrame) {
+        let Some((at, workshop)) = self.last.replace((p.time, p.workshop)) else {
+            return;
+        };
+        let dt = p.time - at;
+        if workshop != p.workshop || !(0.0..1.0).contains(&dt) {
+            self.gain = 0.;
+            return;
+        }
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        let mut sum = 0_u64;
+        let mut samples = 0_u64;
+        for y in (h / 6..h - h / 6).step_by(12) {
+            for x in (w / 6..w - w / 6).step_by(12) {
+                let i = (y * w + x) * 3;
+                let rgb = &frame.rgb[i..i + 3];
+                sum += 2 * u64::from(rgb[0]) + 5 * u64::from(rgb[1]) + u64::from(rgb[2]);
+                samples += 1;
+            }
+        }
+        let luma = sum as f64 / (8 * samples.max(1)) as f64;
+        let desired = ((108. - luma) / 170.).clamp(-0.15, 0.34);
+        let tau = if desired < self.gain { 0.18 } else { 0.42 };
+        self.gain += (desired - self.gain) * (1. - (-dt / tau).exp());
+        if self.gain.abs() < 0.005 {
+            return;
+        }
+        // Lift midtones gently while keeping both black and white fixed.
+        let table: [u8; 256] = std::array::from_fn(|i| {
+            let v = i as f64;
+            (v * (1.0 + self.gain * (1. - v / 255.))).round() as u8
+        });
+        let mut pixels = std::mem::take(&mut frame.rgb).into_vec();
+        for v in &mut pixels {
+            *v = table[*v as usize];
+        }
+        frame.rgb = pixels.into();
+    }
+}
+
+/// A stopped simulation still needs a recent picture for the viewer,
+/// lessons and detector. Reuse it instead of tracing all rays every tick.
+struct Still {
+    pose: Pose,
+    frame: RgbFrame,
+    last: Instant,
+}
+
+impl Still {
+    fn refresh(&mut self, worker: &VideoWorker, now: Instant) {
+        if now.duration_since(self.last) < Duration::from_millis(200)
+            && !worker.recording.load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let mut slot = crate::sync::lock(&worker.frame_slot);
+        if slot.is_none() {
+            *slot = Some(self.frame.clone());
+            self.last = now;
+        }
+    }
+}
+
+/// The software camera has 33 ms per picture. Prefer a slightly smaller
+/// picture to queuing a turn the pilot has already finished. Changing this
+/// size leaves the projection and the physics untouched.
+#[derive(Default)]
+struct SoftwareQuality {
+    step: usize,
+    slow: u8,
+    fast: u8,
+}
+
+impl SoftwareQuality {
+    const SIZES: [(u32, u32); 4] = [(960, 540), (800, 450), (672, 378), (576, 324)];
+
+    fn size(&self, native: (u32, u32), recording: bool) -> (u32, u32) {
+        if recording || native != Self::SIZES[0] {
+            native
+        } else {
+            Self::SIZES[self.step]
+        }
+    }
+
+    fn observe(&mut self, cost: Duration) {
+        if cost > Duration::from_millis(34) {
+            self.slow += 1;
+            self.fast = 0;
+        } else if cost < Duration::from_millis(18) {
+            self.fast += 1;
+            self.slow = 0;
+        } else {
+            self.slow = self.slow.saturating_sub(1);
+            self.fast = 0;
+        }
+        // A single slow picture (e.g. the first look at a different room)
+        // does not change size. Require ample headroom before going back up.
+        if self.slow >= 4 {
+            self.step = (self.step + 1).min(Self::SIZES.len() - 1);
+            self.slow = 0;
+        }
+        if self.fast >= 45 {
+            self.step = self.step.saturating_sub(1);
+            self.fast = 0;
+        }
+    }
+}
+
 /// Paints the FPV view at ~30 fps into the video worker, like a decoder would.
 pub struct Feed {
     stop: Arc<AtomicBool>,
@@ -2592,15 +3161,42 @@ impl Feed {
         let handle = std::thread::Builder::new()
             .name("cometa-demo-fpv".into())
             .spawn(move || {
-                let photo = Photo::for_feed(|| flag.load(Ordering::Acquire));
+                let mut photo = None;
+                let mut still: Option<Still> = None;
+                let mut exposure = Exposure::default();
+                let mut quality = SoftwareQuality::default();
                 while !flag.load(Ordering::Acquire) {
                     let t0 = Instant::now();
-                    let p = *pose.lock().unwrap_or_else(|e| e.into_inner());
-                    let frame = render(&p, size.0, size.1, photo.as_deref(), world);
-                    if flag.load(Ordering::Acquire) {
-                        break;
+                    let p = *crate::sync::lock(&pose);
+                    if let Some(cached) = still.as_mut().filter(|s| s.pose == p) {
+                        cached.refresh(&worker, t0);
+                    } else {
+                        if !p.workshop && photo.is_none() {
+                            photo = Photo::for_feed(|| flag.load(Ordering::Acquire));
+                            if flag.load(Ordering::Acquire) {
+                                break;
+                            }
+                        }
+                        let recording = worker.recording.load(Ordering::Relaxed);
+                        let (w, h) = quality.size(size, recording);
+                        let paint = Instant::now();
+                        let mut frame = render(&p, w, h, photo.as_deref(), world);
+                        if flag.load(Ordering::Acquire) {
+                            break;
+                        }
+                        exposure.adjust(&p, &mut frame);
+                        if !recording {
+                            quality.observe(paint.elapsed());
+                        }
+                        // Do not pay for an RGB copy when the next pose is
+                        // already waiting by the time the render finishes.
+                        still = (*crate::sync::lock(&pose) == p).then(|| Still {
+                            pose: p,
+                            frame: frame.clone(),
+                            last: Instant::now(),
+                        });
+                        *crate::sync::lock(&worker.frame_slot) = Some(frame);
                     }
-                    *crate::sync::lock(&worker.frame_slot) = Some(frame);
                     std::thread::sleep(Duration::from_millis(33).saturating_sub(t0.elapsed()));
                 }
             })
@@ -2619,11 +3215,14 @@ impl Drop for Feed {
 }
 
 #[cfg(test)]
+mod handling;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::demo::demo_snapshot;
 
-    fn cfg() -> SimConfig {
+    pub(super) fn cfg() -> SimConfig {
         SimConfig {
             gain: 0.6,
             batt_land_soc: 15,
@@ -2633,12 +3232,12 @@ mod tests {
         }
     }
 
-    fn sticks(roll: f64, pitch: f64, throttle: f64, yaw: f64) -> SimInput {
+    pub(super) fn sticks(roll: f64, pitch: f64, throttle: f64, yaw: f64) -> SimInput {
         let ch = |v: f64| crate::flight::axis(v);
         SimInput::from_channels([ch(roll), ch(pitch), ch(throttle), ch(yaw)], 0.0)
     }
 
-    fn fly(sim: &mut Sim, secs: f64, input: &SimInput, cfg: &SimConfig) -> Vec<Note> {
+    pub(super) fn fly(sim: &mut Sim, secs: f64, input: &SimInput, cfg: &SimConfig) -> Vec<Note> {
         let mut notes = Vec::new();
         for _ in 0..(secs / 0.05).round() as usize {
             notes.extend(sim.step(0.05, input, cfg));
@@ -2694,9 +3293,9 @@ mod tests {
     fn forward_stick_flies_along_the_heading_and_noses_down() {
         let mut sim = Sim::new(&demo_snapshot()); // heading 275°: west
         let e0 = sim.pos[0];
-        fly(&mut sim, 6.0, &sticks(0.0, 1.0, 0.0, 0.0), &cfg());
+        fly(&mut sim, 10.0, &sticks(0.0, 1.0, 0.0, 0.0), &cfg());
         let speed = sim.vel[0].hypot(sim.vel[1]);
-        assert!((speed - MAX_SPEED).abs() < 1.5, "speed {speed}");
+        assert!((speed - MAX_SPEED).abs() < 0.6, "speed {speed}");
         assert!(sim.pos[0] < e0 - 50.0, "went west");
         assert!(sim.pitch < -10.0, "nose down: {}", sim.pitch);
         // Let go: it brakes and holds within a few metres.
@@ -2724,7 +3323,7 @@ mod tests {
         assert!(sim.command(Command::Takeoff, &cfg()).is_none());
         fly(&mut sim, 3.0, &SimInput::neutral(), &cfg());
         assert_eq!(sim.phase(), Phase::Flying);
-        assert!((sim.pos[2] - TAKEOFF_ALT).abs() < 0.4, "{}", sim.pos[2]);
+        assert!((sim.pos[2] - TAKEOFF_ALT).abs() < 0.03, "{}", sim.pos[2]);
         sim.command(Command::Land, &cfg());
         let mut s = landed();
         sim.write(&mut s, &cfg());
@@ -2815,10 +3414,12 @@ mod tests {
             SimProfile::WhoopAcro,
         ] {
             let mut sim = Sim::new(&demo_snapshot());
-            sim.set_profile(profile);
             sim.hover_at_home();
             sim.pos[1] = 25.0;
-            sim.command(Command::GoHome, &c);
+            // A Meteor cannot request RTH. If a rehearsal hands one a
+            // return already in progress, the pilot must still regain it.
+            assert!(sim.command(Command::GoHome, &c).is_none());
+            sim.set_profile(profile);
             let stick = |v| {
                 sim_input_for_profile(
                     profile,
@@ -2920,7 +3521,7 @@ mod tests {
         let mut c = cfg();
         c.geofence_land = true;
         c.geofence_alt_m = 20.0;
-        let notes = fly(&mut sim, 6.0, &sticks(0.0, 0.0, 1.0, 0.0), &c);
+        let notes = fly(&mut sim, 6.5, &sticks(0.0, 0.0, 1.0, 0.0), &c);
         assert!(notes.contains(&Note::warn("Aterrizando · Fuera de la geocerca")));
         assert_eq!(sim.phase(), Phase::Landing);
     }
@@ -2931,6 +3532,37 @@ mod tests {
         let notes = fly(&mut sim, 60.0, &sticks(0.0, 0.0, 1.0, 0.0), &cfg());
         assert!(sim.pos[2] <= CEILING + 1e-9);
         assert!(notes.contains(&Note::warn("Altura máxima 120 m")));
+    }
+
+    #[test]
+    fn software_camera_changes_size_only_after_sustained_load() {
+        let native = (960, 540);
+        let mut quality = SoftwareQuality::default();
+        let slow = Duration::from_millis(51);
+        let fast = Duration::from_millis(14);
+        for _ in 0..3 {
+            quality.observe(slow);
+        }
+        assert_eq!(quality.size(native, false), native);
+        quality.observe(slow);
+        assert_eq!(quality.size(native, false), (800, 450));
+        for _ in 0..200 {
+            quality.observe(slow);
+            let (w, h) = quality.size(native, false);
+            assert_eq!(w * 9, h * 16);
+            assert!(w >= 576 && h >= 324);
+        }
+        let smallest = quality.size(native, false);
+        for _ in 0..44 {
+            quality.observe(fast);
+        }
+        assert_eq!(quality.size(native, false), smallest);
+        assert_eq!(quality.size(native, true), native);
+        assert_eq!(quality.size((160, 90), false), (160, 90));
+        for _ in 0..240 {
+            quality.observe(fast);
+        }
+        assert_eq!(quality.size(native, false), native);
     }
 
     #[test]
@@ -2969,6 +3601,29 @@ mod tests {
             let ms = t.elapsed().as_secs_f64() * 1000.0 / 30.0;
             println!("fpv 960x540 {name}: {ms:.1} ms/frame");
         }
+    }
+
+    #[test]
+    fn a_far_bush_is_drawn_whole_but_without_loose_leaves() {
+        let parts = |n: f64| {
+            let csv = format!("e_m,n_m,height_m,crown_r_m,kind\n0,{n},2,1.5,matorral\n");
+            let bin = crate::demo_world::tests::terrain(200.0, 5.0, |_, _| 0.0);
+            let world = World::parse(&bin, &csv).unwrap();
+            let pose = Pose {
+                up: 3.0,
+                yaw: 0.0,
+                gimbal: 0.0,
+                ..Pose::default()
+            };
+            // The hero oaks are always there: keep only the bush's own tint.
+            let cam = Camera::new(&pose, 960, 540);
+            visible_trees(&cam, &world)
+                .iter()
+                .filter(|p| p.tint[0] > 96.0)
+                .count()
+        };
+        assert!(parts(12.0) > 1);
+        assert_eq!(parts(55.0), 1);
     }
 
     #[test]
@@ -3037,13 +3692,13 @@ mod tests {
     }
 
     /// Flat ground and only the hero oaks, for the whole test run.
-    fn heroes() -> &'static World {
+    pub(super) fn heroes() -> &'static World {
         static W: std::sync::OnceLock<World> = std::sync::OnceLock::new();
         W.get_or_init(crate::demo_world::tests::heroes_only)
     }
 
     /// Hovering at `agl` over flat ground at (e, n), facing `yaw`.
-    fn hovering(world: &'static World, e: f64, n: f64, agl: f64, yaw: f64) -> Sim {
+    pub(super) fn hovering(world: &'static World, e: f64, n: f64, agl: f64, yaw: f64) -> Sim {
         let mut sim = Sim::with_world(&demo_snapshot(), world);
         sim.hover_at_home();
         sim.pos = [e, n, world.ground_h(e, n) + agl];
@@ -3079,10 +3734,10 @@ mod tests {
     fn full_speed_into_a_trunk_stops_against_it_without_tunnelling() {
         let tree = heroes().trees()[0];
         let mut sim = hovering(heroes(), tree.e + 30.0, tree.n, 1.5, 270.0);
-        sim.set_sport(true); // 14 m/s at full stick
+        sim.set_sport(true); // 8 m/s at full stick
         let reach = tree.trunk_r() + DRONE_R;
         let mut notes = Vec::new();
-        // 30 m at up to 14 m/s, then two seconds pressing against it.
+        // Fly 30 m at up to 8 m/s and keep the stick pinned after impact.
         for _ in 0..100 {
             notes.extend(sim.step(0.05, &sticks(0.0, 1.0, 0.0, 0.0), &cfg()));
             let off = (sim.pos[0] - tree.e).hypot(sim.pos[1] - tree.n);
@@ -3141,9 +3796,9 @@ mod tests {
             World::parse(&bin, "e_m,n_m,height_m,crown_r_m,kind\n").unwrap()
         });
         let mut sim = hovering(hill, 0.0, -10.0, 1.0, 0.0);
-        // Low and level into the slope: it meets the ground and stops on it.
+        // Sinking into the slope: it meets the ground and stops on it.
         for _ in 0..80 {
-            sim.step(0.05, &sticks(0.0, 0.6, 0.0, 0.0), &cfg());
+            sim.step(0.05, &sticks(0.0, 0.6, -0.2, 0.0), &cfg());
             assert!(sim.pos[2] >= hill.ground_h(sim.pos[0], sim.pos[1]) - 1e-9);
         }
         assert!(sim.pos[1] < 8.0, "stopped at the foot: {}", sim.pos[1]);
@@ -3341,7 +3996,7 @@ mod tests {
         let photo = Photo::load().expect("bundled photo");
         let flat = render(&pose, 160, 90, Some(&photo), None);
         let hill = render(&pose, 160, 90, Some(&photo), Some(&ridge));
-        let i = (30 * 160 + 80) * 3;
+        let i = (33 * 160 + 80) * 3;
         let (a, b) = (&flat.rgb[i..i + 3], &hill.rgb[i..i + 3]);
         assert!(a[2] > a[0] + 20, "sky over flat ground: {a:?}");
         assert!(b[2] < b[0] + 20, "ground on the ridge: {b:?}");

@@ -1,5 +1,5 @@
 import { postBinary, slice } from '../bridge/client'
-import { between, governor, pictureSize } from './math'
+import { camera, governor, pictureSize, sameFrame, steady } from './math'
 import { createRenderer, READBACK } from './renderer'
 import { load } from './scene'
 import type { Pose, Scene } from './types'
@@ -35,9 +35,10 @@ const hosts: { box: HTMLElement; copy: HTMLCanvasElement }[] = []
 let frame = 0
 let unused = 0
 
-let older: { pose: Pose; at: number } | null = null
-let newer: { pose: Pose; at: number } | null = null
-let drawn = ''
+let current: Pose | null = null
+let drawn: Pose | null = null
+let painted: number | null = null
+let lastDraw = 0
 /** When the core is owed its next picture. */
 let due = 0
 let reported = 0
@@ -50,9 +51,12 @@ let drew = false
 let lastTurn = 0
 let lastTick = 0
 let intervals: number[] = []
-let ticks = 0
+let images = 0
 const adapt = governor()
 let factor = 1
+
+const flight = steady()
+slice('pose').subscribe((pose) => flight.hear(pose, performance.now()))
 
 const encoder = new TextEncoder()
 function say(report: Record<string, unknown>) {
@@ -63,8 +67,18 @@ function say(report: Record<string, unknown>) {
   postBinary(message)
 }
 
+/** A new flight, renderer or visible session starts with a fresh frame and clock. */
+function resetFrames() {
+  renderer?.discard()
+  drawn = null
+  due = reported = lastTick = lastTurn = lastDraw = images = 0
+  drew = false
+  intervals = []
+}
+
 /** Shows or hides every picture of the world: hidden, the one of the core is seen. */
 function reveal(on: boolean) {
+  if (!on) camera.value = null
   canvas.classList.toggle('invisible', !on)
   for (const { copy } of hosts) copy.classList.toggle('invisible', !on)
 }
@@ -84,6 +98,7 @@ function mirror() {
 
 function fail(why: unknown, retry = true) {
   failed = String(why instanceof Error ? why.message : why).slice(0, 200)
+  resetFrames()
   renderer = null
   reveal(false)
   say({ state: 'off', why: failed })
@@ -106,13 +121,18 @@ async function prepare(scene: Scene) {
     })
     if (!gl) throw new Error('WebGL 2')
     const assets = await load(scene.version)
-    if (gl.isContextLost()) throw new Error('context lost')
+    if (!hosts.length || document.hidden || gl.isContextLost()) {
+      for (const image of [assets.sky, ...assets.photos.map((photo) => photo.image)]) image.close()
+      if (gl.isContextLost()) throw new Error('context lost')
+      return
+    }
     renderer = createRenderer(gl, assets)
-    drawn = ''
+    resetFrames()
   } catch (error) {
     fail(error)
+  } finally {
+    loading = false
   }
-  loading = false
 }
 
 canvas.addEventListener('webglcontextlost', (event) => {
@@ -124,31 +144,31 @@ canvas.addEventListener('webglcontextrestored', () => {
   failed = ''
 })
 
-document.addEventListener('visibilitychange', () => {
-  // Nothing is drawn while hidden: the core takes over if it needs pictures.
-  if (document.hidden && hosts.length) say({ state: 'off', why: 'hidden' })
-})
+function visibility() {
+  if (!hosts.length) return
+  if (document.hidden) {
+    if (frame) cancelAnimationFrame(frame)
+    frame = 0
+    resetFrames()
+    say({ state: 'off', why: 'hidden' })
+  } else if (!frame) {
+    say({ state: 'loading' })
+    frame = requestAnimationFrame(tick)
+  }
+}
+document.addEventListener('visibilitychange', visibility)
 
 function tick(now: number) {
+  if (document.hidden || !hosts.length) return
   frame = requestAnimationFrame(tick)
-  // How long this turn took to come. Leaving some alone is not being slow.
-  const wait = now - lastTurn
-  lastTurn = now
-  // A busy card delays the turn after a picture: that one only counts if it is far too early.
-  if (wait < 100 && (!drew || wait < turn * 0.75)) turn += (wait - turn) / 20
-  drew = false
   const scene = slice('scene').peek()
   if (!scene) {
-    older = newer = null
+    if (current) resetFrames()
+    current = null
+    painted = null
     reveal(false)
     return
   }
-  // Also on the turns left alone: the next picture has no room until this one is out.
-  const picture = scene.readback && renderer?.collect(performance.now())
-  if (picture) postBinary(picture)
-  // The flight goes at 60: drawing every refresh of a fast screen only takes more power.
-  // It leaves alone as many as come closest to the rest, with half a turn to spare: they tremble.
-  if (lastTick && now - lastTick < (Math.round(scene.rest / turn) - 0.5) * turn) return
   if (!renderer) {
     if (!loading && !failed) void prepare(scene)
     if (now - reported >= REPORT_MS) {
@@ -157,21 +177,42 @@ function tick(now: number) {
     }
     return
   }
-  const pose = slice('pose').peek()
-  if (!pose) return
-  if (newer?.pose !== pose) {
-    older = newer
-    newer = { pose, at: now }
+  const received = flight.at(now)
+  if (!received) return
+  // Scene and pose travel on different schedules. If the readback request
+  // wins the race, the very first recorded image must still be onboard.
+  const view = scene.readback && received.observer ? { ...received, observer: null } : received
+  if (
+    current &&
+    (current.epoch !== view.epoch ||
+      current.workshop !== view.workshop ||
+      !!current.observer !== !!view.observer)
+  ) {
+    resetFrames()
+    painted = null
   }
-  const interval = lastTick ? now - lastTick : 0
+  current = view
+  // The pending pixels belong to the old view until this check, even on a
+  // refresh we later skip to save power.
+  if (scene.readback) {
+    const picture = renderer.collect(performance.now())
+    if (picture) postBinary(picture)
+  } else if (due) {
+    renderer.discard()
+    due = 0
+  }
+
+  const wait = now - lastTurn
+  lastTurn = now
+  if (wait > 0 && wait < 100 && (!drew || wait < turn * 0.75)) turn += (wait - turn) / 20
+  drew = false
+  const ack = view.gesture != null && view.gesture !== painted
+  // The first picture of a command takes the very next turn. Normally rest
+  // for the nearest whole number of screen refreshes, allowing for jitter.
+  if (!ack && lastTick && now - lastTick < (Math.round(scene.rest / turn) - 0.5) * turn) return
   lastTick = now
   const host = hosts.at(-1)?.box
-  if (!host?.clientWidth) return
-
-  // A moment behind the core, between its last two poses: smooth, never ahead.
-  const span = older ? newer.at - older.at : 0
-  const t = span > 0 && span < 200 ? (now - newer.at) / span : 1
-  const view = older ? between(older.pose, newer.pose, t) : newer.pose
+  if (!host?.clientWidth || !host.clientHeight) return
 
   // A recording goes on with the menu open: it must not become the picture of its corner.
   const grow = scene.readback ? Math.max(1, READBACK[0] / host.clientWidth / devicePixelRatio) : 1
@@ -184,40 +225,64 @@ function tick(now: number) {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width
     canvas.height = height
-    drawn = ''
+    drawn = null
   }
   canvas.style.imageRendering = scene.fast ? 'pixelated' : 'auto'
 
-  // A little early is on time: the turns of a screen tremble.
-  const wanted = scene.readback && now >= due - 3
-  const look = JSON.stringify(view)
-  if (look !== drawn || wanted) {
-    try {
+  const changed = !sameFrame(drawn, view)
+  try {
+    if (changed || ack) {
       renderer.draw(view, width, height, view.walker)
       drew = true
+      if (ack) {
+        painted = view.gesture ?? null
+        say({ state: 'painted', epoch: view.epoch, seq: view.seq, gesture: painted })
+      }
       mirror()
-      if (wanted && renderer.capture(now)) due = (now - due < PICTURE_MS ? due : now) + PICTURE_MS
-    } catch (error) {
-      fail(error)
-      return
+      drawn = view
+      camera.value = view.observer ? null : view
+      reveal(true)
     }
-    // Only drawn frames say whether the computer keeps up.
-    if (look !== drawn && interval > 0 && interval < 250) {
-      factor = adapt(wait)
-      intervals.push(Math.round(interval * 100) / 100)
+    // The resolved buffer survives presentation. Recording a motionless view
+    // needs a copy, not a second render. After a stall never queue a backlog.
+    if (scene.readback && now >= due - 3 && renderer.capture(now)) {
+      due = (now - due < PICTURE_MS ? due : now) + PICTURE_MS
     }
-    drawn = look
-    reveal(true)
+  } catch (error) {
+    fail(error)
+    return
   }
-  ticks++
-  if (now - reported >= REPORT_MS) {
-    const fps = reported ? (ticks * 1000) / (now - reported) : 0
+
+  if (changed) {
+    // Keep long stalls. The governor sees a single screen turn, not the
+    // deliberate rest between images or the time spent in a paused menu.
+    if (lastDraw && now > lastDraw) {
+      intervals.push(Math.round((now - lastDraw) * 100) / 100)
+      factor = adapt(wait)
+    }
+    lastDraw = now
+    images++
+  } else if (now - lastDraw >= REPORT_MS) {
+    lastDraw = 0
+  }
+  if (!reported || now - reported >= REPORT_MS) {
+    const fps = reported ? (images * 1000) / (now - reported) : 0
     reported = now
-    ticks = 0
     canvas.dataset.fps = fps.toFixed(0)
     canvas.dataset.size = `${width}x${height}`
-    say({ state: 'on', w: width, h: height, fps, gpu: renderer.card, ms: intervals })
+    say({
+      state: 'on',
+      w: width,
+      h: height,
+      fps,
+      gpu: renderer.card,
+      ms: intervals,
+      epoch: view.epoch,
+      seq: view.seq,
+      drawn: images,
+    })
     intervals = []
+    images = 0
   }
 }
 
@@ -229,7 +294,7 @@ function settle() {
     last.copy.remove()
     last.box.append(canvas)
   } else canvas.remove()
-  drawn = ''
+  drawn = null
   lastTick = 0
 }
 
@@ -253,14 +318,17 @@ export function show(box: HTMLElement) {
   hosts.push(host)
   clearTimeout(unused)
   settle()
-  if (!frame) frame = requestAnimationFrame(tick)
+  if (!frame) visibility()
   return () => {
     hosts.splice(hosts.indexOf(host), 1)
     copy.remove()
     settle()
     if (hosts.length) return
-    cancelAnimationFrame(frame)
+    if (frame) cancelAnimationFrame(frame)
     frame = 0
+    resetFrames()
+    current = null
+    painted = null
     unused = setTimeout(release, UNUSED_MS)
   }
 }

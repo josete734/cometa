@@ -278,7 +278,14 @@ impl Placed<'_> {
             if edge <= 0.0 {
                 continue;
             }
-            let c = level.sample(x, y, (foot * g.k).max(1e-9).log2());
+            let width = foot * g.k;
+            // On close passes most footprints fit inside one texel. The
+            // trilinear sampler clamps all those negative levels to zero.
+            let c = if width <= 1. {
+                m.bilinear(x, y)
+            } else {
+                level.sample(x, y, width.log2())
+            };
             return if edge < FADE_PX {
                 mix(self.from(i + 1, e, n, foot), c, edge / FADE_PX)
             } else {

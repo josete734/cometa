@@ -12,6 +12,13 @@ A 80 m: ~ · a 120 m: ~	At 80 m: ~ · at 120 m: ~	À 80 m : ~ · à 120 m : ~	In
 A este GPX le falta la altura de cada punto sobre el despegue. Cometa solo importa los que la llevan, como los que exporta.	This GPX lacks each point’s height above take-off. Cometa only imports files that have it, like its own.	Ce GPX n’a pas la hauteur de chaque point au-dessus du décollage. Cometa n’importe que ceux qui l’ont, comme les siens.	In diesem GPX fehlt die Höhe jedes Punkts über dem Start. Cometa importiert nur Dateien damit, wie die eigenen.	В этом GPX нет высоты точек над взлётом. Cometa импортирует только файлы с ней, как свои.	A aquest GPX li falta l’alçada de cada punt sobre l’enlairament. Cometa només importa els que la porten, com els que exporta.	此 GPX 缺少各航点相对起飞点的高度。Cometa 仅导入带该数据的文件（如其导出的文件）。
 A este Windows le falta Microsoft Edge WebView2, que dibuja la interfaz. ¿Abrir la descarga de Microsoft? Cuando lo instales, vuelve a abrir Cometa.	This Windows is missing Microsoft Edge WebView2, which draws the interface. Open the Microsoft download? Once it is installed, open Cometa again.	Il manque à ce Windows Microsoft Edge WebView2, qui dessine l’interface. Ouvrir le téléchargement de Microsoft ? Une fois installé, rouvrez Cometa.	Auf diesem Windows fehlt Microsoft Edge WebView2, das die Oberfläche zeichnet. Den Download von Microsoft öffnen? Starte Cometa nach der Installation erneut.	В этой Windows нет Microsoft Edge WebView2, который рисует интерфейс. Открыть загрузку Microsoft? После установки снова откройте Cometa.	A aquest Windows li falta Microsoft Edge WebView2, que dibuixa la interfície. Vols obrir la descàrrega de Microsoft? Quan l’hagis instal·lat, torna a obrir Cometa.	此 Windows 缺少用于绘制界面的 Microsoft Edge WebView2。要打开 Microsoft 的下载页面吗？安装完成后，请重新打开 Cometa。
 A la derecha	On the right	À droite	Rechts	Справа	A la dreta	右侧显示
+Baja la cámara (LB)	Tilt the camera down (LB)	Inclinez la caméra vers le bas (LB)	Kamera nach unten neigen (LB)	Наклоните камеру вниз (LB)	Abaixa la càmera (LB)	向下转动相机 (LB)
+Baja la cámara (Q)	Tilt the camera down (Q)	Inclinez la caméra vers le bas (Q)	Kamera nach unten neigen (Q)	Наклоните камеру вниз (Q)	Abaixa la càmera (Q)	向下转动相机 (Q)
+Palancas · LB/RB cámara	Sticks · LB/RB camera	Manches · LB/RB caméra	Sticks · LB/RB Kamera	Стики · LB/RB камера	Palanques · LB/RB càmera	摇杆 · LB/RB 相机
+Sube la cámara (E)	Tilt the camera up (E)	Relevez la caméra (E)	Kamera nach oben neigen (E)	Наклоните камеру вверх (E)	Apuja la càmera (E)	向上转动相机 (E)
+Sube la cámara (RB)	Tilt the camera up (RB)	Relevez la caméra (RB)	Kamera nach oben neigen (RB)	Наклоните камеру вверх (RB)	Apuja la càmera (RB)	向上转动相机 (RB)
+Vuela a la marca y vuelve a la H. El dron compensa el viento.	Fly to the marker and back to the H. The drone holds against the wind.	Allez au repère et revenez au H. Le drone compense le vent.	Flieg zur Markierung und zurück zum H. Die Drohne gleicht den Wind aus.	Долетите до метки и вернитесь к H. Дрон сам компенсирует ветер.	Vola a la marca i torna a la H. El dron compensa el vent.	飞到标记处再返回 H。无人机会自行抵消风。
+WASD y flechas · Q/E cámara	WASD and arrows · Q/E camera	WASD et flèches · Q/E caméra	WASD und Pfeile · Q/E Kamera	WASD и стрелки · Q/E камера	WASD i fletxes · Q/E càmera	WASD 和方向键 · Q/E 相机
 a la derecha	to the right	à droite	nach rechts	вправо	a la dreta	向右
 A la izquierda	On the left	À gauche	Links	Слева	A l’esquerra	左侧显示
 a la izquierda	to the left	à gauche	nach links	влево	a l’esquerra	向左
@@ -69,6 +76,7 @@ Actualizar es opcional y se hace en el Configurator.	Updating is optional and is
 Actualizar la lista	Refresh the list	Actualiser la liste	Liste aktualisieren	Обновить список	Actualitza la llista	刷新列表
 Actívalo, mira también el modo avión y vuelve a intentarlo	Turn it on, check airplane mode too, and try again	Activez-le, vérifiez aussi le mode avion et réessayez	Schalte es ein, prüfe auch den Flugmodus und versuche es erneut	Включите его, проверьте режим полёта и повторите попытку	Activa’l, mira també el mode avió i torna-ho a provar	请打开 Wi-Fi，并检查飞行模式后再试
 Acércate al dron y vuelve a intentarlo	Move closer to the drone and try again	Rapprochez-vous du drone et réessayez	Geh näher an die Drohne und versuche es erneut	Подойдите ближе к дрону и повторите попытку	Acosta’t al dron i torna-ho a provar	请靠近无人机后再试
+Acércate un poco	Move closer	Rapprochez-vous un peu	Etwas näher heranfliegen	Подлетите чуть ближе	Acosta-t’hi una mica	再靠近一点
 Acércate y vuelve a intentarlo	Move closer and try again	Rapprochez-vous et réessayez	Geh näher heran und versuche es erneut	Подойдите ближе и повторите попытку	Acosta-t’hi i torna-ho a provar	请靠近后再试
 adelante	forward	en avant	nach vorn	вперёд	endavant	向前
 Adelante y atrás	Forward and back	Avant et arrière	Vor und zurück	Вперёд и назад	Endavant i endarrere	前后
@@ -91,11 +99,13 @@ Al día en su rama. Hay una versión mayor.	Up to date in its branch. There is a
 Al empezar, la imagen sale de Cometa hacia ese programa.	When you start, the picture goes from Cometa to that program.	Au démarrage, l’image part de Cometa vers ce programme.	Beim Start geht das Bild von Cometa an dieses Programm.	После запуска изображение идёт из Cometa в эту программу.	En començar, la imatge surt de Cometa cap a aquell programa.	开始后，画面将从 Cometa 发送到该程序。
 Al salir se corta el control. Si estás volando, aterriza antes.	Quitting cuts control. If you are flying, land first.	Quitter coupe la commande. Si vous volez, atterrissez d’abord.	Beim Beenden endet die Steuerung. Wenn du fliegst, lande zuerst.	При выходе управление прервётся. Если вы летите, сначала приземлитесь.	En sortir es talla el control. Si estàs volant, aterra abans.	退出会中断控制。如果正在飞行，请先降落。
 Al salirte, Cometa avisa en la cabina. La distancia necesita GPS y el punto de casa.	When you leave it, Cometa warns you in the cockpit. Distance needs GPS and the home point.	Si vous en sortez, Cometa vous avertit dans le cockpit. La distance nécessite le GPS et le point de départ.	Verlässt du ihn, warnt Cometa im Cockpit. Die Entfernung braucht GPS und den Startpunkt.	При выходе Cometa предупреждает в кабине. Для расстояния нужны GPS и точка дома.	Quan en surts, Cometa avisa a la cabina. La distància necessita GPS i el punt d’inici.	飞出时 Cometa 会在驾驶舱提醒。距离限制需要 GPS 和返航点。
+Al soltar se mantiene	Release to hold the setting	Relâchez pour garder ce réglage	Loslassen hält den Wert	Отпустите, чтобы сохранить уровень	En deixar anar, es manté	松开后油门保持不变
 Al ver algo	When it sees something	Quand il voit quelque chose	Bei einem Fund	Когда что-то найдено	Quan veu alguna cosa	发现目标时
 Alabeo	Roll	Roulis	Rollen	Крен	Balanceig	横滚
 alabeo	roll	roulis	Rollen	крен	balanceig	横滚
 alabeo ~° · cabeceo ~°	roll ~° · pitch ~°	roulis ~° · tangage ~°	Rollen ~° · Nicken ~°	крен ~° · тангаж ~°	balanceig ~° · capcineig ~°	横滚 ~° · 俯仰 ~°
 Alca común	Razorbill	Petit pingouin	Tordalk	Гагарка	Gavot	刀嘴海雀
+Alcanza la marca antes de regresar a la H.	Reach the marker before returning to H.	Atteignez le repère avant de revenir au H.	Erreiche die Markierung, bevor du zum H zurückfliegst.	Долетите до метки, прежде чем возвращаться к H.	Arriba a la marca abans de tornar a la H.	先飞到标记处，再返回 H 点。
 Alcatraz atlántico	Northern gannet	Fou de Bassan	Basstölpel	Северная олуша	Mascarell atlàntic	北鲣鸟
 Alce	Moose	Orignal	Elch	Лось	Ant	驼鹿
 alcornoque	cork oak	chêne-liège	Korkeiche	пробковый дуб	surer	栓皮栎
@@ -106,7 +116,9 @@ Algo ha cambiado	Something has changed	Quelque chose a changé	Etwas hat sich ge
 Algo inclinado.	Slightly tilted.	Légèrement incliné.	Leicht geneigt.	Небольшой наклон.	Una mica inclinat.	稍有倾斜。
 Algún eje está invertido o cruzado.	An axis is inverted or swapped.	Un axe est inversé ou croisé.	Eine Achse ist invertiert oder vertauscht.	Одна из осей инвертирована или перепутана.	Algun eix està invertit o creuat.	存在轴向反向或错位。
 Algún modo configurado no aparece en la lista de modos de la placa.	A configured mode is missing from the board’s list of modes.	Un mode configuré n’apparaît pas dans la liste des modes de la carte.	Ein eingestellter Modus fehlt in der Modusliste der Platine.	Один из настроенных режимов отсутствует в списке режимов платы.	Algun mode configurat no surt a la llista de modes de la placa.	某个已配置的模式不在飞控板的模式列表中。
+Almacenamiento	Storage	Stockage	Lagerung	Хранение	Emmagatzematge	存储
 Alta	High	Haute	Hoch	Высокое	Alta	高
+Alternar entre el dron y la vista desde tierra en vuelo libre	Switch between the drone and ground views in free flight	Basculer entre la vue du drone et la vue du sol en vol libre	Im freien Flug zwischen Bord- und Bodensicht wechseln	Переключение между видом с дрона и с земли в свободном полёте	Alterna entre el dron i la vista des de terra en vol lliure	自由飞行时切换机载视角和地面视角
 Altitud	Altitude	Altitude	Höhe	Высота	Altitud	高度
 Altitud del terreno	Ground elevation	Altitude du sol	Geländehöhe	Высота местности	Altitud del terreny	地面海拔
 Altura	Height	Hauteur	Höhe	Высота	Alçada	高度
@@ -114,6 +126,7 @@ Altura de los puntos	Height of the points	Hauteur des points	Höhe der Punkte	В
 Altura del vuelo	Height profile	Profil de hauteur	Höhenverlauf	Профиль высоты	Perfil d’alçada	高度曲线
 altura desconocida	height unknown	altitude inconnue	Höhe unbekannt	высота неизвестна	alçada desconeguda	高度未知
 Altura fija	Altitude hold	Maintien d’altitude	Höhe halten	Удержание высоты	Alçada fixa	定高
+Altura fuera de ~–7 m	Height outside ~–7 m	Hauteur hors de la plage de ~ à 7 m	Höhe außerhalb von ~–7 m	Высота вне диапазона ~–7 м	Altura fora del marge de ~–7 m	高度超出 ~–7 米范围
 Altura máx.	Max height	Haut. max.	Max. Höhe	Макс. высота	Alçada màx.	最大高度
 Altura máxima	Max height	Hauteur max.	Max. Höhe	Макс. высота	Alçada màxima	最大高度
 Altura máxima 120 m	Maximum height 120 m	Hauteur maximale 120 m	Maximale Höhe 120 m	Максимальная высота 120 м	Alçada màxima 120 m	最大高度 120 m
@@ -122,6 +135,7 @@ Altura sobre el despegue	Height above take-off	Hauteur au-dessus du décollage	H
 Altura sobre el mar	Height above sea level	Altitude	Höhe über dem Meer	Высота над морем	Alçada sobre el mar	海拔高度
 Altura, batería, posición y enlace de cada vuelo, en este equipo. Con ELRS no se guarda la altura.	Height, battery, position and link of every flight, on this computer. With ELRS, height is not saved.	Hauteur, batterie, position et liaison de chaque vol, sur cet ordinateur. Avec ELRS, la hauteur n’est pas enregistrée.	Höhe, Akku, Position und Verbindung jedes Flugs, auf diesem Computer. Mit ELRS wird die Höhe nicht gespeichert.	Высота, заряд, положение и связь каждого полёта на этом компьютере. С ELRS высота не сохраняется.	Alçada, bateria, posició i enllaç de cada vol, en aquest equip. Amb ELRS no es desa l’alçada.	每次飞行的高度、电量、位置和连接，保存在本机。使用 ELRS 时不保存高度。
 Altura, velocidad, batería y retraso sobre el vídeo. Sin posiciones	Height, speed, battery and delay over the video. No positions	Hauteur, vitesse, batterie et retard sur la vidéo. Sans positions	Höhe, Tempo, Akku und Verzögerung im Video. Ohne Positionen	Высота, скорость, заряд и задержка поверх видео. Без координат	Alçada, velocitat, bateria i retard sobre el vídeo. Sense posicions	视频上的高度、速度、电量和延迟。不含位置
+Aléjate un poco	Back away a little	Éloignez-vous un peu	Etwas Abstand gewinnen	Отлетите чуть дальше	Allunya-te’n una mica	再退远一点
 Analiza el vídeo aquí, sin enviarlo a nadie. Puede equivocarse.	Analyses video here and sends it to no one. It can be wrong.	Analyse la vidéo ici, sans l’envoyer à personne. Elle peut se tromper.	Analysiert das Video hier und sendet es an niemanden. Kann sich irren.	Видео анализируется здесь и никуда не отправляется. Возможны ошибки.	Analitza el vídeo aquí, sense enviar-lo a ningú. Es pot equivocar.	视频仅在本机分析，不发送给任何人。结果可能有误。
 Analizando	Analysing	Analyse en cours	Analysiert	Идёт анализ	S’està analitzant	正在分析
 Analizando la foto…	Analysing the photo…	Analyse de la photo…	Foto wird ausgewertet…	Анализ снимка…	S’està analitzant la foto…	正在分析影像…
@@ -137,6 +151,9 @@ Animales en la imagen de una cámara térmica.	Animals in a thermal camera pictu
 Animales, personas y vehículos, con un modelo más grande.	Animals, people and vehicles, with a bigger model.	Animaux, personnes et véhicules, avec un modèle plus grand.	Tiere, Personen und Fahrzeuge, mit größerem Modell.	Животные, люди и транспорт, модель крупнее.	Animals, persones i vehicles, amb un model més gran.	动物、人员和车辆，模型更大。
 Animales, personas y vehículos. Nace para fotos de cámaras trampa.	Animals, people and vehicles. Made for camera-trap photos.	Animaux, personnes et véhicules. Conçu pour les pièges photographiques.	Tiere, Personen und Fahrzeuge. Für Fotofallen entwickelt.	Животные, люди и транспорт. Создана для фотоловушек.	Animals, persones i vehicles. Pensat per a fotos de càmeres parany.	动物、人员和车辆。原为红外相机照片设计。
 Anotaciones de ejemplo sobre el claro.	Sample notes over the clearing.	Annotations d’exemple sur la clairière.	Beispielmarkierungen auf der Lichtung.	Примеры пометок на поляне.	Anotacions d’exemple sobre la clariana.	在林间空地上显示示例标注。
+Anotación manual. Se borra al sumar un ciclo.	Manual entry. Cleared when you add a cycle.	Saisie manuelle. Effacée à l’ajout d’un cycle.	Manueller Eintrag. Wird beim nächsten Zyklus gelöscht.	Ручная отметка. Сбрасывается при добавлении цикла.	Anotació manual. S’esborra en sumar un cicle.	手动记录。增加循环次数时会清除。
+Anotar carga	Log charge	Noter la charge	Ladestand notieren	Указать заряд	Anota la càrrega	记录电量
+Anotaste una carga baja en reposo. Revisa la batería.	You logged low charge at rest. Check the battery.	Vous avez noté une charge faible au repos. Vérifiez la batterie.	Niedriger Ladestand in Ruhe vermerkt. Prüfe den Akku.	Вы отметили низкий заряд в покое. Проверьте аккумулятор.	Has anotat una càrrega baixa en repòs. Revisa la bateria.	你记录的静置电量较低。请检查电池。
 Antes traza una ruta en Planificar	First draw a route in Plan	Tracez d’abord un itinéraire dans Planifier	Zuerst unter Planen eine Route zeichnen	Сначала проложите маршрут в разделе «План»	Primer traça una ruta a Planificar	请先在“规划”中绘制航线
 Antiguo	Stale	Ancien	Veraltet	Устарело	Antic	过期
 Apaga el dron, enciéndelo y vuelve a intentarlo	Turn the drone off and on, then try again	Éteignez puis rallumez le drone et réessayez	Schalte die Drohne aus und wieder ein und versuche es erneut	Выключите и включите дрон, затем повторите попытку	Apaga el dron, encén-lo i torna-ho a provar	请关闭并重新打开无人机后再试
@@ -182,9 +199,14 @@ Aterriza y para los motores antes de cambiar de control	Land and stop the motors
 Aterriza ya.	Land now.	Atterrissez maintenant.	Jetzt landen.	Садитесь немедленно.	Aterra ja.	立即降落。
 Aterrizado	Landed	Atterri	Gelandet	Посадка завершена	Aterrat	已降落
 Aterrizado fuera del radio límite	Landed outside the radius limit	Atterri hors du rayon limite	Außerhalb des Radiuslimits gelandet	Посадка за пределами допустимого радиуса	Aterrat fora del radi límit	在半径限制外降落
+Aterrizado · Motores parados	Landed · Motors stopped	Au sol · Moteurs arrêtés	Gelandet · Motoren aus	Посадка завершена · Моторы остановлены	Aterrat · Motors aturats	已降落 · 电机已停止
+Aterrizaje automático	Automatic landing	Atterrissage automatique	Automatische Landung	Автоматическая посадка	Aterratge automàtic	自动降落
 Aterrizaje cancelado	Landing cancelled	Atterrissage annulé	Landung abgebrochen	Посадка отменена	Aterratge cancel·lat	降落已取消
+Aterrizaje de precisión	Precision landing	Atterrissage de précision	Präzisionslandung	Точная посадка	Aterratge de precisió	精准降落
 Aterrizando	Landing	Atterrissage	Landung	Посадка	Aterrant	正在降落
 Aterrizando ya	Landing now	Atterrissage immédiat	Landet jetzt	Идёт срочная посадка	Aterrant ja	正在立即降落
+Aterrizando · Batería baja	Landing · Low battery	Atterrissage · Batterie faible	Landung · Akku schwach	Посадка · Низкий заряд	Aterrant · Bateria baixa	降落中 · 电量低
+Aterrizando · Fuera de la geocerca	Landing · Outside the geofence	Atterrissage · Hors du géorepérage	Landung · Außerhalb des Geofence	Посадка · За пределами геозоны	Aterrant · Fora de la geotanca	降落中 · 已越过电子围栏
 Aterrizar	Land	Atterrir	Landen	Посадка	Aterra	降落
 aterrizar	land	atterrir	landen	посадка	aterrar	降落
 Aterrizar al llegar a	Land on reaching	Atterrir à partir de	Landen bei Erreichen von	Садиться при	Aterra en arribar a	降落电量
@@ -196,7 +218,9 @@ atrás	back	en arrière	nach hinten	назад	enrere	向后
 Autopilot	Autopilot	Autopilot	Autopilot	Autopilot	Autopilot	Autopilot
 Autopilot no envía órdenes al equipo conectado.	Autopilot sends no commands to the connected device.	Autopilot n’envoie aucune commande à l’appareil connecté.	Autopilot sendet keine Befehle an das verbundene Gerät.	Autopilot не отправляет команды подключённому устройству.	Autopilot no envia ordres a l’equip connectat.	Autopilot 不向已连接的设备发送指令。
 Autorización denegada en la web	Authorisation denied on the website	Autorisation refusée sur le site	Autorisierung auf der Website abgelehnt	Авторизация отклонена на сайте	Autorització denegada al web	网页上的授权被拒绝
+Avanza	Fly forward	Avancez	Vorwärts fliegen	Летите вперёд	Avança	向前飞
 Avanza 4 m al norte	Go 4 m north	Allez 4 m au nord	4 m nach Norden	4 м вперёд на север	Avança 4 m al nord	向北4米
+Avanza a 4–12 m del caminante y mantenlo en plano al menos un 65 % del tiempo.	Follow 4–12 m from the walker and keep them in frame for at least 65% of the time.	Suivez le marcheur à 4–12 m et gardez-le dans le cadre au moins 65 % du temps.	Folge dem Spaziergänger mit 4–12 m Abstand und halte ihn mindestens 65 % der Zeit im Bild.	Следуйте за пешеходом на расстоянии 4–12 м и держите его в кадре не менее 65 % времени.	Segueix el caminant a 4–12 m i mantén-lo en pla almenys un 65 % del temps.	与行人保持 4–12 米距离，至少 65% 的时间让行人留在画面内。
 Aves europeas	European birds	Oiseaux d’Europe	Europäische Vögel	Птицы Европы	Ocells europeus	欧洲鸟类
 Aviones cerca: ~	Aircraft nearby: ~	Aéronefs à proximité : ~	Flugzeuge in der Nähe: ~	Самолётов рядом: ~	Avions a prop: ~	附近航空器：~
 Aviones simulados, sin red	Simulated aircraft, no network	Aéronefs simulés, sans réseau	Simulierte Flugzeuge, ohne Netz	Имитация самолётов, без сети	Avions simulats, sense xarxa	模拟航空器，不联网
@@ -227,10 +251,11 @@ Aún no se ha copiado nada desde que abriste Cometa	Nothing copied yet since you
 Aún no tiene punto de casa	It has no home point yet	Il n’a pas encore de point de départ	Es gibt noch keinen Startpunkt	Домашней точки ещё нет	Encara no té punt d’inici	还没有返航点
 Aún se está guardando la grabación anterior	The previous recording is still being saved	L’enregistrement précédent est encore en cours de sauvegarde	Die vorherige Aufnahme wird noch gespeichert	Предыдущая запись ещё сохраняется	Encara s’està desant la gravació anterior	上一段录像仍在保存中
 Aún sin rescate por GPS	GPS rescue not ready yet	Secours GPS pas encore prêt	GPS-Rettung noch nicht bereit	GPS-спасение ещё не готово	Encara sense rescat per GPS	GPS 救援尚未就绪
-B aterriza	B lands	B atterrit	B: landen	B — посадка	B aterra	B 降落
 Baja	Low	Basse	Niedrig	Низкое	Baixa	低
 Baja a menos de ~ m.	Descend below ~ m.	Descendez sous ~ m.	Sinke auf unter ~ m.	Снизьтесь ниже ~ м.	Baixa a menys de ~ m.	请下降到 ~ 米以下。
 Baja el morro (unos 25°).	Pitch the nose down (about 25°).	Baissez le nez (env. 25°).	Senke die Nase ab (ca. 25°).	Опустите нос (около 25°).	Baixa el morro (uns 25°).	下俯机头（约 25°）。
+Baja si anotas menos de ~ V en reposo	Low if you log under ~ V at rest	Faible si vous notez moins de ~ V au repos	Niedrig, wenn du in Ruhe unter ~ V notierst	Низкий заряд, если вы отмечаете меньше ~ В в покое	Baixa si anotes menys de ~ V en repòs	静置读数低于 ~ V 视为低电量
+Baja un poco	Descend a little	Descendez un peu	Etwas sinken	Снизьтесь немного	Baixa una mica	稍微下降
 Bajar el morro	Lower the nose	Baisser le nez	Nase senken	Опустить нос	Abaixa el morro	压低机头
 Bajar la cámara	Tilt camera down	Baisser la caméra	Kamera senken	Камера вниз	Abaixa la càmera	相机下俯
 Bajar si se sale	Descend if it leaves	Descendre en cas de sortie	Beim Verlassen sinken	Снижаться при выходе	Baixa si en surt	越界时下降
@@ -242,12 +267,15 @@ Bandera desconocida para esta versión de Betaflight.	Unknown flag for this Beta
 Banderas de armado	Arming flags	Drapeaux d’armement	Scharfschalt-Flags	Флаги взвода	Banderes d’armat	解锁标志
 Batería	Battery	Batterie	Akku	Батарея	Bateria	电池
 Batería agotada	Battery empty	Batterie vide	Akku leer	Батарея разряжена	Bateria esgotada	电池耗尽
+Batería agotada · Aterrizando ya	Battery depleted · Landing now	Batterie vide · Atterrissage immédiat	Akku leer · Sofortige Landung	Аккумулятор разряжен · Немедленная посадка	Bateria esgotada · Aterrant ara	电量耗尽 · 立即降落
 Batería ahora: ~	Battery now: ~	Batterie actuelle : ~	Akku jetzt: ~	Заряд сейчас: ~	Bateria ara: ~	当前电量：~
 Batería al ~ %	Battery at ~ %	Batterie à ~ %	Akku bei ~ %	Заряд ~ %	Bateria al ~ %	电量 ~ %
 Batería baja	Low battery	Batterie faible	Akku schwach	Низкий заряд	Bateria baixa	电量低
 batería baja reserva	low battery reserve	batterie faible réserve	Akku schwach Reserve	низкий заряд резерв	bateria baixa reserva	低电量 储备
 Batería baja y pérdida de enlace.	Low battery and lost link.	Batterie faible et perte de liaison.	Schwacher Akku und Verbindungsverlust.	Низкий заряд и потеря связи.	Bateria baixa i pèrdua d’enllaç.	低电量和连接丢失。
+Batería baja · 3,45 V	Low battery · 3.45 V	Batterie faible · 3,45 V	Akku schwach · 3,45 V	Низкий заряд · 3,45 В	Bateria baixa · 3,45 V	电量低 · 3.45 V
 Batería baja.	Battery low.	Batterie faible.	Akku schwach.	Низкий заряд батареи.	Bateria baixa.	电量低。
+Batería crítica · 3,30 V	Battery critical · 3.30 V	Batterie critique · 3,30 V	Akku kritisch · 3,30 V	Критический заряд · 3,30 В	Bateria crítica · 3,30 V	电量极低 · 3.30 V
 Batería muy baja	Battery very low	Batterie très faible	Akku sehr schwach	Батарея сильно разряжена	Bateria molt baixa	电池电量过低
 Batería mínima	Lowest battery	Batterie min.	Akku min.	Мин. заряд	Bateria mínima	最低电量
 Batería no lista	Battery not ready	Batterie pas prête	Akku nicht bereit	Батарея не готова	Bateria no a punt	电池未就绪
@@ -287,6 +315,8 @@ botones calibrar prueba	buttons calibrate test	boutons calibrer essai	Tasten kal
 Bucle de control y carga normales.	Control loop and load are normal.	Boucle de contrôle et charge normales.	Regelschleife und Last normal.	Цикл управления и нагрузка в норме.	Bucle de control i càrrega normals.	控制周期和占用正常。
 Busardo calzado	Rough-legged buzzard	Buse pattue	Raufußbussard	Мохноногий канюк	Aligot calçat	毛脚鵟
 Busardo colirrojo	Red tailed hawk	Buse à queue rousse	Rotschwanzbussard	Краснохвостый сарыч	Aligot cua-roig	红尾鵟
+Busca la encina	Find the oak	Repérez le chêne vert	Steineiche finden	Найдите дуб	Busca l’alzina	找到那棵橡树
+Busca un hueco entre las ramas	Find a gap in the branches	Cherchez une trouée entre les branches	Lücke zwischen den Ästen suchen	Найдите просвет между ветками	Busca un forat entre les branques	找一处树枝间的空隙
 Buscando	Scanning	Recherche	Suche	Поиск	Cercant	搜索中
 Buscando capturadoras	Looking for capture cards	Recherche de cartes de capture	Capture-Karten werden gesucht	Поиск карт захвата	Cercant capturadores	正在查找采集卡
 Buscando el programa que recibe	Looking for the receiving program	Recherche du programme récepteur	Empfangsprogramm wird gesucht	Поиск принимающей программы	Cercant el programa que rep	正在查找接收程序
@@ -332,9 +362,11 @@ Camachuelo común	Eurasian bullfinch	Bouvreuil pivoine	Gimpel	Обыкновен
 Cambia el filtro o la búsqueda.	Change the filter or the search.	Changez le filtre ou la recherche.	Ändere Filter oder Suche.	Измените фильтр или поиск.	Canvia el filtre o la cerca.	请更改筛选条件或搜索词。
 Cambiando los archivos	Changing the files	Modification des fichiers	Dateien werden geändert	Изменение файлов	S’estan canviant els fitxers	正在更改文件
 Cambiar	Change	Changer	Ändern	Изменить	Canvia	更改
+Cambiar de escenario termina el intento.	Switching locations ends this attempt.	Changer de lieu met fin à cet essai.	Ein Ortswechsel beendet diesen Versuch.	При смене места попытка завершится.	Canviar d’escenari posa fi a l’intent.	切换场景会结束本次尝试。
 Cambiar de plan	Change plan	Changer de plan	Plan wechseln	Сменить план	Canvia de pla	切换计划
 Cambiar el vídeo grande por el pequeño	Swap the large and small video	Permuter la grande et la petite vidéo	Großes und kleines Video tauschen	Поменять большое и малое видео	Intercanvia el vídeo gran i el petit	交换大小画面
 Cambios sin guardar	Unsaved changes	Modifications non enregistrées	Nicht gespeichert	Не сохранено	Canvis sense desar	有未保存的更改
+Caminante	Walker	Marcheur	Spaziergänger	Пешеход	Caminant	行人
 Campo de visión	Field of view	Champ de vision	Sichtfeld	Угол обзора	Camp de visió	视场角
 Canal de armado	Arm channel	Canal d’armement	Scharfschaltkanal	Канал взвода	Canal d’armat	解锁通道
 Canales del receptor	Receiver channels	Canaux du récepteur	Empfängerkanäle	Каналы приёмника	Canals del receptor	接收机通道
@@ -355,6 +387,8 @@ Capturadora perdida	Capture card lost	Carte de capture perdue	Capture-Karte verl
 Carbonero común	Great tit	Mésange charbonnière	Kohlmeise	Большая синица	Mallerenga carbonera	大山雀
 Carga antes de volar.	Charge before flying.	Chargez avant de voler.	Vor dem Flug laden.	Зарядите перед полётом.	Carrega abans de volar.	飞行前请充电。
 Carga del procesador	Processor load	Charge du processeur	Prozessorlast	Загрузка процессора	Càrrega del processador	处理器负载
+Carga en reposo	Charge at rest	Charge au repos	Ladestand in Ruhe	Заряд в покое	Càrrega en repòs	静置电量
+Carga en reposo de ~	Charge at rest for ~	Charge au repos de ~	Ladestand in Ruhe für ~	Заряд в покое для ~	Càrrega en repòs de ~	~ 的静置电量
 Cargando	Loading	Chargement	Wird geladen	Загрузка	Carregant	正在加载
 Cargando el vídeo…	Loading the video…	Chargement de la vidéo…	Video wird geladen…	Загружаем видео…	S’està carregant el vídeo…	正在加载视频…
 Cargando…	Loading…	Chargement…	Laden…	Загрузка…	Carregant…	正在加载…
@@ -467,6 +501,7 @@ Con ELRS no hay despegue automático	There is no automatic take-off with ELRS	Pa
 Con ELRS no hay límites automáticos	No automatic limits with ELRS	Pas de limites automatiques avec ELRS	Mit ELRS gibt es keine automatischen Grenzen	С ELRS нет автоматических ограничений	Amb ELRS no hi ha límits automàtics	使用 ELRS 时没有自动限制
 Con ELRS se vuela con el mando	ELRS flies with the controller	En ELRS, on pilote à la manette	Mit ELRS fliegst du per Controller	С ELRS управляют геймпадом	Amb ELRS es vola amb el comandament	ELRS 使用手柄飞行
 Con ELRS, el gas se queda donde está al centrar la palanca: la altura la llevas tú.	With ELRS, the throttle stays where it is when you centre the stick: you hold the height.	Avec ELRS, les gaz restent où ils sont quand vous recentrez le manche : c’est vous qui tenez la hauteur.	Mit ELRS bleibt das Gas beim Zentrieren des Sticks, wo es ist: Die Höhe hältst du selbst.	С ELRS газ остаётся прежним, когда стик возвращается в центр: высоту держите вы.	Amb ELRS, el gas es queda on és en centrar la palanca: l’alçada la portes tu.	使用 ELRS 时，摇杆回中后油门保持不变：高度由你控制。
+Con esta geocerca, prueba el aterrizaje de precisión.	Try precision landing within this geofence.	Avec ce géorepérage, essayez l’atterrissage de précision.	Bei diesem Geofence eignet sich die Präzisionslandung.	С такой геозоной попробуйте точную посадку.	Amb aquesta geotanca, prova l’aterratge de precisió.	在当前电子围栏内，请尝试精准降落。
 Con este enlace no hay registro de red, grabación del dron ni CSV.	This link has no network log, drone recording or CSV.	Avec cette liaison : ni journal réseau, ni enregistrement du drone, ni CSV.	Über diese Verbindung gibt es keinen Netzwerkmitschnitt, keine Drohnenaufnahme und kein CSV.	При этой связи нет записи трафика, записи с дрона и CSV.	Amb aquest enllaç no hi ha registre de xarxa, gravació del dron ni CSV.	此连接没有网络记录、机载录像和 CSV。
 Con foto y posición	With photo and position	Avec photo et position	Mit Foto und Position	С фото и координатами	Amb foto i posició	含照片和位置
 Con foto, sin posición	With photo, without position	Avec photo, sans position	Mit Foto, ohne Position	С фото, без координат	Amb foto, sense posició	含照片，无位置
@@ -525,7 +560,10 @@ Consultar el tiempo	Check the weather	Consulter la météo	Wetter abfragen	За�
 Consumo	Current draw	Consommation	Stromverbrauch	Потребление	Consum	耗电
 Consumo alto en reposo.	High idle draw.	Consommation élevée au repos.	Hoher Ruheverbrauch.	Высокое потребление в покое.	Consum alt en repòs.	静止耗电偏高。
 Consumo en reposo normal.	Idle draw is normal.	Consommation au repos normale.	Ruheverbrauch normal.	Потребление в покое в норме.	Consum en repòs normal.	静止耗电正常。
+Contacto	Contact	Contact	Berührung	Касание	Contacte	碰触
+Contacto con un obstáculo	Contact with an obstacle	Contact avec un obstacle	Hindernis berührt	Касание препятствия	Contacte amb un obstacle	碰到障碍物
 Contacto con un árbol	Contact with a tree	Contact avec un arbre	Kontakt mit einem Baum	Контакт с деревом	Contacte amb un arbre	碰到树木
+Contactos	Contacts	Contacts	Berührungen	Касания	Contactes	碰触次数
 Contesta Ollama, en este equipo. No sale nada de él.	Ollama answers, on this computer. Nothing leaves it.	Ollama répond, sur cet ordinateur. Rien n’en sort.	Ollama antwortet auf diesem Computer. Nichts verlässt ihn.	Отвечает Ollama на этом компьютере. Ничего его не покидает.	Contesta Ollama, en aquest equip. No en surt res.	由本机上的 Ollama 回答，任何内容都不会离开本机。
 Continuar	Continue	Continuer	Weiter	Продолжить	Continua	继续
 Control desactivado.	Control is off.	Commande désactivée.	Steuerung aus.	Управление отключено.	Control desactivat.	操控已关闭。
@@ -570,6 +608,7 @@ CRSF se conecta directamente	CRSF is connected directly	CRSF se connecte directe
 Cruce simulado	Simulated crossing	Passage simulé	Simulierter Durchgang	Имитация пересечения	Creuament simulat	模拟穿越
 Cruceta: mover el mapa · B: soltarlo	D-pad: move the map · B: let go	Croix : déplacer la carte · B : la lâcher	Steuerkreuz: Karte bewegen · B: loslassen	Крестовина: двигать карту · B: отпустить	Creueta: moure el mapa · B: deixar-lo anar	方向键：移动地图 · B：松开
 Cruceta: mover · A: poner un vértice · B: salir	D-pad: move · A: place a vertex · B: leave	Croix : déplacer · A : placer un sommet · B : sortir	Steuerkreuz: bewegen · A: Eckpunkt setzen · B: verlassen	Крестовина: двигать · A: вершина · B: выйти	Creueta: moure · A: posar un vèrtex · B: sortir	十字键：移动 · A：放置顶点 · B：退出
+Cruza la puerta, pasa bajo la mesa y vuelve por la estantería.	Fly through the door, under the table and back through the shelves.	Passez la porte, volez sous la table et revenez à travers l’étagère.	Durch die Tür, unter dem Tisch hindurch und durchs Regal zurück.	Пролетите в дверь, под столом и обратно через стеллаж.	Travessa la porta, passa per sota la taula i torna per la prestatgeria.	穿过门，从桌子下方飞过，再从货架间飞回来。
 Cuadrícula de la zona. Flechas para moverte, Intro pone un vértice y Retroceso quita el último	Area grid. Arrows move, Enter places a vertex and Backspace removes the last one	Grille de la zone. Flèches pour bouger, Entrée place un sommet et Retour arrière retire le dernier	Raster der Zone. Pfeiltasten bewegen, Enter setzt einen Eckpunkt, Rücktaste entfernt den letzten	Сетка участка. Стрелки — перемещение, Enter ставит вершину, Backspace убирает последнюю	Quadrícula de la zona. Fletxes per moure’t, Retorn posa un vèrtex i Retrocés treu l’últim	区域网格。方向键移动，回车放置顶点，退格删除最后一个
 Cuando llegue la imagen del dron, aquí verás lo que reconoce la visión.	When the drone picture arrives, you will see here what vision recognises.	Quand l’image du drone arrivera, vous verrez ici ce que la vision reconnaît.	Sobald das Drohnenbild ankommt, siehst du hier, was die Erkennung findet.	Когда появится изображение с дрона, здесь будет видно, что распознаёт зрение.	Quan arribi la imatge del dron, aquí veuràs el que reconeix la visió.	收到无人机画面后，这里会显示视觉识别结果。
 Cubierta forestal	Forest cover	Couvert forestier	Waldbedeckung	Лесной покров	Coberta forestal	森林覆盖
@@ -608,6 +647,7 @@ De lado y adelante	Sideways and forward	De côté et vers l’avant	Seitwärts u
 de ruta	of route	de trajet	Strecke	маршрут	de ruta	航线长度
 De unos metros: u-blox, Septentrio o NovAtel. No se envía nada.	Good to a few metres: u-blox, Septentrio or NovAtel. Nothing is sent.	Précis à quelques mètres : u-blox, Septentrio ou NovAtel. Rien n’est envoyé.	Wenige Meter genau: u-blox, Septentrio oder NovAtel. Nichts wird gesendet.	Точность в несколько метров: u-blox, Septentrio или NovAtel. Ничего не отправляется.	D’uns metres: u-blox, Septentrio o NovAtel. No s’envia res.	精度数米：u-blox、Septentrio 或 NovAtel。不发送任何数据。
 de vuelo	of flight	de vol	Flugzeit	полёта	de vol	飞行时间
+De vuelta a la H	Back at the H	Retour au H	Zurück am H	Возврат к метке H	De nou a la H	已回到 H 标记
 De vuelta al claro	Back in the clearing	De retour dans la clairière	Zurück auf der Lichtung	Снова на поляне	De tornada al clar	已返回林间空地
 Decodificador	Decoder	Décodeur	Decoder	Декодер	Descodificador	解码器
 Decodificados	Decoded	Décodées	Dekodiert	Декодировано	Descodificats	已解码
@@ -615,10 +655,12 @@ Dejar de comprobar	Stop checking	Arrêter la vérification	Prüfung beenden	За
 Dejar de hablar	Stop talking	Arrêter de parler	Sprechen beenden	Закончить говорить	Deixa de parlar	结束说话
 Dejar la prueba	Leave the check	Quitter le test	Test abbrechen	Прервать проверку	Deixa la prova	退出测试
 Dejará de copiar. Lo que ya está en tu cuenta se queda allí y tus vuelos siguen en este equipo.	Copying will stop. What is already in your account stays there, and your flights remain on this computer.	La copie s’arrêtera. Ce qui est déjà sur votre compte y reste et vos vols restent sur cet ordinateur.	Es wird nicht mehr kopiert. Was im Konto liegt, bleibt dort, und deine Flüge bleiben auf diesem Computer.	Копирование прекратится. Что уже в учётной записи, останется там, а полёты — на этом компьютере.	Deixarà de copiar. El que ja és al teu compte s’hi queda i els teus vols continuen en aquest equip.	将停止备份。账户中已有内容会保留，飞行记录仍在本机。
+Del mando a la imagen y vuelta	Input to frame round trip	Aller-retour commande et affichage	Eingabe bis Bildbestätigung	От ввода до подтверждения кадра	Del comandament a la imatge i tornada	输入到绘制确认往返延迟
 Demasiado baja para despegar	Too low to take off	Trop faible pour décoller	Zu niedrig zum Starten	Слишком мало для взлёта	Massa baixa per enlairar-se	电量过低，无法起飞
 Demasiado estrecha. Separa los vértices	Too narrow. Spread the vertices	Trop étroite. Écartez les sommets	Zu schmal. Zieh die Eckpunkte auseinander	Слишком узко. Раздвиньте вершины	Massa estreta. Separa els vèrtexs	太窄了，请拉开顶点
 Demasiado inclinado para armar: ponlo plano.	Tilted too far to arm: set it level.	Trop incliné pour armer : posez-le à plat.	Zu stark geneigt zum Scharfschalten: Stell sie gerade hin.	Слишком большой наклон для взвода: поставьте ровно.	Massa inclinat per armar: posa’l pla.	倾斜过大，无法解锁：请放平。
 Demasiado viento para despegar	Too windy to take off	Trop de vent pour décoller	Zu viel Wind zum Starten	Слишком сильный ветер для взлёта	Massa vent per enlairar-se	风太大，无法起飞
+Demo	Demo	Démo	Demo	Демо	Demo	演示
 demo claro escena	demo clearing scene	démo clairière scène	Demo Lichtung Szene	демо поляна сцена	demo clariana escena	演示 林间空地 场景
 Dentro de su Wi-Fi	On its Wi-Fi	Connecté à son Wi-Fi	Im WLAN der Drohne	В сети Wi-Fi дрона	Dins del seu Wi-Fi	已进入其 Wi-Fi
 Derecha	Right	Droite	Rechts	Правый	Dreta	右
@@ -671,8 +713,10 @@ Desconectando	Disconnecting	Déconnexion	Verbindung wird getrennt	Отключе
 Desconectar	Disconnect	Déconnecter	Trennen	Отключить	Desconnecta	断开
 Descárgalo de nuevo.	Download it again.	Téléchargez-le à nouveau.	Bitte erneut herunterladen.	Скачайте его заново.	Descarrega’l de nou.	请重新下载。
 Desde aquí la maniobra no llega al final	From here the manoeuvre cannot be completed	D’ici, la manœuvre ne peut pas aboutir	Von hier aus lässt sich das Manöver nicht beenden	Отсюда манёвр не выполнить до конца	Des d’aquí la maniobra no arriba al final	从这里无法完成该动作
+Desde tierra	From the ground	Depuis le sol	Vom Boden aus	С земли	Des de terra	地面视角
 Desenchufado: esperando a que vuelva (~ de 8 s)	Unplugged: waiting for it to come back (~ of 8 s)	Débranché : attente de son retour (~ sur 8 s)	Ausgesteckt: Warten auf die Rückkehr (~ von 8 s)	Отключено: ждём возвращения (~ из 8 с)	Desendollat: esperant que torni (~ de 8 s)	已拔出：等待重新连接（~ / 8 秒）
 Deshacer	Undo	Annuler	Rückgängig	Отменить	Desfés	撤销
+Sal del claro y sigue el camino entre las encinas.	Leave the clearing and follow the track through the oaks.	Quittez la clairière et suivez le chemin entre les chênes verts.	Verlasse die Lichtung und folge dem Weg durch die Steineichen.	Покиньте поляну и летите по тропе между дубами.	Surt de la clariana i segueix el camí entre les alzines.	离开林间空地，沿橡树间的小路飞行。
 Despegando	Taking off	Décollage	Start	Взлёт	Enlairant-se	正在起飞
 Despegar	Take off	Décoller	Abheben	Взлёт	Enlaira’t	起飞
 despegar	take off	décoller	abheben	взлёт	enlairar-se	起飞
@@ -680,6 +724,8 @@ Despegar sin GPS	Take off without GPS	Décoller sans GPS	Ohne GPS starten	Взл
 Despegue	Take-off	Décollage	Start	Взлёт	Enlairament	起飞点
 Despegue cancelado	Take-off cancelled	Décollage annulé	Start abgebrochen	Взлёт отменён	Enlairament cancel·lat	起飞已取消
 Despegue, aterrizaje, geocerca, batería baja y pérdida de enlace.	Take-off, landing, geofence, low battery and lost link.	Décollage, atterrissage, géorepérage, batterie faible et perte de liaison.	Start, Landung, Geofence, schwacher Akku und Verbindungsverlust.	Взлёт, посадка, геозона, низкий заряд и потеря связи.	Enlairament, aterratge, geotanca, bateria baixa i pèrdua d’enllaç.	起飞、降落、电子围栏、低电量和连接丢失。
+Desplázate a la derecha	Slide right	Décalez-vous à droite	Seitlich nach rechts fliegen	Сместитесь вправо	Desplaça’t cap a la dreta	向右平移
+Desplázate a la izquierda	Slide left	Décalez-vous à gauche	Seitlich nach links fliegen	Сместитесь влево	Desplaça’t cap a l’esquerra	向左平移
 Desvincular	Unlink	Dissocier	Trennen	Отвязать	Desvincula	解除关联
 Desvincular este equipo	Unlink this computer	Dissocier cet ordinateur	Diesen Computer trennen	Отвязать этот компьютер	Desvincula aquest equip	解除本机绑定
 Detalle	Detail	Détail	Detail	Подробный	Detall	详细
@@ -705,6 +751,7 @@ Dirección sin comprobar: verás la telemetría, sin control.	Unverified address
 Directo simulado	Simulated live	Diffusion simulée	Simulierter Stream	Имитация эфира	Directe simulat	模拟直播
 Dispositivo bloqueado	Device locked	Appareil verrouillé	Gerät gesperrt	Устройство заблокировано	Dispositiu bloquejat	设备已锁定
 Distancia	Distance	Distance	Entfernung	Расстояние	Distància	距离
+Distancia a la H	Distance to the H	Distance au H	Abstand zum H	До H	Distància a la H	距 H 标记
 Distancia media al piloto	Average distance to the pilot	Distance moyenne au pilote	Mittlerer Abstand zum Piloten	Среднее расстояние до пилота	Distància mitjana al pilot	与飞手的平均距离
 Distancia máxima	Maximum distance	Distance maximale	Maximale Entfernung	Максимальная дальность	Distància màxima	最大距离
 Diálogo abierto	Dialog open	Boîte de dialogue ouverte	Dialog geöffnet	Открыто диалоговое окно	Diàleg obert	对话框已打开
@@ -905,6 +952,7 @@ Elige antes una capturadora	Choose a capture card first	Choisissez d’abord une
 Elige el puerto de la radio.	Choose the radio’s port.	Choisissez le port de la radio.	Wähle den Anschluss der Fernsteuerung.	Выберите порт пульта.	Tria el port de la ràdio.	请选择遥控器的端口。
 Elige otro	Choose another one	Choisissez-en un autre	Wähle ein anderes	Выберите другую	Tria’n un altre	请选择其他模型
 Elige otro archivo para conservar el vuelo original.	Choose a different file to keep the original flight.	Choisissez un autre fichier pour conserver le vol d’origine.	Wähle eine andere Datei, um den ursprünglichen Flug zu behalten.	Выберите другой файл, чтобы сохранить исходную запись полёта.	Tria un altre fitxer per conservar el vol original.	请选择其他文件以保留原始飞行记录。
+Elige un dron y vuela con el mando o el teclado.	Choose a drone and fly with a controller or the keyboard.	Choisissez un drone et pilotez à la manette ou au clavier.	Wähle eine Drohne und fliege mit Controller oder Tastatur.	Выберите дрон и управляйте им с геймпада или клавиатуры.	Tria un dron i vola amb el comandament o el teclat.	选择无人机，用手柄或键盘飞行。
 Elige un modelo	Choose a model	Choisissez un modèle	Modell wählen	Выберите модель	Tria un model	选择模型
 Elige un modelo para el asistente.	Choose a model for the assistant.	Choisissez un modèle pour l’assistant.	Wähle ein Modell für den Assistenten.	Выберите модель для ассистента.	Tria un model per a l’assistent.	请为助手选择模型。
 Elige una	Choose one	Choisissez-en une	Bitte wählen	Выберите	Tria’n una	请选择
@@ -936,6 +984,7 @@ Empieza a analizar en cuanto llegue la imagen.	Analysis starts as soon as the pi
 Empieza en tierra. Al centrar el gas se mantiene. No retiene la posición	Starts on the ground. Centred throttle holds. It does not hold position	Démarre au sol. Gaz au centre : maintien. Ne tient pas la position	Startet am Boden. Mittelgas hält. Keine Positionshaltung	Старт с земли. Газ в центре удерживается. Позицию не держит	Comença a terra. Amb el gas al centre s’aguanta. No manté la posició	从地面开始。油门居中时保持，不定点
 En ANGLE progresivo	Progressive ANGLE	ANGLE progressif	ANGLE progressiv	ANGLE с прогрессией	ANGLE progressiu	渐进 ANGLE
 En casa	Home	Arrivé	Am Startpunkt	На домашней точке	A casa	已到达返航点
+En casa · Aterrizando	At home point · Landing	Point de départ atteint · Atterrissage	Am Startpunkt · Landung	На домашней точке · Посадка	A casa · Aterrant	已到返航点 · 降落中
 En curso	In progress	En cours	Läuft	Идёт	En curs	进行中
 En directo	Live	En direct	Live	В эфире	En directe	实时
 En el simulador	In the simulator	Dans le simulateur	Im Simulator	В симуляторе	Al simulador	模拟器中
@@ -957,6 +1006,7 @@ En la grabación	In the recording	Dans l’enregistrement	In der Aufnahme	В з�
 En los menús	In menus	Dans les menus	In den Menüs	В меню	Als menús	菜单中
 En marcha.	Running.	En cours.	Läuft.	Запущено.	En marxa.	运行中。
 En pausa	Paused	En pause	Pause	Пауза	En pausa	已暂停
+En plano	In frame	Dans le cadre	Im Bild	В кадре	En pla	入镜比例
 en tierra	on the ground	au sol	am Boden	на земле	a terra	在地面
 En un Mac puede que las teclas F pidan mantener la tecla fn.	On a Mac the F keys may need the fn key held.	Sur un Mac, les touches F peuvent demander de maintenir la touche fn.	Auf einem Mac muss für die F-Tasten evtl. die fn-Taste gehalten werden.	На Mac для F-клавиш может потребоваться удерживать fn.	En un Mac potser cal mantenir la tecla fn amb les tecles F.	在 Mac 上，使用 F 键可能需要按住 fn 键。
 En una mesa nivelada, los dos se acercan a 0°: alabeo ~, cabeceo ~.	On a level table both are close to 0°: roll ~, pitch ~.	Sur une table de niveau, les deux sont proches de 0° : roulis ~, tangage ~.	Auf einem ebenen Tisch liegen beide nahe 0°: Rollen ~, Nicken ~.	На ровном столе оба близки к 0°: крен ~, тангаж ~.	En una taula anivellada, tots dos s’acosten a 0°: balanceig ~, capcineig ~.	放在水平桌面上时两者都接近 0°：横滚 ~，俯仰 ~。
@@ -974,6 +1024,7 @@ Enciende el dron y comprueba que está emparejado con esta radio.	Turn the drone
 Enciende el dron y pulsa Conectar	Turn the drone on and press Connect	Allumez le drone et appuyez sur Connecter	Drohne einschalten und Verbinden drücken	Включите дрон и нажмите «Подключить»	Encén el dron i prem Connecta	开启无人机并点击“连接”
 Enciende la emisora	Switch the radio on	Allumez la radiocommande	Schalte die Fernsteuerung ein	Включите аппаратуру	Encén l’emissora	打开遥控器
 encina	holm oak	chêne vert	Steineiche	каменный дуб	alzina	冬青栎
+Encina	Oak	Chêne vert	Steineiche	Дуб	Alzina	橡树
 Enciéndela para buscar en el vídeo.	Turn it on to search the video.	Activez-la pour chercher dans la vidéo.	Einschalten, um das Video zu durchsuchen.	Включите, чтобы искать на видео.	Activa-la per cercar al vídeo.	开启后即可在视频中查找。
 Enciéndelo y acércate	Turn it on and move closer	Allumez-le et rapprochez-vous	Schalte sie ein und geh näher heran	Включите его и подойдите ближе	Encén-lo i acosta-t’hi	请打开无人机并靠近
 Enciéndelo y comprueba la dirección. Conecta solo en cuanto responde.	Switch it on and check the address. It connects by itself as soon as it answers.	Allumez-le et vérifiez l’adresse. La connexion se fait dès qu’il répond.	Schalte es ein und prüfe die Adresse. Die Verbindung kommt von selbst zustande, sobald es antwortet.	Включите его и проверьте адрес. Соединение установится само, как только он ответит.	Engega’l i comprova l’adreça. Es connecta sol quan respon.	请打开飞行器并检查地址。收到应答后会自动连接。
@@ -991,8 +1042,11 @@ Enlace perdido	Link lost	Liaison perdue	Verbindung verloren	Связь поте�
 Enlace recuperado	Link restored	Liaison rétablie	Verbindung wiederhergestellt	Связь восстановлена	Enllaç recuperat	连接已恢复
 Enlazado	Linked	Relié	Verbunden	Связь есть	Enllaçat	已连接
 Ensayando	Rehearsing	Répétition en cours	Probelauf läuft	Идёт репетиция	Assajant	演练中
+Ensayar desde ~	Practice from ~	Reprendre à ~	Üben ab ~	Тренировка с ~	Assaja des de ~	从 ~ 开始练习
+Ensayar el tramo	Practise this section	Travailler ce passage	Abschnitt üben	Отработать участок	Assaja el tram	练习此段
 Ensayo	Rehearsal	Répétition	Probelauf	Репетиция	Assaig	演练
 Ensayo terminado	Rehearsal over	Répétition terminée	Probelauf beendet	Репетиция окончена	Assaig acabat	演练已结束
+Ensayo · No cambia tus marcas.	Practice · Your records stay unchanged.	Entraînement · Vos résultats restent inchangés.	Übung · Deine Bestwerte bleiben unverändert.	Тренировка · Результаты не меняются.	Assaig · No canvia les teves marques.	练习 · 不影响你的成绩。
 Enseñando a ~	Teaching ~	Apprentissage de ~	~ wird angelernt	Обучение: ~	Ensenyant ~	正在学习 ~
 Enseñarle mi mando	Teach it my controller	Lui apprendre ma manette	Meinen Controller anlernen	Обучить моему геймпаду	Ensenya-li el meu comandament	教 Cometa 认识我的手柄
 Entendiendo lo que has dicho…	Working out what you said…	Transcription de vos paroles…	Verstehe, was du gesagt hast…	Распознаю сказанное…	Entenent el que has dit…	正在识别你说的话…
@@ -1030,6 +1084,7 @@ Esa pregunta lleva una cifra demasiado precisa para enviarla. Escríbela sin coo
 Esa pregunta necesita un proveedor de IA	That question needs an AI provider	Cette question demande un fournisseur d’IA	Für diese Frage braucht es einen KI-Anbieter	Для этого вопроса нужен поставщик ИИ	Aquesta pregunta necessita un proveïdor d’IA	这个问题需要 AI 服务商
 ESC y DShot	ESC and DShot	ESC et DShot	ESC und DShot	ESC и DShot	ESC i DShot	电调和 DShot
 Escanéalo con la cámara, o abre la dirección y escribe	Scan it with the camera, or open the address and type	Scannez-le avec l’appareil photo, ou ouvrez l’adresse et saisissez	Mit der Kamera scannen oder die Adresse öffnen und eingeben	Отсканируйте камерой или откройте адрес и введите	Escaneja’l amb la càmera, o obre l’adreça i escriu	用相机扫描，或打开网址后输入
+Escenario	Location	Décor	Umgebung	Место полёта	Escenari	场景
 Escribe dos números, como 40.4168, -3.7038	Type two numbers, like 40.4168, -3.7038	Saisissez deux nombres, comme 40.4168, -3.7038	Zwei Zahlen eingeben, etwa 40.4168, -3.7038	Введите два числа, например 40.4168, -3.7038	Escriu dos números, com 40.4168, -3.7038	请输入两个数字，如 40.4168, -3.7038
 Escribe el nombre y la clave de su Wi-Fi, o conecta por Bluetooth	Enter the name and password of its Wi-Fi, or connect over Bluetooth	Saisissez le nom et le mot de passe de son Wi-Fi, ou connectez-vous en Bluetooth	Gib Name und Passwort des WLANs ein oder verbinde dich per Bluetooth	Введите имя и пароль его Wi-Fi или подключитесь по Bluetooth	Escriu el nom i la clau del seu Wi-Fi, o connecta per Bluetooth	请输入其 Wi-Fi 名称和密码，或通过蓝牙连接
 Escribe su nombre o elige de la lista	Type its name or pick from the list	Saisissez son nom ou choisissez dans la liste	Namen eingeben oder aus der Liste wählen	Введите название или выберите из списка	Escriu-ne el nom o tria de la llista	输入名称或从列表中选择
@@ -1152,6 +1207,7 @@ Falta la clave del proveedor	The provider’s key is missing	La clé du fourniss
 Falta relieve en parte de la ruta: ahí no se comprueba	Relief is missing for part of the route: it is not checked there	Relief manquant sur une partie : non vérifié à cet endroit	Für einen Teil fehlt Relief: dort wird nicht geprüft	На части маршрута нет рельефа: там не проверяется	Falta relleu en part de la ruta: allà no es comprova	部分航线缺少地形：该处未核对
 Falta un modelo	Model needed	Modèle requis	Modell fehlt	Нужна модель	Cal un model	需要模型
 Falta una posición: elige cómo obtenerla arriba	A position is needed: choose how to get it above	Il faut une position : choisissez la méthode ci-dessus	Es fehlt eine Position: oben eine Quelle wählen	Нужна позиция: выберите источник выше	Falta una posició: tria com obtenir-la a dalt	缺少位置：请在上方选择获取方式
+Faltaba un tramo	Section unfinished	Parcours incomplet	Abschnitt fehlt	Участок не пройден	Faltava un tram	尚有一段未完成
 Faltan canales RC principales.	Main RC channels are missing.	Les canaux RC principaux manquent.	Haupt-RC-Kanäle fehlen.	Отсутствуют основные каналы RC.	Falten canals RC principals.	缺少主 RC 通道。
 Faltan datos del emparejamiento	Pairing data is missing	Des données d’appairage manquent	Kopplungsdaten fehlen	Не хватает данных сопряжения	Falten dades de l’aparellament	缺少配对数据
 Faltan muestras: deja el dron quieto unos segundos.	Not enough samples: keep the drone still for a few seconds.	Échantillons insuffisants : laissez le drone immobile quelques secondes.	Zu wenige Messwerte: Lass die Drohne ein paar Sekunden ruhig liegen.	Мало данных: оставьте дрон неподвижным на несколько секунд.	Falten mostres: deixa el dron quiet uns segons.	样本不足：请保持无人机静止几秒。
@@ -1180,6 +1236,10 @@ Foto siguiente	Next photo	Photo suivante	Nächstes Foto	Следующее фо�
 Foto · elegir	Photo · select	Photo · choisir	Foto · wählen	Фото · выбрать	Foto · tria	拍照 · 选择
 Fotos	Photos	Photos	Fotos	Фото	Fotos	照片
 Frailecillo atlántico	Atlantic puffin	Macareux moine	Papageitaucher	Атлантический тупик	Fraret atlàntic	北极海鹦
+Frena antes del obstáculo. Repasa el punto de contacto.	Brake before the obstacle. Review the point of impact.	Freinez avant l’obstacle. Revoyez le point d’impact.	Bremse vor dem Hindernis. Sieh dir den Aufprallpunkt an.	Тормозите перед препятствием. Посмотрите место столкновения.	Frena abans de l’obstacle. Repassa el punt de contacte.	在障碍物前减速。回看碰撞位置。
+Frena antes. Aterriza a ~ del centro como máximo.	Brake earlier. Land within ~ of the centre.	Freinez plus tôt. Posez-vous à ~ du centre au maximum.	Bremse früher. Lande höchstens ~ von der Mitte entfernt.	Тормозите раньше. Садитесь не дальше ~ от центра.	Frena abans. Aterra a ~ del centre com a màxim.	提前减速。在距中心 ~ 以内着陆。
+Frena y aterriza con L	Brake and land with L	Freinez et atterrissez avec L	Bremse und lande mit L	Затормозите и садитесь клавишей L	Frena i aterra amb L	减速后按 L 降落
+Frena y aterriza con B	Brake and land with B	Freinez et atterrissez avec B	Bremse und lande mit B	Затормозите и садитесь кнопкой B	Frena i aterra amb B	减速后按 B 降落
 Fuego	Fire	Feu	Feuer	Огонь	Foc	火焰
 fuego	fire	feu	Feuer	огонь	foc	火焰
 Fuego en la imagen de una cámara térmica.	Fire in a thermal camera picture.	Feu sur l’image d’une caméra thermique.	Feuer im Bild einer Wärmebildkamera.	Огонь на изображении тепловизора.	Foc a la imatge d’una càmera tèrmica.	识别热成像画面中的火情。
@@ -1189,6 +1249,10 @@ Fuera de cobertura	Outside coverage	Hors couverture	Außerhalb der Abdeckung	В�
 Fuera de horario	Not active now	Hors horaires	Derzeit nicht aktiv	Сейчас не действует	Fora d’horari	当前时段未生效
 Fuera de la geocerca	Outside the geofence	Hors du géorepérage	Außerhalb des Geofence	За пределами геозоны	Fora de la geotanca	已飞出电子围栏
 Fuera de Norteamérica puede poner nombres equivocados.	Outside North America it may give wrong names.	Hors d’Amérique du Nord, les noms peuvent être faux.	Außerhalb Nordamerikas können die Namen falsch sein.	Вне Северной Америки названия могут быть ошибочны.	Fora de Nord-amèrica pot posar noms equivocats.	在北美以外可能给出错误名称。
+Fuera de plano	Out of frame	Hors cadre	Aus dem Bild	Вне кадра	Fora de pla	目标出画
+Fuera del aro	Outside the ring	Hors du cercle	Außerhalb des Rings	Вне круга	Fora de l’anella	落在圈外
+Fuera del margen de 4–12 m	Outside the 4–12 m range	Distance hors de la plage de 4 à 12 m	Abstand außerhalb von 4–12 m	Расстояние вне диапазона 4–12 м	Fora del marge de 4–12 m	距离超出 4–12 米范围
+Fuera del margen de 6–10 m	Outside the 6–10 m range	Distance hors de la plage de 6 à 10 m	Abstand außerhalb von 6–10 m	Расстояние вне диапазона 6–10 м	Fora del marge de 6–10 m	距离超出 6–10 米范围
 Fulmar boreal	Northern fulmar	Fulmar boréal	Eissturmvogel	Глупыш	Fulmar boreal	暴雪鹱
 Gallo de las artemisas	Sage grouse	Tétras des armoises	Beifußhuhn	Шалфейный тетерев	Gall de les artemises	艾草松鸡
 ganancia sensibilidad rapidez	gain sensitivity speed	gain sensibilité vitesse	Verstärkung Empfindlichkeit Tempo	усиление чувствительность скорость	guany sensibilitat rapidesa	增益 灵敏度 速度
@@ -1207,6 +1271,8 @@ Geocerca	Geofence	Géorepérage	Geofence	Геозона	Geotanca	电子围栏
 geocerca aterrizar	geofence land	géorepérage atterrir	Geofence landen	геозона посадка	geotanca aterrar	电子围栏 降落
 geocerca radio límite	geofence radius limit	géorepérage rayon limite	Geofence Radius Grenze	геозона радиус предел	geotanca radi límit	电子围栏 半径 限制
 geocerca techo límite	geofence ceiling limit	géorepérage plafond limite	Geofence Decke Grenze	геозона потолок предел	geotanca sostre límit	电子围栏 限高 限制
+Gira a la derecha	Turn right	Tournez à droite	Nach rechts drehen	Поверните вправо	Gira a la dreta	向右转
+Gira a la izquierda	Turn left	Tournez à gauche	Nach links drehen	Поверните влево	Gira a l’esquerra	向左转
 Gira el dron en sentido antihorario (unos 30°).	Rotate the drone counter-clockwise (about 30°).	Tournez le drone dans le sens antihoraire (env. 30°).	Drehe die Drohne gegen den Uhrzeigersinn (ca. 30°).	Поверните дрон против часовой стрелки (около 30°).	Gira el dron en sentit antihorari (uns 30°).	逆时针转动无人机（约 30°）。
 Gira el dron en sentido horario (unos 30°).	Rotate the drone clockwise (about 30°).	Tournez le drone dans le sens horaire (env. 30°).	Drehe die Drohne im Uhrzeigersinn (ca. 30°).	Поверните дрон по часовой стрелке (около 30°).	Gira el dron en sentit horari (uns 30°).	顺时针转动无人机（约 30°）。
 Girar a la derecha	Turn to the right	Tourner à droite	Nach rechts drehen	Поворот вправо	Gira a la dreta	向右旋转
@@ -1314,6 +1380,7 @@ humo	smoke	fumée	Rauch	дым	fum	烟雾
 Humo forestal	Wildfire smoke	Fumée en forêt	Waldbrandrauch	Лесной дым	Fum forestal	林火烟雾
 Humo y llamas en el vídeo en color.	Smoke and flames in colour video.	Fumée et flammes en vidéo couleur.	Rauch und Flammen im Farbvideo.	Дым и пламя на цветном видео.	Fum i flames al vídeo en color.	识别彩色视频中的烟雾和火焰。
 Humo, con un modelo pequeño.	Smoke, with a small model.	Fumée, avec un petit modèle.	Rauch, mit kleinem Modell.	Дым, небольшая модель.	Fum, amb un model petit.	识别烟雾，模型较小。
+Hélices y aire	Propellers and air	Hélices et air	Propeller und Luft	Винты и воздух	Hèlixs i aire	螺旋桨和气流声
 IA proveedor clave modelo voz micrófono F12	AI provider key model voice microphone F12	IA fournisseur clé modèle voix micro F12	KI Anbieter Schlüssel Modell Sprache Mikrofon F12	ИИ провайдер ключ модель голос микрофон F12	IA proveïdor clau model veu micròfon F12	AI 提供商 密钥 模型 语音 麦克风 F12
 id duplicado en el manifest: ~	ID duplicated in the manifest: ~	id dupliqué dans le manifeste : ~	doppelte id im Manifest: ~	дублирующийся id в манифесте: ~	id duplicat en el manifest: ~	清单中 ID 重复：~
 Idioma	Language	Langue	Sprache	Язык	Idioma	语言
@@ -1330,11 +1397,13 @@ Importar GPX	Import GPX	Importer un GPX	GPX importieren	Импорт GPX	Importa
 Importar un modelo ONNX	Import an ONNX model	Importer un modèle ONNX	ONNX-Modell importieren	Импорт модели ONNX	Importa un model ONNX	导入 ONNX 模型
 IMU iniciando	IMU starting	IMU en démarrage	IMU startet	IMU запускается	IMU iniciant-se	IMU 启动中
 IMU sin calibrar	IMU not calibrated	IMU non calibrée	IMU nicht kalibriert	IMU не откалиброван	IMU sense calibrar	IMU 未校准
+Imágenes nuevas	New frames	Nouvelles images	Neue Bilder	Новые кадры	Imatges noves	新画面
 Imágenes perdidas	Frames lost	Images perdues	Verlorene Bilder	Потеряно кадров	Imatges perdudes	丢失帧数
 Imágenes por segundo	Frames per second	Images par seconde	Bilder pro Sekunde	Кадров в секунду	Imatges per segon	帧率
 imágenes por segundo	pictures per second	images par seconde	Bilder pro Sekunde	кадров в секунду	imatges per segon	帧/秒
 Incendio	Wildfire	Incendie	Waldbrand	Пожар	Incendi	火灾
 Incidencia abierta en el navegador	Issue opened in the browser	Ticket ouvert dans le navigateur	Issue im Browser geöffnet	Обращение открыто в браузере	Incidència oberta al navegador	问题已在浏览器中打开
+Incidentes	Events	Incidents	Ereignisse	События	Incidents	事件
 Inclina el dron a la derecha (unos 25°).	Tilt the drone right (about 25°).	Inclinez le drone vers la droite (env. 25°).	Neige die Drohne nach rechts (ca. 25°).	Наклоните дрон вправо (около 25°).	Inclina el dron cap a la dreta (uns 25°).	向右倾斜无人机（约 25°）。
 Inclina el dron a la izquierda (unos 25°).	Tilt the drone left (about 25°).	Inclinez le drone vers la gauche (env. 25°).	Neige die Drohne nach links (ca. 25°).	Наклоните дрон влево (около 25°).	Inclina el dron cap a l’esquerra (uns 25°).	向左倾斜无人机（约 25°）。
 Inclinación de la cámara	Camera tilt	Inclinaison de la caméra	Kameraneigung	Наклон камеры	Inclinació de la càmera	相机倾角
@@ -1360,6 +1429,7 @@ Instalaciones protegidas	Protected facilities	Installations protégées	Geschüt
 Instalaciones sensibles	Sensitive facilities	Installations sensibles	Sensible Anlagen	Чувствительные объекты	Instal·lacions sensibles	敏感设施
 Instalados	Installed	Installés	Installiert	Установлено	Instal·lats	已安装
 Intentando recuperarlo. La tecla K pide una imagen nueva.	Trying to recover it. The K key asks for a new picture.	Tentative de récupération. La touche K demande une nouvelle image.	Wiederherstellung läuft. Taste K fordert ein neues Bild an.	Восстанавливаем. Клавиша K запрашивает новый кадр.	Intentant recuperar-lo. La tecla K demana una imatge nova.	正在尝试恢复。按 K 键请求新画面。
+Intento anterior	Previous attempt	Essai précédent	Voriger Versuch	Предыдущая попытка	Intent anterior	上次尝试
 Intento ~ de ~	Attempt ~ of ~	Tentative ~ sur ~	Versuch ~ von ~	Попытка ~ из ~	Intent ~ de ~	第 ~ 次尝试（共 ~ 次）
 Intentos	Attempts	Tentatives	Versuche	Попытки	Intents	尝试
 Intercambiar (V)	Swap (V)	Échanger (V)	Tauschen (V)	Сменить (V)	Intercanvia (V)	切换 (V)
@@ -1380,7 +1450,8 @@ Ir a la hoja	Go to the sheet	Aller à la dalle	Zum Kartenblatt	К листу	Ves
 Ir a un instante	Go to a time	Aller à un instant	Zu einem Zeitpunkt springen	Перейти к моменту	Ves a un instant	跳到指定时间
 Izquierda	Left	Gauche	Links	Левый	Esquerra	左
 Jilguero europeo	European goldfinch	Chardonneret élégant	Stieglitz	Щегол	Cadernera	红额金翅雀
-L aterriza	L lands	L atterrit	L: landen	L — посадка	L aterra	L 降落
+L aterriza. Esc: pausa	L lands. Esc: pause	L atterrit. Échap : pause	L: landen. Esc: Pause	L — посадка. Esc — пауза	L aterra. Esc: pausa	L 降落。Esc：暂停
+Esc: pausa	Esc: pause	Échap : pause	Esc: Pause	Esc — пауза	Esc: pausa	Esc：暂停
 L deja el gas al mínimo; para volver a regularlo, centra las palancas y pulsa Iniciar subida.	L holds the throttle at minimum; to control it again, centre the sticks and press Start climb.	L met les gaz au minimum ; pour les régler à nouveau, centrez les manches et appuyez sur Démarrer la montée.	L setzt das Gas auf Minimum; zum Regeln die Sticks zentrieren und Steigflug starten drücken.	L держит газ на минимуме; чтобы снова управлять им, отцентрируйте стики и нажмите «Начать подъём».	L deixa el gas al mínim; per tornar-lo a regular, centra les palanques i prem Inicia la pujada.	按 L 将油门保持在最低；要重新调节，请将摇杆回中并点按“开始爬升”。
 La batería no da datos recientes	The battery gives no recent data	La batterie n’envoie pas de données récentes	Der Akku liefert keine aktuellen Daten	От батареи нет свежих данных	La bateria no dona dades recents	电池没有最新数据
 La caja negra está vacía.	The black box is empty.	La boîte noire est vide.	Die Blackbox ist leer.	Чёрный ящик пуст.	La caixa negra és buida.	黑匣子是空的。
@@ -1452,7 +1523,9 @@ La visión mira 4 imágenes por segundo: avisa hasta medio segundo más tarde.	V
 La visión usa el procesador. Con la tarjeta gráfica suele ir más rápida.	Vision uses the processor. With the graphics card it is usually faster.	La vision utilise le processeur. Avec la carte graphique, elle est généralement plus rapide.	Die Bildanalyse nutzt den Prozessor. Mit der Grafikkarte ist sie meist schneller.	Анализ видео идёт на процессоре. С видеокартой он обычно быстрее.	La visió fa servir el processador. Amb la targeta gràfica sol anar més ràpida.	视觉目前使用处理器。使用显卡通常更快。
 La voz está desactivada en vuelo. En tierra y en el simulador sí puedes usarla.	Voice is off in flight. You can use it on the ground and in the simulator.	La voix est désactivée en vol. Vous pouvez l’utiliser au sol et dans le simulateur.	Sprache ist im Flug ausgeschaltet. Am Boden und im Simulator kannst du sie nutzen.	В полёте голос отключён. На земле и в симуляторе им можно пользоваться.	La veu està desactivada en vol. A terra i al simulador sí que la pots usar.	飞行中语音已关闭。在地面和模拟器中可以使用。
 La voz local está apagada. Actívala aquí si quieres usar el micrófono.	Local voice is off. Turn it on here to use the microphone.	La voix locale est désactivée. Activez-la ici pour utiliser le microphone.	Lokale Sprache ist aus. Hier einschalten, um das Mikrofon zu nutzen.	Локальный голос выключен. Включите его здесь, чтобы использовать микрофон.	La veu local està apagada. Activa-la aquí si vols usar el micròfon.	本地语音已关闭。在此开启后可使用麦克风。
+La vuelta a casa no está disponible en el taller	Return to home is unavailable in the workshop	Le retour au départ est indisponible dans l’atelier	In der Werkstatt ist die Rückkehr zum Startpunkt nicht verfügbar	В мастерской возврат домой недоступен	La tornada a casa no està disponible al taller	车间内无法使用自动返航
 La vuelta a casa puede fallar	The return home may fail	Le retour au point de départ peut échouer	Die Rückkehr zum Startpunkt kann fehlschlagen	Возврат домой может не сработать	La tornada a casa pot fallar	返航可能失败
+La vuelta a la encina	Orbit the oak	Le tour du chêne vert	Rund um die Steineiche	Вокруг дуба	La volta a l’alzina	环绕橡树
 La ~ está instalada. Reinicia para usarla	~ is installed. Restart to use it	La ~ est installée. Redémarrez pour l’utiliser	~ ist installiert. Starte neu, um sie zu nutzen	~ установлена. Перезапустите, чтобы использовать	La ~ està instal·lada. Reinicia per fer-la servir	~ 已安装，重启后生效
 Lado derecho	Right side	Côté droit	Rechte Seite	Правая сторона	Costat dret	右侧
 Lado izquierdo	Left side	Côté gauche	Linke Seite	Левая сторона	Costat esquerre	左侧
@@ -1468,6 +1541,7 @@ Las preguntas van por internet a ~. Puede cobrarte por usarlo.	Questions go over
 Las preguntas y respuestas anteriores	Earlier questions and answers	Les questions et réponses précédentes	Frühere Fragen und Antworten	Прошлые вопросы и ответы	Les preguntes i respostes anteriors	之前的提问和回答
 Las zonas del mapa están apagadas.	Map zones are off.	Les zones de la carte sont désactivées.	Die Kartenzonen sind aus.	Зоны карты выключены.	Les zones del mapa estan apagades.	地图区域已关闭。
 Latitud y longitud	Latitude and longitude	Latitude et longitude	Breite und Länge	Широта и долгота	Latitud i longitud	纬度和经度
+LAVA II 1S · Llena ~ V · Almacenamiento ~ V	LAVA II 1S · Full ~ V · Storage ~ V	LAVA II 1S · Pleine ~ V · Stockage ~ V	LAVA II 1S · Voll ~ V · Lagerung ~ V	LAVA II 1S · Полный заряд ~ В · Хранение ~ В	LAVA II 1S · Plena ~ V · Emmagatzematge ~ V	LAVA II 1S · 满电 ~ V · 存储 ~ V
 Lechuza común	Barn owl	Effraie des clochers	Schleiereule	Сипуха	Òliba	仓鸮
 Lectura	Reading	Lecture	Lesen	Чтение	Lectura	读取
 Lecturas	Readings	Mesures	Messwerte	Показания	Lectures	读数
@@ -1489,8 +1563,11 @@ Llega con retraso: para pilotar, usa las gafas.	It arrives late: to fly, use the
 Llega señal del receptor.	Signal from the receiver.	Le signal du récepteur arrive.	Signal vom Empfänger kommt an.	Сигнал с приёмника есть.	Arriba senyal del receptor.	接收机有信号。
 Llegan canales pero el RSSI es 0.	Channels arrive but RSSI is 0.	Les canaux arrivent mais le RSSI est à 0.	Kanäle kommen an, aber RSSI ist 0.	Каналы приходят, но RSSI равен 0.	Arriben canals però l’RSSI és 0.	收到通道数据，但 RSSI 为 0。
 Llegan datos, pero no son de una radio ELRS	Data arrives, but not from an ELRS radio	Des données arrivent, mais pas d’une radio ELRS	Es kommen Daten an, aber nicht von einer ELRS-Fernsteuerung	Данные приходят, но не от пульта ELRS	Arriben dades, però no són d’una ràdio ELRS	收到数据，但并非来自 ELRS 遥控器
+Llena	Full	Pleine	Voll	Полный заряд	Plena	满电
+Lleva al menos 48 h marcada como llena.	Marked full for at least 48 h.	Marquée pleine depuis au moins 48 h.	Seit mindestens 48 Std. als voll markiert.	Полный заряд отмечен не менее 48 ч назад.	Fa almenys 48 h que està marcada com a plena.	标记为满电已至少 48 小时。
 Lleva ~ de ~ s	~ of ~ s so far	~ s sur ~ écoulées	Bisher ~ von ~ s	Прошло ~ из ~ с	En porta ~ de ~ s	已持续 ~/~ 秒
 Lleva ~ en marcha. Para volver habrá que preparar los datos otra vez.	It has been running for ~. To go again you will have to enter the details again.	Elle dure depuis ~. Pour reprendre, il faudra saisir de nouveau les informations.	Läuft seit ~. Für einen neuen Start musst du die Daten erneut eingeben.	Идёт уже ~. Чтобы начать снова, придётся заново ввести данные.	Porta ~ en marxa. Per tornar-hi caldrà preparar les dades altra vegada.	已进行 ~。再次开始需重新填写信息。
+Llevabas ~° de ~°. Cierra el arco antes de volver.	You flew ~° of ~°. Finish the arc before returning.	Vous avez parcouru ~° sur ~°. Terminez l’arc avant de revenir.	Du hast ~° von ~° geschafft. Schließe den Bogen vor dem Rückflug ab.	Пройдено ~° из ~°. Завершите дугу, прежде чем возвращаться.	Portaves ~° de ~°. Tanca l’arc abans de tornar.	已飞行 ~°，共 ~°。完成圆弧后再返回。
 Llevarse el vuelo	Export the flight	Exporter le vol	Flug exportieren	Экспорт полёта	Exporta el vol	导出飞行
 Lo anterior está guardado	What came before is saved	Ce qui précède est enregistré	Alles davor ist gespeichert	Записанное до этого сохранено	El que hi havia abans està desat	之前的内容已保存
 lo está usando otra aplicación	another application is using it	une autre application l’utilise	eine andere App verwendet es gerade	его использует другое приложение	l’està fent servir una altra aplicació	正被其他应用占用
@@ -1546,6 +1623,7 @@ Manifiesto remoto no válido: ~	Invalid remote manifest: ~	Manifeste distant inv
 Maniobra completada	Manoeuvre completed	Manœuvre terminée	Manöver abgeschlossen	Манёвр завершён	Maniobra completada	动作已完成
 Maniobra detenida	Manoeuvre stopped	Manœuvre arrêtée	Manöver gestoppt	Манёвр остановлен	Maniobra aturada	动作已停止
 Mantenlo pulsado 2-3 s, hasta que parpadeen sus luces. Cometa espera hasta 35 s y sigue sola en cuanto el dron lo confirme.	Hold it for 2-3 s, until its lights blink. Cometa waits up to 35 s and carries on as soon as the drone confirms.	Maintenez-le 2-3 s, jusqu’à ce que ses voyants clignotent. Cometa attend jusqu’à 35 s et continue dès que le drone confirme.	Halte sie 2-3 s gedrückt, bis die Lichter blinken. Cometa wartet bis zu 35 s und macht weiter, sobald die Drohne bestätigt.	Удерживайте 2-3 с, пока не замигают огни. Cometa ждёт до 35 с и продолжит сама, как только дрон подтвердит.	Mantén-lo premut 2-3 s, fins que parpellegin els llums. Cometa espera fins a 35 s i continua sola quan el dron ho confirmi.	按住 2-3 秒，直到指示灯闪烁。Cometa 最多等待 35 秒，无人机确认后会自动继续。
+Mantén al caminante en plano	Keep the walker in frame	Gardez le marcheur dans le cadre	Spaziergänger im Bild halten	Держите пешехода в кадре	Mantén el caminant en pla	让行人留在画面中
 Mantén al menos un modelo seleccionado o apaga Visión	Keep at least one model selected or turn Vision off	Gardez au moins un modèle sélectionné ou éteignez Vision	Mindestens ein Modell ausgewählt lassen oder Bildanalyse ausschalten	Оставьте выбранной хотя бы одну модель или выключите анализ видео	Mantén almenys un model seleccionat o apaga Visió	至少保留一个所选模型，或关闭视觉
 Mantén Aterrizar ya un segundo	Hold Land now for one second	Maintenez Atterrir maintenant une seconde	Halte „Jetzt landen“ eine Sekunde	Удерживайте «Посадить сейчас» одну секунду	Mantén Aterra ja un segon	按住“立即降落”一秒
 Mantén F un segundo para aterrizar ya	Hold F for one second to land now	Maintenez F une seconde pour atterrir maintenant	Halte F eine Sekunde, um jetzt zu landen	Удерживайте F одну секунду, чтобы посадить сейчас	Mantén F un segon per aterrar ja	按住 F 一秒立即降落
@@ -1555,6 +1633,10 @@ Mantén para hablar	Hold to talk	Maintenez pour parler	Zum Sprechen halten	Уд�
 Mantén posición	Hold position	Gardez la position	Position halten	Удерживайте позицию	Mantén la posició	保持位置
 Mantén pulsado el botón del Neo 2-3 s	Hold the Neo’s button for 2-3 s	Maintenez le bouton du Neo 2 à 3 s	Halte die Taste der Neo 2-3 s gedrückt	Удерживайте кнопку Neo 2–3 с	Mantén premut el botó del Neo 2-3 s	按住 Neo 的按钮 2–3 秒
 Mantén pulsado un segundo	Hold for one second	Maintenez une seconde	Eine Sekunde halten	Удерживайте одну секунду	Mantén premut un segon	按住一秒
+Mantén S para subir el gas	Hold S to add throttle	Maintenez S pour augmenter les gaz	S halten, um Gas zu geben	Удерживайте S, чтобы добавить газ	Mantén S per apujar el gas	按住 S 加大油门
+Mantén W para subir el gas	Hold W to add throttle	Maintenez W pour augmenter les gaz	W halten, um Gas zu geben	Удерживайте W, чтобы добавить газ	Mantén W per apujar el gas	按住 W 加大油门
+Mantén ↑ para subir el gas	Hold ↑ to add throttle	Maintenez ↑ pour augmenter les gaz	↑ halten, um Gas zu geben	Удерживайте ↑, чтобы добавить газ	Mantén ↑ per apujar el gas	按住 ↑ 加大油门
+Mantén ↓ para subir el gas	Hold ↓ to add throttle	Maintenez ↓ pour augmenter les gaz	↓ halten, um Gas zu geben	Удерживайте ↓, чтобы добавить газ	Mantén ↓ per apujar el gas	按住 ↓ 加大油门
 Manual	Manual	Manuel	Manuell	Вручную	Manual	手动
 Manual de uso	User manual	Mode d’emploi	Handbuch	Руководство	Manual d’ús	使用手册
 Mapa	Map	Carte	Karte	Карта	Mapa	地图
@@ -1564,6 +1646,7 @@ Mapa exportado: ~ archivos	Map exported: ~ files	Carte exportée : ~ fichiers	Ka
 Mapa guardado sin conexión	Map saved offline	Carte enregistrée hors ligne	Karte offline gespeichert	Карта сохранена для офлайн-доступа	Mapa desat sense connexió	离线地图已保存
 Mapas	Maps	Cartes	Karten	Карты	Mapes	地图
 Mapas guardados	Saved maps	Cartes enregistrées	Gespeicherte Karten	Сохранённые карты	Mapes desats	已保存的地图
+Marca	Marker	Repère	Markierung	Метка	Marca	标记
 Marca al menos tres vértices	Mark at least three vertices	Placez au moins trois sommets	Setze mindestens drei Eckpunkte	Отметьте хотя бы три вершины	Marca almenys tres vèrtexs	至少标记三个顶点
 Marca de foto GPX no válida	Invalid GPX photo flag	Indicateur photo GPX non valide	Ungültige GPX-Fotomarkierung	Недопустимая отметка фото в GPX	Marca de foto GPX no vàlida	GPX 拍照标记无效
 Marca qué guardar	Choose what to save	Choisissez quoi enregistrer	Wähle, was gespeichert wird	Отметьте, что сохранить	Marca què desar	请选择要保存的内容
@@ -1574,9 +1657,11 @@ Marcar para foto	Mark for a photo	Marquer pour une photo	Für ein Foto markieren
 Margen sobre el terreno	Margin above the ground	Marge au-dessus du sol	Abstand zum Boden	Запас над землёй	Marge sobre el terreny	离地余量
 MAVLink se conecta directamente	MAVLink connects directly	MAVLink se connecte directement	MAVLink verbindet sich direkt	MAVLink подключается напрямую	MAVLink es connecta directament	MAVLink 会直接连接
 MAVLink solo trae la telemetría.	MAVLink only carries telemetry.	MAVLink ne transmet que la télémétrie.	MAVLink überträgt nur Telemetrie.	MAVLink передаёт только телеметрию.	MAVLink només porta la telemetria.	MAVLink 仅传输遥测数据。
+Mayor intervalo entre imágenes	Longest frame interval	Intervalle maximal entre images	Längster Bildabstand	Максимальный интервал кадров	Interval més llarg entre imatges	最长帧间隔
 Mayús	Shift	Maj	Umschalt	Shift	Majús	Shift
 Media	Medium	Moyenne	Mittel	Среднее	Mitjana	中
 Medir la velocidad	Time the speed	Mesurer la vitesse	Tempo messen	Измерить скорость	Mesura la velocitat	测速
+Mejor de la sesión	Session best	Meilleur de la session	Bestwert dieser Sitzung	Лучший за сеанс	Millor de la sessió	本次最佳
 Menos ancho	Narrower	Moins large	Schmaler	Уже	Menys ample	减小宽度
 Menos largo	Shorter	Moins long	Kürzer	Короче	Menys llarg	减小长度
 Menú	Menu	Menu	Menü	Меню	Menú	菜单
@@ -1653,7 +1738,7 @@ Más del vuelo	More about the flight	Plus sur le vol	Mehr zum Flug	Ещё о п�
 Más largo	Longer	Plus long	Länger	Длиннее	Més llarg	增大长度
 Más opciones	More options	Plus d’options	Weitere Optionen	Ещё параметры	Més opcions	更多选项
 Máximo	Maximum	Maximum	Maximal	Максимум	Màxim	最高
-mínimo ~ por celda	lowest ~ per cell	minimum ~ par cellule	Minimum ~ je Zelle	минимум ~ на банку	mínim ~ per cel·la	单节最低 ~
+mínimo en vuelo ~ por celda	in-flight minimum ~ per cell	minimum en vol ~ par cellule	Minimum im Flug ~ pro Zelle	минимум в полёте ~ на ячейку	mínim en vol ~ per cel·la	飞行时单节最低电压 ~
 móvil tableta navegador QR Tailscale puerto	phone tablet browser QR Tailscale port	téléphone tablette navigateur QR Tailscale port	Handy Tablet Browser QR Tailscale Port	телефон планшет браузер QR Tailscale порт	mòbil tauleta navegador QR Tailscale port	手机 平板 浏览器 二维码 Tailscale 端口
 N	N	N	N	С	N	北
 Nada aquí todavía	Nothing here yet	Rien ici pour l’instant	Hier ist noch nichts	Здесь пока пусто	Encara no hi ha res	这里还没有内容
@@ -1662,6 +1747,7 @@ Nada con ese nombre. Prueba con un pueblo, una ciudad o unas coordenadas.	Nothin
 NaN builders	NaN Builders	NaN Builders	NaN builders	NaN Builders	NaN builders	NaN Builders
 NE	NE	NE	NO	СВ	NE	东北
 Necesita una clave suya. Se envía tu posición redondeada, a 1 km.	Needs a key from them. Your position is sent rounded to 1 km.	Nécessite une clé de leur part. Votre position est envoyée arrondie à 1 km.	Braucht einen Schlüssel von dort. Deine Position wird auf 1 km gerundet gesendet.	Нужен их ключ. Отправляется положение, округлённое до 1 км.	Cal una clau seva. S’envia la teva posició arrodonida a 1 km.	需要该服务的密钥。发送的位置精确到约 1 公里。
+Neo · El Encinar. Tú pilotas. Termina cada reto aterrizando dentro del aro de la H.	Neo · El Encinar. You fly. Finish each challenge by landing inside the ring around the H.	Neo · El Encinar. C’est vous qui pilotez. Terminez chaque défi en vous posant dans le cercle autour du H.	Neo · El Encinar. Du fliegst selbst. Lande zum Abschluss jeder Aufgabe innerhalb des Rings um das H.	Neo · El Encinar. Управляете вы. В конце каждого испытания приземлитесь в круг с буквой H.	Neo · El Encinar. Tu pilotes. Acaba cada repte aterrant dins de l’anella de la H.	Neo · El Encinar。由你操控。每项挑战最后都要降落在 H 标记的圆圈内。
 Neo, estable	Neo, steady	Neo, stable	Neo, stabil	Neo, стабильный	Neo, estable	Neo，稳定
 Ninguno	None	Aucun	Keiner	Нет	Cap	无
 ninguno	none	aucun	Keine	нет	cap	无
@@ -1723,7 +1809,9 @@ No podemos confirmar que mantenga la posición	We cannot confirm that it holds i
 No pude abrir el micrófono.	I couldn’t open the microphone.	Je n’ai pas pu ouvrir le microphone.	Ich konnte das Mikrofon nicht öffnen.	Не удалось открыть микрофон.	No he pogut obrir el micròfon.	无法打开麦克风。
 No pude transcribir. Escribe la pregunta.	I couldn’t transcribe. Type the question.	Je n’ai pas pu transcrire. Écrivez la question.	Ich konnte nicht transkribieren. Schreib die Frage.	Не удалось расшифровать. Напишите вопрос.	No he pogut transcriure. Escriu la pregunta.	无法转录。请输入问题。
 No puede despegar	It cannot take off	Il ne peut pas décoller	Start nicht möglich	Взлёт невозможен	No es pot enlairar	无法起飞
+No puede despegar · Batería baja	Cannot take off · Low battery	Décollage impossible · Batterie faible	Start nicht möglich · Akku schwach	Взлёт невозможен · Низкий заряд	No pot enlairar-se · Bateria baixa	无法起飞 · 电量低
 No puede volver a casa	It cannot return home	Retour au point de départ impossible	Rückkehr zum Startpunkt nicht möglich	Возврат домой невозможен	No pot tornar a casa	无法返航
+No puede volver a casa · Aún no tiene punto de casa	Cannot return · No home point yet	Retour impossible · Aucun point de départ	Rückkehr nicht möglich · Noch kein Startpunkt	Возврат невозможен · Домашней точки ещё нет	No pot tornar · Encara no té punt d’inici	无法返航 · 尚未设置返航点
 No puedo pilotar ni confirmar una acción. Solo leo datos.	I can’t fly or confirm an action. I only read data.	Je ne peux pas piloter ni confirmer une action. Je ne fais que lire.	Ich kann nicht steuern und keine Aktion bestätigen. Ich lese nur Daten.	Я не управляю и не подтверждаю действия. Я только читаю данные.	No puc pilotar ni confirmar una acció. Només llegeixo dades.	我不能控制飞行，也不能确认动作。我只读取数据。
 No reconocí una consulta de solo lectura. Prueba con el tiempo, las zonas, el tráfico, el último vuelo o los ajustes.	I didn’t recognise a read-only question. Try the weather, the zones, the traffic, the last flight or the settings.	Je n’ai pas reconnu une question en lecture seule. Essayez la météo, les zones, le trafic, le dernier vol ou les réglages.	Ich habe keine reine Leseabfrage erkannt. Versuche es mit Wetter, Zonen, Verkehr, dem letzten Flug oder den Einstellungen.	Я не распознал запрос только для чтения. Попробуйте погоду, зоны, трафик, последний полёт или настройки.	No he reconegut una consulta de només lectura. Prova el temps, les zones, el trànsit, l’últim vol o els ajustos.	没有认出只读查询。试试天气、区域、交通、上次飞行或设置。
 No responde, saltar	No response, skip	Aucune réponse, passer	Keine Reaktion, überspringen	Нет реакции, пропустить	No respon, omet	无响应，跳过
@@ -1757,6 +1845,7 @@ No se han podido copiar	Could not be copied	Copie impossible	Kopieren nicht mög
 No se pudieron descargar las zonas	Could not download the zones	Impossible de télécharger les zones	Zonen konnten nicht heruntergeladen werden	Не удалось загрузить зоны	No s’han pogut descarregar les zones	无法下载区域
 No se pudieron guardar los ajustes: ~	Could not save settings: ~	Impossible d’enregistrer les réglages : ~	Die Einstellungen konnten nicht gespeichert werden: ~	Не удалось сохранить настройки: ~	No s’han pogut guardar els ajustos: ~	无法保存设置:~
 No se pudo abrir el navegador.	Couldn’t open the browser.	Impossible d’ouvrir le navigateur.	Der Browser konnte nicht geöffnet werden.	Не удалось открыть браузер.	No s’ha pogut obrir el navegador.	无法打开浏览器。
+No se pudo abrir el repaso.	Couldn’t open the review.	Impossible d’ouvrir le bilan.	Rückblick konnte nicht geöffnet werden.	Не удалось открыть разбор.	No s’ha pogut obrir el repàs.	无法打开回顾。
 No se pudo abrir la capturadora	Could not open the capture card	Impossible d’ouvrir la carte de capture	Capture-Karte konnte nicht geöffnet werden	Не удалось открыть карту захвата	No s’ha pogut obrir la capturadora	无法打开采集卡
 No se pudo actualizar	The update failed	La mise à jour a échoué	Aktualisierung fehlgeschlagen	Не удалось обновить	No s’ha pogut actualitzar	更新失败
 No se pudo analizar el arbolado	Could not analyse the tree cover	Impossible d’analyser les arbres	Baumbestand konnte nicht analysiert werden	Не удалось проанализировать деревья	No s’ha pogut analitzar l’arbrat	无法分析树木覆盖
@@ -1800,6 +1889,7 @@ No se pudo guardar la grabación: ~	Could not save the recording: ~	Impossible d
 No se pudo guardar la identidad Bluetooth: habrá que emparejar de nuevo.	Could not save the Bluetooth identity: you will need to pair again.	Impossible de sauvegarder l’identité Bluetooth : il faudra réappairer.	Bluetooth-Identität konnte nicht gespeichert werden: Du musst erneut koppeln.	Не удалось сохранить Bluetooth-идентификатор: придётся сопрягать заново.	No s’ha pogut desar la identitat Bluetooth: caldrà tornar a aparellar.	无法保存蓝牙身份：需要重新配对。
 No se pudo guardar la vista: ~	The view could not be saved: ~	Impossible d’enregistrer l’affichage : ~	Ansicht konnte nicht gespeichert werden: ~	Не удалось сохранить вид: ~	No s’ha pogut desar la vista: ~	无法保存视图：~
 No se pudo iniciar Cometa	Cometa could not start	Impossible de démarrer Cometa	Cometa konnte nicht gestartet werden	Не удалось запустить Cometa	No s’ha pogut iniciar Cometa	无法启动 Cometa
+No se pudo iniciar el reto.	Could not start the challenge.	Impossible de lancer le défi.	Aufgabe konnte nicht gestartet werden.	Не удалось начать испытание.	No s’ha pogut iniciar el repte.	无法开始挑战。
 No se pudo leer el modelo	Could not read the model	Impossible de lire le modèle	Das Modell konnte nicht gelesen werden.	Не удалось прочитать модель	No s’ha pogut llegir el model	无法读取模型
 No se pudo obtener acceso exclusivo. Cierra otras copias de Cometa y comprueba que puedes escribir en la carpeta de configuración.	Cometa could not get exclusive access. Close any other copies of Cometa and check that you can write to the settings folder.	Impossible d’obtenir un accès exclusif. Fermez les autres instances de Cometa et vérifiez que vous pouvez écrire dans le dossier de configuration.	Cometa konnte keinen exklusiven Zugriff erhalten. Schließe alle anderen Instanzen von Cometa und prüfe, ob du im Konfigurationsordner schreiben kannst.	Не удалось получить монопольный доступ. Закройте другие экземпляры Cometa и проверьте, есть ли у вас права на запись в папку настроек.	No s’ha pogut obtenir accés exclusiu. Tanca les altres còpies dCometa i comprova que pots escriure a la carpeta de configuració.	无法获得独占访问权限。请关闭其他正在运行的 Cometa 实例，并检查你是否有权写入设置文件夹。
 No se pudo preguntar: ~	Could not ask: ~	Impossible de poser la question : ~	Die Frage konnte nicht gestellt werden: ~	Не удалось задать вопрос: ~	No s’ha pogut preguntar: ~	无法提问：~
@@ -1951,6 +2041,7 @@ Planes guardados	Saved plans	Plans enregistrés	Gespeicherte Pläne	Сохран
 Planificar	Plan	Planifier	Planen	План	Planificar	规划
 Plano en reposo.	Flat at rest.	À plat au repos.	Liegt eben.	Ровно в покое.	Pla en repòs.	静止时水平。
 Poca memoria libre	Low free memory	Peu de mémoire libre	Wenig freier Speicher	Мало свободной памяти	Poca memòria lliure	可用内存不足
+Poco tiempo en plano	Too little time in frame	Temps dans le cadre insuffisant	Zu kurz im Bild	Слишком мало времени в кадре	Poc temps en pla	入镜时间不足
 Pon antes el dron en Loiter	Put the drone in Loiter first	Passez d’abord le drone en Loiter	Stelle die Drohne vorher auf Loiter	Сначала переведите дрон в Loiter	Posa abans el dron en Loiter	请先将无人机切换到 Loiter
 Pon el seguro antes de cambiar de control	Turn safe mode on before changing controls	Mettez la sécurité avant de changer de commande	Aktiviere die Sperre, bevor du die Steuerung wechselst	Включите блокировку, прежде чем менять управление	Posa el segur abans de canviar de control	切换操控方式前请开启安全模式
 Pon el seguro y aterriza antes de cambiar de control	Turn safe mode on and land before changing controls	Mettez la sécurité et atterrissez avant de changer de commande	Aktiviere die Sperre und lande, bevor du die Steuerung wechselst	Включите блокировку и сядьте, прежде чем менять управление	Posa el segur i aterra abans de canviar de control	切换操控方式前请开启安全模式并降落
@@ -1964,7 +2055,6 @@ Por la conexión a internet	From the internet connection	Par la connexion intern
 Posiciones ~ de 3, errores ~	Positions ~ of 3, mistakes ~	Positions ~ sur 3, erreurs ~	Positionen ~ von 3, Fehler ~	Позиции ~ из 3, ошибки ~	Posicions ~ de 3, errors ~	位置 ~ / 3，失误 ~
 Posición fija	Position hold	Maintien de position	Position halten	Удержание позиции	Posició fixa	定点
 posición seleccionada	position mode selected	mode position choisi	Positionsmodus gewählt	выбрано удержание позиции	posició seleccionada	已选择定点模式
-Practica con física real, sin dron.	Practise with real physics, without a drone.	Entraînez-vous avec une physique réaliste, sans drone.	Übe mit echter Physik, ohne Drohne.	Тренируйтесь с реальной физикой, без дрона.	Practica amb física real, sense dron.	无需无人机，以真实物理效果练习。
 Practicar a mano	Practise by hand	S’entraîner aux commandes	Selbst üben	Ручная тренировка	Practica a mà	手动练习
 Pregunta por tu vuelo	Ask about your flight	Interrogez votre vol	Frag nach deinem Flug	Спросите о полёте	Pregunta pel teu vol	问问你的飞行
 Pregunta sobre tu vuelo	Ask about your flight	Posez une question sur votre vol	Frag zu deinem Flug	Спросите о своём полёте	Pregunta sobre el teu vol	问问关于飞行的问题
@@ -2107,6 +2197,8 @@ Recorrido demasiado largo: máx. ~ hojas. Reduce la anchura o divide el vuelo.	R
 Recorrido no válido	Invalid route	Parcours non valide	Ungültige Strecke	Недопустимый маршрут	Recorregut no vàlid	路线无效
 Recorta los bordes en vez de dejar franjas.	Crops the edges instead of leaving bars.	Rogne les bords au lieu de laisser des bandes.	Beschneidet die Ränder statt Balken zu zeigen.	Обрезает края вместо чёрных полос.	Retalla les vores en lloc de deixar franges.	裁掉边缘而不是留黑边。
 recortar franjas	crop bars	rogner bandes	zuschneiden Balken	обрезать полосы	retallar franges	裁剪 黑边
+Recupera el arco por la derecha	Move right to rejoin the arc	Rejoignez l’arc par la droite	Rechts zum Kreisbogen zurück	Вернитесь на дугу справа	Recupera l’arc per la dreta	向右回到圆弧轨迹
+Recupera el arco por la izquierda	Move left to rejoin the arc	Rejoignez l’arc par la gauche	Links zum Kreisbogen zurück	Вернитесь на дугу слева	Recupera l’arc per l’esquerra	向左回到圆弧轨迹
 Recuperando el vídeo	Recovering the video	Récupération de la vidéo	Video wird wiederhergestellt	Восстановление видео	Recuperant el vídeo	正在恢复视频
 Recuperando el vídeo…	Recovering the video…	Récupération de la vidéo…	Video wird gerettet…	Восстанавливаем видео…	S’està recuperant el vídeo…	正在恢复视频…
 Recuperar un vídeo interrumpido	Recover an interrupted video	Récupérer une vidéo interrompue	Abgebrochenes Video retten	Восстановить прерванное видео	Recupera un vídeo interromput	恢复中断的视频
@@ -2130,6 +2222,7 @@ Reintentar	Retry	Réessayer	Erneut versuchen	Повторить	Reintenta	重试
 Reintentos	Retries	Nouvelles tentatives	Neuversuche	Повторные попытки	Reintents	重试次数
 Rejilla demasiado grande. Acerca el mapa o aumenta la separación.	Grid too large. Zoom in or increase the spacing.	Grille trop grande. Zoomez ou augmentez l’espacement.	Raster zu groß. Heranzoomen oder Abstand erhöhen.	Сетка слишком большая. Приблизьте карту или увеличьте интервал.	Quadrícula massa gran. Apropa el mapa o augmenta la separació.	网格过大。请放大地图或增加间距。
 Relieve	Relief	Relief	Relief	Рельеф	Relleu	地形
+Rellenar con LAVA 1S · 680 mAh	Pre-fill with LAVA 1S · 680 mAh	Préremplir avec LAVA 1S · 680 mAh	Mit LAVA 1S · 680 mAh ausfüllen	Заполнить для LAVA 1S · 680 мА·ч	Omple amb LAVA 1S · 680 mAh	填入 LAVA 1S · 680 mAh
 Rellenar el recuadro	Fill the box	Remplir le cadre	Rahmen füllen	Заполнить рамку	Omple el requadre	填充方框
 Rendimiento	Performance	Performances	Leistung	Производительность	Rendiment	性能
 rendimiento batería	performance battery	performances batterie	Leistung Akku	производительность батарея	rendiment bateria	性能 电量
@@ -2160,8 +2253,11 @@ Respuesta progresiva en ANGLE	Progressive response in ANGLE	Réponse progressive
 Resultados	Results	Résultats	Ergebnisse	Результаты	Resultats	结果
 Resumen	Summary	Résumé	Übersicht	Сводка	Resum	摘要
 Resumen JSON	JSON summary	Résumé JSON	JSON-Zusammenfassung	Сводка JSON	Resum JSON	JSON 摘要
+Reto completado	Challenge complete	Défi réussi	Aufgabe geschafft	Испытание пройдено	Repte completat	挑战完成
+Retos	Challenges	Défis	Aufgaben	Испытания	Reptes	挑战
 Retraso	Delay	Retard	Verzögerung	Задержка	Retard	延迟
 Retraso del enlace	Link delay	Retard de la liaison	Verzögerung der Verbindung	Задержка связи	Retard de l’enllaç	连接延迟
+Retrocede	Fly backwards	Reculez	Rückwärts fliegen	Летите назад	Retrocedeix	向后飞
 Revisa el ajuste ibata_offset en el Configurator.	Check the ibata_offset setting in the Configurator.	Vérifiez le réglage ibata_offset dans le Configurator.	Prüfe die Einstellung ibata_offset im Configurator.	Проверьте параметр ibata_offset в Configurator.	Revisa l’ajust ibata_offset al Configurator.	请在 Configurator 中检查 ibata_offset 设置。
 Revisa el diagnóstico redactado antes de abrir la incidencia en GitHub. Tú envías el formulario.	Review the redacted diagnostic before opening the GitHub issue. You submit the form yourself.	Vérifiez le diagnostic expurgé avant d’ouvrir le ticket GitHub. Vous envoyez le formulaire vous-même.	Prüfe die geschwärzte Diagnose, bevor du das GitHub-Issue öffnest. Du sendest das Formular selbst ab.	Проверьте очищенную диагностику перед открытием обращения на GitHub. Форму отправите вы сами.	Revisa el diagnòstic esborrat abans d’obrir la incidència a GitHub. Tu envies el formulari.	提交 GitHub 问题前，请先检查已脱敏的诊断信息。表单由你自己发送。
 revisa el modo	check flight mode	vérifiez le mode	Flugmodus prüfen	проверьте режим	revisa el mode	检查模式
@@ -2179,6 +2275,8 @@ Revísalo en la pestaña Failsafe del Configurator.	Check it in the Configurator
 Revísalos en la pestaña Modos del Configurator.	Check them in the Configurator’s Modes tab.	Vérifiez-les dans l’onglet Modes du Configurator.	Prüfe sie im Reiter Modi des Configurators.	Проверьте их на вкладке Modes в Configurator.	Revisa’ls a la pestanya Modes del Configurator.	请在 Configurator 的模式页中检查。
 Reyezuelo listado	Common firecrest	Roitelet à triple bandeau	Sommergoldhähnchen	Красноголовый королёк	Bruel	火冠戴菊
 roble	oak	chêne	Eiche	дуб	roure	橡树
+Rodea el tronco a 6–10 m sin perderlo de vista.	Circle the trunk from 6–10 m away, keeping it in view.	Faites le tour du tronc à 6–10 m sans le perdre de vue.	Umfliege den Stamm in 6–10 m Abstand und behalte ihn im Blick.	Облетите ствол на расстоянии 6–10 м, не теряя его из виду.	Envolta el tronc a 6–10 m sense perdre’l de vista.	在离树干 6–10 米处绕行，始终让树干留在画面中。
+Rodea la encina	Circle the oak	Tournez autour du chêne vert	Steineiche umfliegen	Облетите дуб	Envolta l’alzina	环绕橡树飞行
 Roll derecha	Roll right	Roulis droite	Roll rechts	Крен вправо	Roll dreta	向右横倾
 Roll izquierda	Roll left	Roulis gauche	Roll links	Крен влево	Roll esquerra	向左横倾
 RSSI muy bajo.	Very low RSSI.	RSSI très faible.	Sehr niedriger RSSI.	Очень низкий RSSI.	RSSI molt baix.	RSSI 信号过低。
@@ -2277,6 +2375,7 @@ Si mueves una palanca, deja de aterrizar.	If you move a stick, it stops landing.
 Si sales de esta pantalla, la emisión se para.	Leaving this screen stops the stream.	Quitter cet écran arrête la diffusion.	Beim Verlassen dieser Seite endet der Stream.	Если уйти с этого экрана, трансляция остановится.	Si surts d’aquesta pantalla, l’emissió s’atura.	离开此页面将停止直播。
 Si tu mando no lo tiene, omítelo.	If your controller lacks it, skip it.	Si votre manette ne l’a pas, passez.	Falls dein Controller das nicht hat, überspringe es.	Если на вашем геймпаде этого нет, пропустите.	Si el teu comandament no el té, omet-lo.	如果手柄没有这个控件，请跳过。
 Si vuelve en menos de 10 s, recibirá la orden de aterrizar	If it returns within 10 s, it will get the order to land	S’il revient en moins de 10 s, il recevra l’ordre d’atterrir	Kommt es innerhalb von 10 s zurück, erhält es den Landebefehl	Если связь вернётся в течение 10 с, он получит команду на посадку	Si torna en menys de 10 s, rebrà l’ordre d’aterrar	若在 10 秒内恢复连接，将收到降落指令
+Sigue al caminante	Follow the walker	Suivez le marcheur	Spaziergänger folgen	Следуйте за пешеходом	Segueix el caminant	跟随行人
 Sigue el del dron emparejado. Empareja por Bluetooth para cambiarlo.	The paired drone’s network stays. Pair over Bluetooth to change it.	Le réseau du drone appairé est conservé. Appairez en Bluetooth pour le changer.	Das WLAN der gekoppelten Drohne bleibt. Kopple per Bluetooth, um es zu ändern.	Остаётся сеть сопряжённого дрона. Чтобы сменить её, выполните сопряжение по Bluetooth.	Continua el del dron aparellat. Aparella per Bluetooth per canviar-lo.	仍使用已配对无人机的网络。如需更改，请通过蓝牙配对。
 Sigue el vídeo en directo	Keeps up with live video	Suit le rythme du direct	Hält mit dem Livebild mit	Успевает за живым видео	Segueix el vídeo en directe	能跟上实时视频
 Sigue en la espera de arranque más de lo normal.	Still in the boot grace period longer than usual.	Toujours en attente au démarrage, plus longtemps que d’habitude.	Wartet länger als üblich auf den Start.	Ожидание после запуска дольше обычного.	Continua en l’espera d’arrencada més del normal.	启动等待时间比平时更长。
@@ -2291,6 +2390,7 @@ Simulador	Simulator	Simulateur	Simulator	Симулятор	Simulador	模拟器
 Simulador SITL	SITL simulator	Simulateur SITL	SITL-Simulator	Симулятор SITL	Simulador SITL	SITL 模拟器
 Simular un corte	Simulate a dropout	Simuler une coupure	Abbruch simulieren	Имитировать обрыв	Simula un tall	模拟中断
 Sin altura	No height	Sans hauteur	Keine Höhe	Нет высоты	Sense alçada	无高度
+Sin anotar	Not logged	Non notée	Kein Eintrag	Нет отметки	Sense anotar	未记录
 Sin batería, solo USB	No battery, USB only	Sans batterie, USB seul	Ohne Akku, nur USB	Без батареи, только USB	Sense bateria, només USB	无电池，仅 USB
 Sin batería: solo USB.	No battery: USB only.	Sans batterie : USB seul.	Kein Akku: nur USB.	Без батареи: только USB.	Sense bateria: només USB.	无电池：仅 USB 供电。
 Sin caja negra	No black box	Pas de boîte noire	Keine Blackbox	Нет чёрного ящика	Sense caixa negra	没有黑匣子
@@ -2325,6 +2425,7 @@ Sin enlace	No link	Sans liaison	Keine Verbindung	Нет связи	Sense enllaç
 Sin enlace o con los motores parados	No link, or the motors are stopped	Sans liaison ou moteurs arrêtés	Keine Verbindung oder Motoren aus	Нет связи или моторы остановлены	Sense enllaç o amb els motors parats	未连接或电机已停转
 Sin enlace, hace ~ s	No link, ~ s ago	Pas de liaison depuis ~ s	Keine Verbindung, vor ~ s	Нет связи, ~ с назад	Sense enllaç, fa ~ s	无连接，~ 秒前
 Sin envío	No send	Aucun envoi	Nichts gesendet	Нет отправки	Sense enviament	未发送
+Sin especificar	Unspecified	Non précisé	Nicht angegeben	Не указан	Sense especificar	未指定
 Sin estabilizar, con las tasas de Betaflight y la cámara fija	Unstabilised, with Betaflight rates and a fixed camera	Sans stabilisation, rates Betaflight et caméra fixe	Unstabilisiert, mit Betaflight-Raten und fester Kamera	Без стабилизации, рейты Betaflight, камера неподвижна	Sense estabilitzar, amb les taxes de Betaflight i la càmera fixa	无自稳，使用 Betaflight 速率，相机固定
 Sin estimación	No estimate	Sans estimation	Keine Schätzung	Нет оценки	Sense estimació	无法估算
 Sin eventos de control ni avisos	No control events or alerts	Aucune commande ni alerte	Keine Steuerereignisse oder Hinweise	Нет событий управления и сигналов	Sense esdeveniments de control ni avisos	暂无控制事件或提醒
@@ -2371,6 +2472,7 @@ Sin telemetría de motores.	No motor telemetry.	Pas de télémétrie des moteurs
 Sin telemetría del dron	No telemetry from the drone	Pas de télémétrie du drone	Keine Telemetrie von der Drohne	Нет телеметрии от дрона	Sense telemetria del dron	没有无人机遥测
 Sin tu posición: mira Ajustes, Espacio aéreo	Your position is unknown: see Settings, Airspace	Position inconnue : voir Réglages, Espace aérien	Deine Position fehlt: siehe Einstellungen, Luftraum	Ваше положение неизвестно: Настройки, Воздушное пространство	Sense la teva posició: mira Ajustos, Espai aeri	不知道你的位置：请查看“设置”中的“空域”
 Sin variación apreciable en 5 s. Puede ser normal en reposo.	No significant change for 5 s. Normal at rest.	Pas de variation notable depuis 5 s. Possible au repos.	Seit 5 s kaum Änderung. In Ruhe normal.	Нет заметных изменений 5 с. В покое это нормально.	Sense canvis apreciables en 5 s. Pot ser normal en repòs.	5 秒内无明显变化。静止时可能正常。
+Sin viento	No wind	Sans vent	Windstill	Без ветра	Sense vent	无风
 Sin vídeo	No video	Pas de vidéo	Kein Video	Нет видео	Sense vídeo	无视频
 Sin vídeo en este intervalo	No video in this interval	Aucune vidéo sur cet intervalle	Kein Video in diesem Zeitraum	В этом интервале нет видео	Sense vídeo en aquest interval	此时段没有视频
 Sin zonas en estos datos	No zones in this data	Aucune zone dans ces données	Keine Zonen in diesen Daten	В этих данных зон нет	Sense zones en aquestes dades	此数据中没有区域
@@ -2413,7 +2515,9 @@ Suave en el centro y completa al final.	Soft around the centre, full at the ends
 Suave en el centro y completa al final. Solo en esta conexión; no cambia el gas ni el giro.	Soft in the centre, full at the end. Only for this connection; throttle and yaw stay the same.	Douce au centre, complète en fin de course. Pour cette connexion seulement ; ni les gaz ni le lacet ne changent.	Sanft in der Mitte, voll am Anschlag. Nur für diese Verbindung; Gas und Gieren bleiben gleich.	Мягко в центре, полностью в конце хода. Только для этого подключения; газ и рыскание не меняются.	Suau al centre i completa al final. Només en aquesta connexió; no canvia el gas ni la guinyada.	中间柔和，末端满行程。仅对本次连接有效，不影响油门和偏航。
 Suavidad en el centro	Smoothness at the centre	Douceur au centre	Sanftheit in der Mitte	Плавность в центре	Suavitat al centre	中位柔和度
 Sube el gas para cancelar.	Raise the throttle to cancel.	Montez les gaz pour annuler.	Mehr Gas zum Abbrechen.	Увеличьте газ, чтобы отменить.	Puja el gas per cancel·lar.	推高油门可取消。
+Sube el gas poco a poco	Ease up the throttle	Augmentez les gaz en douceur	Langsam Gas geben	Плавно добавьте газ	Apuja el gas a poc a poc	缓慢推高油门
 Sube Telem Ratio a 1:4 en la radio.	Raise Telem Ratio to 1:4 on the radio.	Passez Telem Ratio à 1:4 sur la radio.	Stelle Telem Ratio an der Fernsteuerung auf 1:4.	Увеличьте Telem Ratio до 1:4 на пульте.	Puja Telem Ratio a 1:4 a la ràdio.	请在遥控器上将 Telem Ratio 提高到 1:4。
+Sube un poco	Climb a little	Montez un peu	Etwas steigen	Поднимитесь немного	Puja una mica	稍微上升
 Subida cancelada	Upload cancelled	Envoi annulé	Upload abgebrochen	Загрузка отменена	Pujada cancel·lada	上传已取消
 Subida interrumpida	Upload interrupted	Envoi interrompu	Upload unterbrochen	Загрузка прервана	Pujada interrompuda	上传中断
 Subiendo el plan	Uploading the plan	Envoi du plan	Wird übertragen	Загрузка плана	Pujant el pla	正在上传计划
@@ -2438,10 +2542,13 @@ Sustituir los puntos	Replace the points	Remplacer les points	Punkte ersetzen	З�
 Sustituye la misión que tenga el dron. Subirla no la inicia.	It replaces the drone’s mission. Uploading does not start it.	Remplace la mission du drone. L’envoi ne la démarre pas.	Ersetzt die Mission der Drohne. Das Laden startet sie nicht.	Заменит миссию дрона. Загрузка её не запускает.	Substitueix la missió que tingui el dron. Pujar-la no l’inicia.	将替换无人机中的任务。上传不会开始执行。
 Suéltalo todo: las palancas tienen que volver al centro.	Let go of everything: the sticks must return to centre.	Relâchez tout : les manches doivent revenir au centre.	Alles loslassen: Die Sticks müssen zur Mitte zurück.	Отпустите всё: стики должны вернуться в центр.	Deixa-ho anar tot: les palanques han de tornar al centre.	请松开全部控件：摇杆需回到中位。
 sí	yes	oui	ja	да	sí	是
+Síguelo a 4–12 m durante 24 s. Mantenlo en plano al menos un 65 % del tiempo.	Follow from 4–12 m away for 24 s. Keep the walker in frame for at least 65% of the time.	Suivez-le à 4–12 m pendant 24 s. Gardez-le dans le cadre au moins 65 % du temps.	Folge ihm 24 s lang in 4–12 m Abstand. Behalte ihn mindestens 65 % der Zeit im Bild.	Следуйте за ним 24 с на расстоянии 4–12 м. Удерживайте его в кадре хотя бы 65 % времени.	Segueix-lo a 4–12 m durant 24 s. Mantén-lo en pla almenys un 65 % del temps.	在 4–12 米距离内跟随 24 秒，确保行人至少有 65% 的时间在画面中。
 Sígueme	Follow me	Suivez-moi	Folge mir	Следуй за мной	Segueix-me	跟随我
 T despega	T takes off	T décolle	T: abheben	T — взлёт	T enlaira	T 起飞
+T inicia los motores	T starts the motors	T démarre les moteurs	T startet die Motoren	T запускает моторы	T engega els motors	按 T 启动电机
 Tailscale	Tailscale	Tailscale	Tailscale	Tailscale	Tailscale	Tailscale
 Tailscale no está disponible en este equipo.	Tailscale is not available on this computer.	Tailscale n’est pas disponible sur cet ordinateur.	Tailscale ist auf diesem Computer nicht verfügbar.	Tailscale недоступен на этом компьютере.	Tailscale no està disponible en aquest equip.	本机上没有可用的 Tailscale。
+Taller	Workshop	Atelier	Werkstatt	Мастерская	Taller	车间
 Tamaño	Size	Taille	Größe	Размер	Mida	大小
 Tamaño de cada foto	Size of each photo	Taille de chaque photo	Größe je Luftbild	Размер каждого снимка	Mida de cada foto	每张照片尺寸
 Tamaño de la imagen	Picture size	Taille de l’image	Bildgröße	Размер изображения	Mida de la imatge	画面尺寸
@@ -2477,6 +2584,7 @@ Tiempo de reproducción	Playback time	Temps de lecture	Wiedergabezeit	Время
 Tiempo no válido	Invalid time	Temps non valide	Ungültige Zeit	Неверное время	Temps no vàlid	时间无效
 Tienen ~ días: conviene actualizarlas	They are ~ days old: better update them	Elles ont ~ jours : mieux vaut les actualiser	Sie sind ~ Tage alt: besser aktualisieren	Им ~ дн.: лучше обновить	Tenen ~ dies: convé actualitzar-les	数据已有 ~ 天，建议更新
 Tienes la última versión	You have the latest version	Vous avez la dernière version	Du hast die neueste Version	У вас последняя версия	Tens l’última versió	已是最新版本
+Tipo de batería	Battery type	Type de batterie	Akkutyp	Тип аккумулятора	Tipus de bateria	电池类型
 Tipo de dron	Type of drone	Type de drone	Drohnentyp	Тип дрона	Tipus de dron	无人机类型
 Toca el mapa para poner el primer punto	Tap the map to place the first point	Touchez la carte pour le premier point	Tippe für den ersten Punkt auf die Karte	Коснитесь карты, чтобы поставить первую точку	Toca el mapa per posar el primer punt	点按地图放置第一个航点
 Toca el mapa para poner vértices y arrástralos para moverlos. Con teclado: flechas, Intro y Retroceso.	Tap the map to place vertices and drag them to move them. Keyboard: arrows, Enter and Backspace.	Touchez la carte pour placer des sommets et faites-les glisser. Au clavier : flèches, Entrée et Retour arrière.	Tippe auf die Karte, um Eckpunkte zu setzen, und ziehe sie zum Verschieben. Tastatur: Pfeile, Enter, Rücktaste.	Нажимайте на карту, чтобы ставить вершины, и перетаскивайте их. Клавиши: стрелки, Enter и Backspace.	Toca el mapa per posar vèrtexs i arrossega’ls per moure’ls. Amb teclat: fletxes, Retorn i Retrocés.	点击地图放置顶点，拖动可移动。键盘：方向键、回车和退格。
@@ -2497,6 +2605,7 @@ Tomaste el mando	You took control	Vous avez repris les commandes	Du hast überno
 Topográfico	Topographic	Topographique	Topografisch	Топографическая	Topogràfic	地形图
 Traer al centro	Move to centre	Ramener au centre	In die Mitte holen	Перенести в центр	Porta al centre	移到地图中心
 Tramos cerca del suelo	Legs near the ground	Tronçons près du sol	Abschnitte in Bodennähe	Участки у земли	Trams a prop del terra	近地航段
+Trayectoria	Flight path	Trajectoire	Flugbahn	Траектория	Trajectòria	飞行轨迹
 Treparriscos	Wallcreeper	Tichodrome échelette	Mauerläufer	Стенолаз	Pela-roques	红翅旋壁雀
 Tráfico aéreo	Air traffic	Trafic aérien	Flugverkehr	Воздушное движение	Trànsit aeri	空中交通
 Tráfico cercano	Nearby traffic	Trafic proche	Verkehr in der Nähe	Трафик рядом	Trànsit proper	附近交通
@@ -2517,6 +2626,7 @@ Ubicación de Windows	Windows location	Localisation de Windows	Windows-Standort	
 Ubicación por internet (IP)	Internet location (IP)	Position par internet (IP)	Internetstandort (IP)	Местоположение по интернету (IP)	Ubicació per internet (IP)	互联网 (IP) 定位
 ubicación, GPS, GNSS	location, GPS, GNSS	localisation, GPS, GNSS	Standort, GPS, GNSS	местоположение, GPS, GNSS	ubicació, GPS, GNSS	定位、GPS、GNSS
 Un cuarto de segundo así activa los mandos.	A quarter of a second like that activates the controls.	Un quart de seconde ainsi active les commandes.	Eine Viertelsekunde so aktiviert die Steuerung.	Четверть секунды так — и управление включится.	Un quart de segon així activa els comandaments.	保持四分之一秒即可启用控制。
+Un cuarto de vuelta	Quarter turn	Quart de tour	Viertelrunde	Четверть круга	Un quart de volta	四分之一圈
 Un interruptor de modo impide armar.	A mode switch prevents arming.	Un interrupteur de mode empêche l’armement.	Ein Modusschalter verhindert das Scharfschalten.	Тумблер режима мешает взвести.	Un interruptor de mode impedeix armar.	有模式开关阻止解锁。
 Un interruptor tiene puesto el modo failsafe.	A switch has failsafe mode on.	Un interrupteur active le mode failsafe.	Ein Schalter hat den Failsafe-Modus aktiviert.	Тумблер включил режим failsafe.	Un interruptor té posat el mode failsafe.	有开关启用了失控保护模式。
 Un momento.	One moment.	Un instant.	Einen Moment.	Минуту.	Un moment.	请稍候。
@@ -2626,12 +2736,16 @@ Volver a casa no está disponible con este dron	Return home is not available wit
 Volver a exigir GPS	Require GPS again	Exiger à nouveau le GPS	GPS wieder verlangen	Снова требовать GPS	Torna a exigir GPS	重新要求 GPS
 Volver a la cabina	Return to cockpit	Retour au cockpit	Zum Cockpit	Вернуться в кабину	Torna a la cabina	返回驾驶舱
 Volver a la cámara del simulador	Back to the simulator camera	Revenir à la caméra du simulateur	Zurück zur Simulatorkamera	Вернуться к камере симулятора	Torna a la càmera del simulador	返回模拟器相机
+Volver a la H	Return to the H	Revenir au H	Zurück zum H	Вернуться к H	Torna a la H	返回 H 标记
 Volver a la lista	Back to the list	Retour à la liste	Zurück zur Liste	Назад к списку	Torna a la llista	返回列表
 Volver al claro	Return to clearing	Revenir à la clairière	Zur Lichtung zurück	Вернуться на поляну	Torna a la clariana	返回起飞点
 Volver al simulador	Back to simulator	Retour au simulateur	Zurück zum Simulator	Вернуться в симулятор	Torna al simulador	返回模拟器
+Volver al taller	Back to the workshop	Retour à l’atelier	Zurück zur Werkstatt	В мастерскую	Torna al taller	返回车间
 Volver y aterrizar	Return and land	Revenir et atterrir	Zurückkehren und landen	Вернуться и приземлиться	Torna i aterra	返航并降落
 Volviendo a casa	Returning home	Retour au départ	Rückkehr läuft	Возвращается домой	Tornant a casa	正在返航
 Voz	Voice	Voix	Sprache	Голос	Veu	语音
+Vuela de lado y gira	Fly sideways and turn	Volez de côté et tournez	Seitlich fliegen und drehen	Летите боком и поворачивайте	Vola de costat i gira	侧飞并转向
+Vuela hasta la marca	Fly to the marker	Volez jusqu’au repère	Zur Markierung fliegen	Летите к метке	Vola fins a la marca	飞到标记处
 Vuela sin dron	Fly without a drone	Volez sans drone	Fliegen ohne Drohne	Полёт без дрона	Vola sense dron	无需无人机即可飞行
 Vuela sin dron, con el mando o el teclado. Lo que cambies aquí no toca tus ajustes reales.	Fly without a drone, with the controller or keyboard. Changes here do not touch your real settings.	Volez sans drone, à la manette ou au clavier. Rien ici ne modifie vos vrais réglages.	Fliege ohne Drohne, mit Controller oder Tastatur. Änderungen hier berühren deine echten Einstellungen nicht.	Летайте без дрона, геймпадом или клавиатурой. Изменения здесь не затрагивают ваши настройки.	Vola sense dron, amb el comandament o el teclat. El que canviïs aquí no toca els ajustos reals.	无需无人机，用手柄或键盘飞行。此处的更改不影响真实设置。
 Vuelas con el teclado	You are flying with the keyboard	Vous volez au clavier	Du fliegst mit der Tastatur	Вы управляете с клавиатуры	Voles amb el teclat	正在用键盘飞行
@@ -2640,6 +2754,7 @@ Vuelas tú: quédate en el sitio, avanza 4 m al norte y vuelve. Cada paso se man
 Vuelo	Flight	Vol	Flug	Полёт	Vol	飞行
 Vuelo en curso	Current flight	Vol en cours	Laufender Flug	Текущий полёт	Vol en curs	当前飞行
 Vuelo estabilizado por GPS con la cámara nivelada	GPS-stabilised flight with a level camera	Vol stabilisé par GPS, caméra à l’horizontale	GPS-stabilisierter Flug mit waagerechter Kamera	Стабилизация по GPS, камера ровно	Vol estabilitzat per GPS amb la càmera anivellada	GPS 稳定飞行，相机保持水平
+Vuelo libre	Free flight	Vol libre	Freiflug	Свободный полёт	Vol lliure	自由飞行
 Vuelo sin fecha	Flight without a date	Vol sans date	Flug ohne Datum	Полёт без даты	Vol sense data	无日期的飞行
 Vuelo sin GPS permitido	Flying without GPS allowed	Vol sans GPS autorisé	Flug ohne GPS erlaubt	Полёт без GPS разрешён	Vol sense GPS permès	已允许无 GPS 飞行
 Vuelo ~	Flight ~	Vol ~	Flug ~	Полёт ~	Vol ~	飞行 ~
@@ -2654,6 +2769,8 @@ Vuelve a enchufar el cable. Cometa sigue sola en cuanto la placa conteste.	Plug 
 Vuelve a enchufarla.	Plug it in again.	Rebranchez-la.	Stecke sie neu ein.	Подключите её заново.	Torna-la a endollar.	请重新插拔。
 Vuelve a importarlo.	Import it again.	Importez-le à nouveau.	Bitte erneut importieren.	Импортируйте его снова.	Torna a importar-lo.	请重新导入。
 Vuelve a la cámara del simulador para practicar.	Return to the simulator camera to practise.	Revenez à la caméra du simulateur pour vous entraîner.	Wechsle zum Üben zur Simulatorkamera.	Для тренировки вернитесь к камере симулятора.	Torna a la càmera del simulador per practicar.	返回模拟器相机进行试飞。
+Vuelve a la H	Fly back to the H	Revenez au H	Zum H zurückfliegen	Вернитесь к H	Torna a la H	飞回 H 标记
+Vuelve a la H a mano y pulsa Aterrizar.	Fly back to H manually and press Land.	Revenez au H en pilotage manuel et appuyez sur Atterrir.	Fliege von Hand zurück zum H und drücke auf Landen.	Вернитесь к H вручную и нажмите «Посадка».	Torna a la H a mà i prem Aterra.	手动飞回 H 点并按下“降落”。
 Vuelve a menos de ~ m de casa.	Come back to within ~ m of home.	Revenez à moins de ~ m du point de départ.	Flieg auf unter ~ m an den Startpunkt heran.	Вернитесь ближе ~ м от дома.	Torna a menys de ~ m del punt d’inici.	请飞回距返航点 ~ 米以内。
 Vuelve a poner RX_SERIAL en el Configurator.	Set RX_SERIAL again in the Configurator.	Remettez RX_SERIAL dans le Configurator.	Stelle im Configurator wieder RX_SERIAL ein.	Снова включите RX_SERIAL в Configurator.	Torna a posar RX_SERIAL al Configurator.	请在 Configurator 中改回 RX_SERIAL。
 Vuelve a pulsar Despegar	Press Take off again	Appuyez à nouveau sur Décoller	Drücke erneut Abheben	Снова нажмите «Взлёт»	Torna a prémer Enlaira’t	请再按一次“起飞”
@@ -2676,12 +2793,14 @@ Vídeo propio	Your own video	Votre vidéo	Eigenes Video	Своё видео	Víd
 Vídeo y mandos	Video and controls	Vidéo et commandes	Video und Steuerung	Видео и управление	Vídeo i comandaments	视频与控制
 Vídeo ~	Video ~	Vidéo ~	Video ~	Видео ~	Vídeo ~	视频 ~
 Vídeos guardados	Videos saved	Vidéos enregistrées	Videos gespeichert	Видео сохранены	Vídeos desats	视频已保存
-WASD y flechas para volar	WASD and arrow keys to fly	WASD et flèches pour voler	WASD und Pfeiltasten zum Fliegen	WASD и стрелки — полёт	WASD i fletxes per volar	WASD 和方向键飞行
+Flechas para moverte · W/S altura · A/D giro	Arrows to move · W/S height · A/D turn	Flèches pour bouger · W/S altitude · A/D rotation	Pfeiltasten bewegen · W/S Höhe · A/D drehen	Стрелки — движение · W/S высота · A/D поворот	Fletxes per moure’t · W/S alçada · A/D gir	方向键移动 · W/S 升降 · A/D 转向
+W/S avanzar · ↑/↓ altura · A/D giro · ←/→ de lado	W/S forward · ↑/↓ height · A/D turn · ←/→ sideways	W/S avancer · ↑/↓ altitude · A/D rotation · ←/→ de côté	W/S vorwärts · ↑/↓ Höhe · A/D drehen · ←/→ seitwärts	W/S вперёд · ↑/↓ высота · A/D поворот · ←/→ вбок	W/S avançar · ↑/↓ alçada · A/D gir · ←/→ de costat	W/S 前进 · ↑/↓ 升降 · A/D 转向 · ←/→ 侧飞
 WASD y flechas. L aterriza.	WASD and arrow keys. L lands.	WASD et flèches. L atterrit.	WASD und Pfeiltasten. L landet.	WASD и стрелки. L — посадка.	WASD i fletxes. L aterra.	WASD 和方向键。L 键降落。
 Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com
 whoop	whoop	whoop	Whoop	вуп	whoop	圈机
 Windows no muestra un aviso de micrófono. Revisa la privacidad del micrófono.	Windows does not show a microphone prompt. Check microphone privacy.	Windows n’affiche pas d’invite de microphone. Vérifiez la confidentialité du microphone.	Windows zeigt keine Mikrofonabfrage. Prüfe die Datenschutzeinstellungen für das Mikrofon.	Windows не показывает запрос микрофона. Проверьте конфиденциальность микрофона.	El Windows no mostra un avís de micròfon. Revisa la privadesa del micròfon.	Windows 不显示麦克风提示。请检查麦克风隐私。
 Y despega	Y takes off	Y décolle	Y: abheben	Y — взлёт	Y enlaira	Y 起飞
+Y inicia los motores	Y starts the motors	Y démarre les moteurs	Y startet die Motoren	Y запускает моторы	Y engega els motors	按 Y 启动电机
 Y ~ más	And ~ more	Et ~ de plus	Und ~ weitere	И ещё ~	I ~ més	另有 ~ 个
 y ~ más	and ~ more	et ~ autres	und ~ weitere	и ещё ~	i ~ més	另有 ~ 种
 y ~ zonas más en este punto	and ~ more zones at this point	et ~ autres zones à cet endroit	und ~ weitere Zonen an diesem Punkt	и ещё зон в этой точке: ~	i ~ zones més en aquest punt	此处还有 ~ 个区域
@@ -2807,3 +2926,12 @@ Zorro veloz	Swift fox	Renard véloce	Swiftfuchs	Американский кор�
 Última posición hace ~ s	Last position ~ s ago	Dernière position il y a ~ s	Letzte Position vor ~ s	Последняя позиция ~ с назад	Última posició fa ~ s	最后位置：~ s 前
 Última vez	Last time	La dernière fois	Letztes Mal	Прошлый раз	L’última vegada	上次
 Último fotograma	Last frame	Dernière image	Letztes Bild	Последний кадр	Últim fotograma	最新帧
+Durante un reto no se cambia el modo sport	Sport mode cannot be changed during a challenge	Le mode sport ne change pas pendant un défi	Während einer Aufgabe lässt sich der Sportmodus nicht ändern	Во время испытания спортрежим не переключается	Durant un repte no es canvia el mode esport	挑战进行中无法切换运动模式
+A vuelve a la H	A returns to the H	A : revenir au H	A: zurück zum H	A — вернуться к H	A torna a la H	A 返回 H 标记
+A vuelve al claro	A returns to the clearing	A : revenir à la clairière	A: zurück zur Lichtung	A — вернуться на поляну	A torna a la clariana	A 返回起飞点
+Intro vuelve al claro	Enter returns to the clearing	Entrée : revenir à la clairière	Eingabe: zurück zur Lichtung	Enter — вернуться на поляну	Retorn torna a la clariana	回车返回起飞点
+Intro vuelve a la H	Enter returns to the H	Entrée : revenir au H	Eingabe: zurück zum H	Enter — вернуться к H	Retorn torna a la H	回车返回 H 标记
+Cruceta arriba: pausa	D-pad up: pause	Croix haut : pause	Steuerkreuz hoch: Pause	Крестовина вверх: пауза	Creueta amunt: pausa	方向键上：暂停
+B aterriza. Cruceta arriba: pausa	B lands. D-pad up: pause	B atterrit. Croix haut : pause	B: landen. Steuerkreuz hoch: Pause	B — посадка. Крестовина вверх: пауза	B aterra. Creueta amunt: pausa	B 降落。方向键上：暂停
+Pausa (en el mando, la cruceta arriba)	Pause (on the controller, D-pad up)	Pause (sur la manette, croix haut)	Pause (am Controller: Steuerkreuz hoch)	Пауза (на геймпаде — крестовина вверх)	Pausa (al comandament, creueta amunt)	暂停（手柄：方向键上）
+Volver al claro tras un choque, en vuelo libre	Return to the clearing after a crash, in free flight	Revenir à la clairière après un choc, en vol libre	Nach einem Absturz zur Lichtung zurück, im freien Flug	Вернуться на поляну после удара в свободном полёте	Tornar a la clariana després d’un xoc, en vol lliure	自由飞行中坠机后返回起飞点

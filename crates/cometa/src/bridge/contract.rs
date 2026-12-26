@@ -24,8 +24,9 @@ fn shape(value: &Value) -> Value {
         }
         Value::Array(items) => {
             let mut items: Vec<_> = items.iter().map(shape).collect();
-            // A pair or a group of four is a shape of its own; a list is not.
-            if items.len() > 4 {
+            // Preserve fixed tuples, including the five coordinates, times
+            // and issue code of a review event. Collapse longer samples.
+            if items.len() > 5 {
                 let mut seen = HashSet::new();
                 items.retain(|item| seen.insert(item.to_string()));
             }
@@ -39,6 +40,13 @@ fn shape(value: &Value) -> Value {
         }
         other => other.clone(),
     }
+}
+
+#[test]
+fn a_review_event_keeps_all_five_slots_while_a_long_path_is_reduced() {
+    let event = json!([4.3, 5.1, 15., 3., 16.]);
+    assert_eq!(shape(&event), json!([0, 0, 0, 0, 0]));
+    assert_eq!(shape(&json!(vec![event; 20])), json!([[0, 0, 0, 0, 0]]));
 }
 
 /// The shape of every slice in this app, unless the class names changed while looking.

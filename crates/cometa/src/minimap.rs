@@ -329,11 +329,69 @@ pub(crate) fn spots(app: &mut CometaApp) -> Value {
     })
 }
 
+/// A horizontal slice through the guards and a vertical slice below/above
+/// them. The worktop disappears from the first when flying under it, but
+/// remains in the second so the pilot can see how far they can climb.
+fn workshop(sim: &cometa_core::demo_sim::Sim) -> Value {
+    use std::fmt::Write;
+    let p = sim.pose();
+    let radius = sim.hull_radius();
+    let (mut solid, mut outline) = (String::new(), String::new());
+    let mut blocked = Vec::new();
+    let cm = |m: f64| (m * 100.).round() as i32;
+    for &[west, south, bottom, east, north, top, _] in cometa_core::demo_workshop::BOXES {
+        // Floor and ceiling are the limits of the altitude tape.
+        if top <= 0. || bottom >= 4. {
+            continue;
+        }
+        let dx = p.e - p.e.clamp(west, east);
+        let dy = p.n - p.n.clamp(south, north);
+        if dx * dx + dy * dy <= radius * radius {
+            blocked.push([cm(bottom), cm(top)]);
+        }
+        let path = if p.up + radius >= bottom && p.up - radius <= top {
+            &mut solid
+        } else if bottom < 2.7 && (east - west) * (north - south) >= 0.25 {
+            &mut outline
+        } else {
+            continue;
+        };
+        // Two paths, not a component (or a DOM node) per piece of furniture.
+        let _ = write!(
+            path,
+            "M{} {}H{}V{}H{}Z",
+            cm(west),
+            -cm(north),
+            cm(east),
+            -cm(south),
+            cm(west)
+        );
+    }
+    blocked.sort_unstable();
+    blocked.dedup_by(|b, a| {
+        if a[1] < b[0] {
+            return false;
+        }
+        a[1] = a[1].max(b[1]);
+        true
+    });
+    json!({
+        "ground": null, "scale": "", "note": "", "lost": "", "trail": [], "route": [], "marks": [],
+        "workshop": {
+            "x": cm(p.e), "y": -cm(p.n), "yaw": p.yaw.round(), "height": cm(p.up),
+            "solid": solid, "outline": outline, "blocked": blocked,
+        }
+    })
+}
+
 /// The minimap for the page: a picture larger than the box and the marks over
 /// it, everything in 0…1 of the box with north up.
 pub(crate) fn sketch(app: &mut CometaApp) -> Value {
     if app.clip_hides_instruments() || !app.settings.hud {
         return Value::Null;
+    }
+    if let Some(d) = app.demo.as_ref().filter(|d| d.sim.workshop()) {
+        return workshop(&d.sim);
     }
     let who = Whereabouts::now(app);
     let Whereabouts { pilot, home, .. } = who;
@@ -361,7 +419,13 @@ pub(crate) fn sketch(app: &mut CometaApp) -> Value {
         && pilot.is_some_and(|q| atlas::distance(focus, q) <= 16.);
     // Under a third of the way to the edge: past it are the lines on the zone
     // and the wind.
-    let ground = if near { 50. } else { scale(far * 3.2) };
+    let ground = if near || (demo && far <= 16.) {
+        50.
+    } else if demo && far <= 32. {
+        100.
+    } else {
+        scale(far * 3.2)
+    };
     // Web Mercator stretches by 1/cos(latitude).
     let high = ground / focus[0].to_radians().cos().max(0.05);
     let wide = high * ASPECT;

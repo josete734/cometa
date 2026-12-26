@@ -82,6 +82,13 @@ pub struct Hit {
     pub normal: [f64; 3],
 }
 
+/// Different responses to grazing a canopy and hitting its supporting trunk.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TreePart {
+    Foliage,
+    Trunk,
+}
+
 pub struct World {
     nx: usize,
     ny: usize,
@@ -327,23 +334,32 @@ impl World {
     /// A sphere of `radius` at `pos` against trunks (cylinders) and crowns (ellipsoids):
     /// how to move it out of all of them, in list order, so the result is deterministic.
     pub fn collide(&self, pos: [f64; 3], radius: f64) -> Option<Hit> {
+        self.tree_contact(pos, radius).map(|(hit, _)| hit)
+    }
+
+    pub(crate) fn tree_contact(&self, pos: [f64; 3], radius: f64) -> Option<(Hit, TreePart)> {
         let mut p = pos;
-        let mut normal = None;
+        let mut surface = None;
         for t in self.trees_near(pos[0], pos[1], radius + 0.5) {
-            if let Some((push, n)) = push_out(t, p, radius) {
+            if let Some((push, normal, part)) = push_out(t, p, radius) {
                 p = [p[0] + push[0], p[1] + push[1], p[2] + push[2]];
-                normal = Some(n);
+                surface = Some((normal, part));
             }
         }
-        normal.map(|n| Hit {
-            push: [p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]],
-            normal: n,
+        surface.map(|(normal, part)| {
+            (
+                Hit {
+                    push: [p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]],
+                    normal,
+                },
+                part,
+            )
         })
     }
 }
 
 /// How far to move a sphere out of one tree, and the normal there.
-fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> {
+fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3], TreePart)> {
     // Resolve trunk and crown in sequence so a sphere overlapping both is
     // pushed clear of both, not left inside the second shape.
     let (cz, rz) = t.crown();
@@ -361,7 +377,7 @@ fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> 
         };
         let d = reach - flat;
         total = [ux * d, uy * d, 0.0];
-        normal = Some([ux, uy, 0.0]);
+        normal = Some(([ux, uy, 0.0], TreePart::Trunk));
     }
     let cur = [p[0] + total[0], p[1] + total[1], p[2] + total[2]];
     let (cdx, cdy) = (cur[0] - t.e, cur[1] - t.n);
@@ -383,9 +399,9 @@ fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> 
         for k in 0..3 {
             total[k] += push[k];
         }
-        normal = Some(n);
+        normal = Some((n, TreePart::Foliage));
     }
-    normal.map(|n| (total, n))
+    normal.map(|(n, part)| (total, n, part))
 }
 
 fn bucket(e: f64, n: f64) -> (i64, i64) {

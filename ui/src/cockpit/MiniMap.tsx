@@ -3,7 +3,7 @@ import type { Around, MiniMap as Chart } from '../bridge/types'
 import { Icon } from '../kit/Icon'
 import { TEXT } from '../kit/layout'
 import { MarkShape } from '../kit/marks'
-import { cx } from '../lib/format'
+import { cx, figure } from '../lib/format'
 import { t } from '../lib/t'
 
 /** The box the core draws for. */
@@ -30,6 +30,7 @@ export function MiniMap() {
   // With the map in the place of the picture, only what is said about the air.
   const map = slice('picture').value.map ? null : slice('mini').value
   const { wind, zone } = slice('around').value
+  if (map?.workshop) return <Workshop room={map.workshop} />
   if (!map && !wind && !zone) return null
   // Without signal, how old this is matters more than the airspace.
   const line = map?.lost ? { text: map.lost, tone: 'warn' as const } : zone
@@ -64,6 +65,52 @@ export function MiniMap() {
   )
 }
 
+function Workshop({ room }: { room: NonNullable<Chart['workshop']> }) {
+  const { x, y, yaw, height, solid, outline, blocked } = room
+  const level = figure(height / 100, 1)
+  return (
+    <figure
+      class="cut edge flex h-33 w-44 items-center justify-between bg-plate px-2.5 compact:h-30 compact:w-40"
+      aria-label={`${t('Taller')} · ${t('Altura')} ${level} m`}
+    >
+      <svg class="h-full w-4/6" viewBox="-710 -1340 1420 1880" aria-hidden="true">
+        <path d="M-600 -1200H600V400H-600Z" class="fill-plate-2" />
+        <path
+          d="M-600 -800H600M-600 -400H600M-600 0H600M-200 -1200V400M200 -1200V400"
+          class="stroke-line"
+          stroke-width="9"
+        />
+        <path d={outline} class="fill-line-2" />
+        <path d={solid} class="fill-paper-2 stroke-paper-2" stroke-width="7" />
+        <g fill="none" stroke-width="17" class="stroke-ice">
+          <circle r="92" />
+          <path d="M-32 -46V46M32 -46V46M-32 0H32" />
+        </g>
+        <g transform={`translate(${x} ${y}) rotate(${yaw})`}>
+          <path d="M0 0L-194 -258Q0 -375 194 -258Z" class="fill-flare opacity-25" />
+          <path d="M0 -118L78 78L0 40L-78 78Z" class="fill-flare stroke-night" stroke-width="18" />
+        </g>
+      </svg>
+      <div class="flex h-4/5 w-[32%] flex-col items-center justify-between text-xs tabular-nums">
+        <span class="text-paper-2">4 m</span>
+        <svg class="min-h-0 flex-1" viewBox="0 0 120 400" aria-hidden="true">
+          <path d="M33 0H87V400H33Z" class="fill-line-2" />
+          {blocked.map(([low, high]) => (
+            <rect key={low} x="33" y={400 - high} width="54" height={high - low} class="fill-paper-2" />
+          ))}
+          <path
+            d="M0 0H120M0 400H120M33 100H65M33 200H65M33 300H65"
+            stroke-width="6"
+            class="stroke-paper-3"
+          />
+          <path d={`M0 ${400 - height}H120`} stroke-width="20" class="stroke-flare" />
+        </svg>
+        <span class="whitespace-nowrap font-medium">{level} m</span>
+      </div>
+    </figure>
+  )
+}
+
 const line = (points: [number, number][]) => points.map(([x, y]) => `${x * W},${y * H}`).join(' ')
 
 export function Ground({ map }: { map: Chart }) {
@@ -73,17 +120,20 @@ export function Ground({ map }: { map: Chart }) {
   return (
     <>
       {ground && (
-        <img
-          src={ground.src}
-          alt=""
-          class="absolute max-w-none brightness-[.82] saturate-[.85]"
-          style={{
-            left: `${ground.x * 100}%`,
-            top: `${ground.y * 100}%`,
-            width: `${ground.w * 100}%`,
-            height: `${ground.h * 100}%`,
-          }}
-        />
+        // The photo is larger than its box: loose, it would stretch what the cockpit can scroll.
+        <span class="absolute inset-0 contain-paint">
+          <img
+            src={ground.src}
+            alt=""
+            class="absolute max-w-none brightness-[.82] saturate-[.85]"
+            style={{
+              left: `${ground.x * 100}%`,
+              top: `${ground.y * 100}%`,
+              width: `${ground.w * 100}%`,
+              height: `${ground.h * 100}%`,
+            }}
+          />
+        </span>
       )}
       <svg class="absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         {map.route.length > 1 && (

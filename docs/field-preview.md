@@ -8,8 +8,9 @@ Short exercises to learn Cometa without a drone. The [user guide](en/use.md) exp
 
 1. Press **F9**, or open **Connection › Simulator** and press **Fly**. Disconnect the drone and the capture card first.
 2. With **Neo, steady** you start in the air. Fly with a gamepad or with **W**, **S**, **A**, **D** and the arrow keys. **L** (**B** on the gamepad) lands and **T** (**Y**) takes off.
-3. **Esc** opens **Paused**: **Continue**, **Start again**, **Start on the ground**, **Return to clearing**, **Vision examples**, **Drone and settings** and **Leave the simulator**.
-4. Press **F9** again to leave.
+3. In free flight, try **C** for a view from the ground with WebGL. Turn the drone toward you and fly back. Press **C** again to look through its camera.
+4. Press **Esc** or up on the D-pad and open **Challenges**. Pick **Orbit the oak** or begin with **Quarter turn**. Fly sideways as you turn, keeping the trunk in view from 6–10 m. Return to the H and land. **Review** shows where you lost the picture. **Retry** starts the same challenge again.
+5. From the pause menu choose **Workshop** to change location. Try flying through the door, then under the table. Press **F9** again to leave.
 
 The simulator runs offline and sends nothing to any drone. What you change inside is not saved, except the language. Recording is only acted out: no file is written.
 
@@ -98,8 +99,9 @@ Ejercicios cortos para aprender Cometa sin dron. La [guía de uso](uso.md) expli
 
 1. Pulsa **F9**, o abre **Conexión › Simulador** y pulsa **Volar**. Antes desconecta el dron y la capturadora.
 2. Con **Neo, estable** empiezas en el aire. Vuela con un mando o con **W**, **S**, **A**, **D** y las flechas. **L** (**B** en el mando) aterriza y **T** (**Y**) despega.
-3. **Esc** abre **En pausa**: **Continuar**, **Empezar de nuevo**, **Empezar en tierra**, **Volver al claro**, **Ejemplos de visión**, **Dron y ajustes** y **Salir del simulador**.
-4. **F9** otra vez para salir.
+3. En vuelo libre, pulsa **C** para observar desde tierra con WebGL. Gira el dron hacia ti y vuelve. Pulsa **C** otra vez para mirar por su cámara.
+4. Pulsa **Esc** o la cruceta hacia arriba y abre **Retos**. Elige **La vuelta a la encina** o empieza por **Un cuarto de vuelta**. Vuela de lado mientras giras y mantén el tronco a la vista a 6–10 m. Regresa a la H y aterriza. **Repasar** muestra dónde perdiste el encuadre. **Reintentar** reinicia la misma prueba.
+5. Elige **Taller** en la pausa para cambiar de escenario. Prueba a cruzar la puerta y pasar bajo la mesa. Pulsa **F9** otra vez para salir.
 
 El simulador funciona sin conexión y no envía nada a ningún dron. Lo que cambies dentro no se guarda, salvo el idioma. La grabación es simulada: no se crea ningún archivo.
 

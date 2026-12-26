@@ -1,5 +1,5 @@
 import { feed, setSlice, setStandIn } from '../bridge/client'
-import type { Page, SettingsPage, Slices } from '../bridge/types'
+import type { Challenge, Page, SettingsPage, Slices } from '../bridge/types'
 import { HEADER, INSET, MAIN, REPLAY } from '../bridge/video'
 import type { Family } from '../connect/types'
 import { type Lang, setLanguage } from '../lib/t'
@@ -47,7 +47,54 @@ const flying = !ground && !off
 /** Without a link there are no figures: the core sends none that is old. */
 const told = <T>(value: T) => (lost ? null : value)
 
+/** Cover the narrow cockpit, the in-progress menu and a populated debrief. */
+function practiceOrbit(): Challenge | null {
+  if (!has('orbit')) return null
+  const finished = has('debrief')
+  const result = { title: 'Vuelta completa', complete: true, framed: 89, error: 0.6, contacts: 1 }
+  return {
+    kind: 'oak',
+    phase: finished ? 'home' : 'orbit',
+    wind: true,
+    quarter: false,
+    practice: false,
+    section: true,
+    canReview: !finished,
+    elapsed: 72.5,
+    progress: finished ? 1 : 0.49,
+    distance: 7.6,
+    framed: result.framed,
+    centered: false,
+    point: [0.72, 0.42],
+    figure: null,
+    cue: 'Recupera el arco por la izquierda',
+    review: finished
+      ? {
+          result,
+          best: { ...result, framed: 92, contacts: 0 },
+          previous: { ...result, framed: 82, error: 1.1 },
+          path: [
+            [0, 0, 0],
+            [-4, 6, 12],
+            [-16, 6, 25],
+            [-16, 16, 40],
+            [-4, 16, 52],
+            [-4, 6, 65],
+            [0.6, 0, 72.5],
+          ],
+          events: [
+            [-16, 6, 25, 0, 29],
+            [-4, 6, 65, 1, 66],
+          ],
+          sections: [0, 12, 65],
+          reference: [[-10, 11]],
+        }
+      : null,
+  }
+}
+
 export const state: Slices = {
+  rotors: null,
   view: {
     page: (query.get('page') as Page | null) ?? null,
     at: (query.get('at') as SettingsPage | null) ?? (query.get('page') === 'settings' ? 'flight' : null),
@@ -263,7 +310,10 @@ export const state: Slices = {
   practice: whoop
     ? null
     : {
-        paused: has('paused'),
+        paused: has('paused') || has('debrief'),
+        workshop: has('workshop'),
+        challenge: practiceOrbit(),
+        observer: has('clip') || has('lesson') || has('orbit') ? null : has('observer'),
         clip: has('clip')
           ? { paused: false, chapter: 1, chapters: ['Bosque', 'Fauna', 'Incendio'], at: 14, length: 30 }
           : null,

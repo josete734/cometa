@@ -28,6 +28,9 @@ const pack = (i: number, more: Partial<Battery> = {}): Battery => ({
   cells: 2,
   mah: 1435,
   cycles: 14 * i,
+  chemistry: 'unknown',
+  charge: 'unknown',
+  reminder: false,
   min_cell: 3.55,
   health: 'Buena',
   tone: 'ok',
@@ -173,6 +176,10 @@ export const slices = {
   },
   sim_setup: {
     running: has('sim'),
+    workshop: has('workshop'),
+    wind: !has('workshop'),
+    sound: true,
+    attempt: false,
     start: act(
       'Volar en el simulador',
       !has('linked'),

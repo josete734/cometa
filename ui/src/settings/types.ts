@@ -99,6 +99,9 @@ export interface Battery {
   cells: number
   mah: number
   cycles: number
+  chemistry: 'unknown' | 'lipo' | 'lihv'
+  charge: 'unknown' | 'full' | 'storage' | 'empty'
+  reminder: boolean
   /** Volts per cell, the lowest seen. */
   min_cell: number | null
   health: string
@@ -133,6 +136,10 @@ export type Craft = 'neo' | 'gas' | 'angle' | 'acro'
 
 export interface SimSetup {
   running: boolean
+  workshop: boolean
+  wind: boolean
+  sound: boolean
+  attempt: boolean
   start: Act
   craft: Craft | null
   crafts: { id: Craft; name: string }[]

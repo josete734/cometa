@@ -37,7 +37,8 @@ Cometa se distribuye bajo **GPL-3.0-only** (ver `LICENSE`). Usa este software y 
 ## Simulador
 
 - **Ortofoto PNOA** de una dehesa al norte de Madrid (`crates/core/assets/demo-ortho-z*.jpg`), del servicio WMTS PNOA-MA del [IGN / CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web), [CC BY 4.0 scne.es](https://www.scne.es/). La regenera `scripts/build-demo-ortho.py`.
-- **Modelo de terreno MDT05** (`crates/core/assets/demo-terrain.bin` y `demo-trees.csv`), del servicio WCS INSPIRE del [IGN / CNIG](https://servicios.idee.es/wcs-inspire/mdt), [CC BY 4.0 scne.es](https://www.scne.es/). Lo regenera `scripts/build-demo-world.py`.
+- **Modelo de terreno MDT05** (`crates/core/assets/demo-terrain.bin`), del servicio WCS INSPIRE del [IGN / CNIG](https://servicios.idee.es/wcs-inspire/mdt), [CC BY 4.0 scne.es](https://www.scne.es/). Lo regenera `scripts/build-demo-world.py`, que también planta los árboles (`demo-trees.csv`) donde la ortofoto enseña copas.
+- **Cielo**: [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) de Poly Haven, de Greg Zaal y Jarod Guest, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). `ui/src/assets/sky.webp` es su mitad superior, girada para que el sol coincida con el del simulador.
 
 ## Vídeo y fotos de ejemplo
 

@@ -1,4 +1,6 @@
 import { ask, useSlice } from '../bridge/client'
+import { Challenges } from '../cockpit/Challenges'
+import { FlightOptions } from '../cockpit/FlightOptions'
 import DRONES from '../connect/drones.json'
 import { Button, Choices, Segmented, Slider, Switch } from '../kit/controls'
 import { Row, Section } from '../kit/layout'
@@ -51,6 +53,7 @@ function Craft({ sim }: { sim: SimSetup }) {
             {sim.start.label}
           </Button>
         )}
+        <Challenges disabled={!sim.running && !sim.start.can} />
         {sim.start.why && <p class="text-paper-3 text-sm">{sim.start.why}</p>}
       </div>
     </figure>
@@ -76,11 +79,9 @@ export default function Simulator() {
           {t('La cámara, el vídeo y la calidad se cambian con el simulador abierto.')}
         </p>
       )}
+      <FlightOptions />
       {sim.meteor && (
         <Section title={t('Aire y respuesta')}>
-          <Row id="wind" title={t('Viento')} detail={t('Quítalo para practicar en aire quieto.')}>
-            <Switch label={t('Viento')} on={sim.meteor.wind} onChange={(on) => ask('sim.wind', { on })} />
-          </Row>
           <Row
             id="angle"
             title={t('Respuesta progresiva en ANGLE')}
@@ -132,11 +133,14 @@ export default function Simulator() {
         <Row
           id="scene"
           title={t('Vídeo de fondo')}
-          detail={sim.video ?? (sim.external ? t('Vídeo propio') : t('El claro del bosque'))}
+          detail={
+            sim.video ??
+            (sim.external ? t('Vídeo propio') : sim.workshop ? t('Taller') : t('El claro del bosque'))
+          }
         >
           {sim.external && (
             <Button kind="quiet" icon="rotate-ccw" onClick={() => ask('sim.original')}>
-              {t('Volver al claro')}
+              {sim.workshop ? t('Volver al taller') : t('Volver al claro')}
             </Button>
           )}
           <Button icon="film" disabled={off} onClick={() => ask('sim.video')}>

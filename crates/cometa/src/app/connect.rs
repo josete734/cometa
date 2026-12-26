@@ -230,7 +230,7 @@ fn words(app: &CometaApp, family: Family, stage: &str) -> (String, Tone) {
                 Family::Fpv => t("Conecta la radio por USB y enciende el dron."),
                 Family::Bench => t("Conecta la placa por USB, sin hélices. Solo lectura."),
                 Family::Mav => t("Escucha a cualquier dron con ArduPilot o PX4."),
-                Family::Sim => t("Practica con física real, sin dron."),
+                Family::Sim => t("Elige un dron y vuela con el mando o el teclado."),
             };
             (what.into(), Tone::Quiet)
         }

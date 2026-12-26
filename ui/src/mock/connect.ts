@@ -9,7 +9,7 @@ const NOTE: Record<Family, string> = {
   fpv: 'Conecta la radio por USB y enciende el dron.',
   mav: 'Escucha a cualquier dron con ArduPilot o PX4.',
   usb: 'Conecta la placa por USB, sin hélices. Solo lectura.',
-  sim: 'Practica con física real, sin dron.',
+  sim: 'Elige un dron y vuela con el mando o el teclado.',
 }
 
 const PATH: Record<Family, [string, string, string][]> = {

@@ -3,6 +3,8 @@ import relief from '../assets/relief.svg'
 import Bench from '../bench/Bench'
 import { StickTest } from '../bench/StickTest'
 import { ask, slice, useSlice } from '../bridge/client'
+import { Challenges } from '../cockpit/Challenges'
+import { Playground } from '../cockpit/FlightOptions'
 import { Button, Choices, Field, Segmented, Select, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Leave } from '../kit/Leave'
@@ -367,17 +369,30 @@ export default function ConnectPage() {
   const live = connect.stage === 'live'
   const busy = connect.stage === 'connecting' || connect.stage === 'closing'
   const { family, go, fpv } = connect
-  const drawing = family === 'sim' ? craftDrawing(connect.sim.craft) : chosen.drawing
+  const playground = family === 'sim' && !busy
   return (
     <main class="flex min-w-0 flex-1 flex-col">
       <div class="flex min-h-0 flex-1">
         <div class="relative min-w-0 flex-1 overflow-hidden">
-          <img src={relief} alt="" class="absolute inset-0 h-full w-full object-cover" />
-          <Drawing key={drawing} of={drawing} class="absolute inset-0 m-auto h-[62%] w-[72%]" />
+          {playground ? (
+            <Playground />
+          ) : (
+            <>
+              <img src={relief} alt="" class="absolute inset-0 h-full w-full object-cover" />
+              <Drawing
+                key={chosen.drawing}
+                of={chosen.drawing}
+                class="absolute inset-0 m-auto h-[62%] w-[72%]"
+              />
+            </>
+          )}
         </div>
         <section
           aria-label={chosen.name}
-          class="flex w-110 shrink-0 flex-col gap-6 overflow-y-auto border-line border-l bg-night px-8 py-8 compact:w-100 compact:gap-4 compact:px-6 compact:py-5"
+          class={cx(
+            'flex w-110 shrink-0 flex-col gap-6 overflow-y-auto border-line border-l bg-night px-8 py-8 compact:w-100 compact:gap-4 compact:px-6 compact:py-5',
+            playground && 'tight:w-[min(400px,52vw)]! tight:px-4! tight:py-3!',
+          )}
         >
           <header class="flex items-start gap-3">
             <div class="mr-auto min-w-0">
@@ -424,7 +439,12 @@ export default function ConnectPage() {
             )}
           </div>
           {connect.steps.length > 0 && <Steps steps={connect.steps} />}
-          {family === 'sim' && !busy && <Sim {...connect} />}
+          {playground && (
+            <>
+              <Challenges disabled={!live && !go?.can} />
+              <Sim {...connect} />
+            </>
+          )}
           {!live && !busy && Options && <Options {...connect} />}
           {fpv.angle != null && (
             <div>

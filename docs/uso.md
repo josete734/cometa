@@ -44,7 +44,7 @@ Los botones que no corresponden a tu enlace no salen. Si uno está apagado, a su
 
 ### Despegar, volver y aterrizar
 
-- Con mando y GPS correcto, **Despegar** (**T**, o **Y** en el mando) despega sin preguntar. Con teclado o sin GPS pide confirmación: el foco empieza en **Cancelar** y ← y → cambian de botón.
+- Con mando y GPS correcto, **Despegar** (**T**, o **Y** en el mando) despega sin preguntar. Con teclado o sin GPS pide confirmación: el foco empieza en **Cancelar** y ← y → cambian de botón. En el simulador, **T** despega sin preguntar también con teclado.
 - Con **Teclado**, pulsa **T**; en la confirmación vuelve a pulsar **T** para comprobar que el teclado responde y confirma.
 - Sin GPS hay que confirmarlo en cada despegue. Sin GPS no hay vuelta al punto de casa (donde despegó el dron) ni límite de distancia.
 - **Volver a casa** (tecla **Inicio**, solo desde la cabina) pide confirmación. Necesita mandos activos, enlace y punto de casa.
@@ -152,6 +152,10 @@ Ver [Mando](#mando-1).
 
 Si el dron se sale de la geocerca, la cabina lo dice y suena un aviso. Con **Bajar si se sale**, baja cuando pasa un 20 % del límite. La distancia necesita GPS y punto de casa; la altura, no. Con ELRS nada de esto actúa: ni geocerca, ni aterrizaje por batería, ni espera del GPS. Con MAVLink se piden 6 satélites como mucho, y lo demás lo comprueba el autopiloto. El permiso para volar sin GPS no se guarda. En **Baterías** apuntas las tuyas y sus ciclos.
 
+En **Baterías**, **Rellenar con LAVA 1S · 680 mAh** prepara la ficha con un nombre libre y la química LiHV. Comprueba los datos antes de añadirla. Con **Anotar carga** indicas cómo dejaste cada batería. El recordatorio de las 48 h cuenta desde que la marcaste como llena. Cometa no mide la carga en reposo ni acciona el cargador.
+
+El mínimo registrado en vuelo puede variar con el esfuerzo de los motores y se muestra por separado. Sumar un ciclo borra la anotación de carga anterior. En la Demo el registro es de solo lectura y los voltios de la cabina son simulados.
+
 ### Espacio aéreo
 
 | Apartado | Por defecto | Qué hace |
@@ -179,7 +183,7 @@ En **Más opciones** están **Registrar el tráfico de red** (apagado) y **Telem
 
 ### Simulador
 
-Dron, viento y respuesta en ANGLE (con el Meteor), inclinación de la cámara (0 a 50°), campo de visión (95 a 130°), calidad y vídeo de fondo. Ver [El simulador](#el-simulador).
+Elige dron, escenario, viento y sonido de hélices. Con el Meteor puedes ajustar la inclinación de la cámara (0 a 50°), el campo de visión (95 a 130°) y la respuesta en ANGLE. También puedes cambiar la calidad y abrir un vídeo de fondo. Ver [El simulador](#el-simulador).
 
 ### Panel web y nube
 
@@ -232,9 +236,10 @@ En algunos Mac hay que mantener **fn** con las teclas F.
 | **F1** a **F7**, **F10** | Conexión, Visión, Registro, Vuelos, Mando, Asistente, Ajustes, Autopilot. En el simulador, durante o tras una maniobra, **F4** abre su revisión |
 | **Mayús+M** / **Mayús+E** | Mapas / Emisión |
 | **F9** | Entrar o salir del simulador (modo demo) |
+| **C** | Alternar entre la cámara del dron y la vista desde tierra en vuelo libre con WebGL |
 | **Espacio** | En el simulador, parar o seguir el vídeo de fondo |
 | **1** / **2** / **3** | En el simulador, bosque, fauna o incendio en el vídeo de fondo |
-| **Intro** | Empezar la práctica preparada |
+| **Intro** | En el simulador, empezar la práctica preparada o, tras un choque, volver a la H |
 
 Con una confirmación abierta no actúan las teclas de vuelo ni las de las páginas.
 
@@ -279,9 +284,19 @@ Si el gas de tu radio no tiene muelle, Cometa no sabe dónde está hasta que lo 
 
 ## El simulador
 
-**F9** entra o sale sin dron ni capturadora; también desde **Conexión › Simulador**, o arrancando con `--demo` (modo demo). Funciona sin Internet, y al salir recuperas tus ajustes. Nada de lo que ves es telemetría de un dron.
+**F9** entra directamente en vuelo libre y vuelve a salir. También puedes empezar con `--demo` o elegir dron y escenario en **Conexión › Simulador**. Desconecta antes el dron y la capturadora. Todo funciona sin Internet. Las lecturas de la cabina son simuladas y al salir recuperas tus ajustes.
 
-**Esc** abre la pausa: **Continuar**, **Empezar de nuevo**, **Empezar en tierra**, **Volver al claro**, **Ejemplos de visión**, **Dron y ajustes** y **Salir del simulador**. Los ejercicios están en [Aprender sin dron](field-preview.md).
+En **El Encinar** arrancas con el Neo a tres metros sobre la H. Sigue las rodadas y suelta la palanca antes de la encina para calcular la frenada. **Esc** o la cruceta hacia arriba abren la pausa. Puedes empezar en tierra en la misma H, quitar el viento o silenciar **Hélices y aire**. Tras una pausa o un cambio de mando, suelta las teclas y centra las palancas. Si se desconecta el mando que usas, pulsa **Continuar** para retomar la partida.
+
+En el **Taller**, cruza la puerta y prueba a pasar bajo la mesa. Con el **Meteor75, gas manual**, pulsa **T** o **Y** para arrancar los motores y añade gas poco a poco. Al soltar conservas el gas. **Angle** ayuda a nivelar y **Acro** mantiene la inclinación. Con el teclado, en esos dos modos, un toque corrige un poco y mantener la tecla lleva la palanca al tope. El Meteor y el taller carecen de vuelta automática a casa.
+
+Cada dron enseña su cámara. La del Neo va estabilizada y no curva las líneas. La del Meteor es un ojo de pez fijo: el horizonte se dobla hacia los bordes, la imagen se emborrona al girar deprisa y el sol la vela cuando da de frente.
+
+Rozar las hojas frena el dron. A partir de unos 250 m de la H hay árboles que son solo decorado y se atraviesan. En Windows, el mando vibra con cada golpe. Si uno para los motores, **Intro**, **A** en el mando o **Volver al claro** te devuelven a la H con la batería que te quedaba. El Meteor solo avisa de la batería baja y de la geocerca: bajar es cosa tuya hasta que queda un 3 %.
+
+Con **C** o **Desde tierra** en la pausa, observa desde el lugar de despegue cómo cambia el sentido de los mandos al encarar el dron hacia ti. Esta vista requiere WebGL y vuelo libre. Los retos, las prácticas guiadas y el análisis de vídeo utilizan la cámara de a bordo. **F8** despeja el visor. Al pulsar la cifra de imágenes por segundo verás las mediciones del dibujo.
+
+Abre **Retos** desde la pausa o la selección de dron. Puedes rodear la encina, seguir al caminante o aterrizar en la H con viento lateral. Cada intento empieza cuando mueves los mandos por primera vez. **En plano** es la parte del recorrido con el motivo encuadrado, a la distancia y la altura pedidas y sin tocar nada. **Repasar** muestra tu recorrido y **Ensayar el tramo** te permite repetir una parte sin sustituir la marca de la sesión, que se conserva hasta que cierras Cometa. Más ejercicios en [Aprender sin dron](field-preview.md).
 
 ## Dónde se guardan los datos
 

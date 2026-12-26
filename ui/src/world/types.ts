@@ -13,7 +13,33 @@ export interface Pose extends Camera {
   drone: Vec
   /** East, north, heading (clockwise from north) and steps taken. */
   walker: [number, number, number, number] | null
+  /** Simulation time, in seconds. Stands still when the pilot pauses. */
+  time?: number
+  /** Visual phase of clouds, foliage and propellers before the first command. */
+  preflight?: number
+  wind?: boolean
+  workshop?: boolean
+  /** The camera on board is the one of a whoop: a fisheye. */
+  whoop?: boolean
+  /** One generation per restart, one sequence number per update. */
+  epoch?: number
+  seq?: number
+  /** Sequence at the start of the command awaiting its first rendered image. */
+  gesture?: number | null
+  /** Optional fixed pilot view. Flight, overlays and the onboard camera remain in ENU. */
+  observer?: {
+    eye: Vec
+    /** Yaw clockwise from north, pitch nose up, roll right down, in degrees. */
+    angles: Vec
+    whoop: boolean
+    /** Rear right, front right, rear left, front left, in revolutions per second. */
+    shafts: [number, number, number, number]
+    floor: number
+  } | null
 }
+
+/** Lower and upper corners in metres, then the material from demo_workshop.rs. */
+export type WorkshopBox = [number, number, number, number, number, number, number]
 
 /** The simulator's camera is on screen and the page may draw it. */
 export interface Scene {

@@ -2,7 +2,9 @@
 //! its scene in metres. The reference is synthetic and the trace lives in RAM.
 //! No device input, telemetry, transport, wall clock or file I/O belongs here.
 
-use crate::demo_sim::{Phase, Pose, Sim, SimInput, SimProfile, START_YAW};
+use crate::demo_sim::{
+    Phase, Pose, Sim, SimInput, SimProfile, CLIMB_PER_CHANNEL, SPEED_PER_CHANNEL, START_YAW,
+};
 
 const DURATION: f64 = 45.0;
 const WALK_SPEED: f64 = 1.2;
@@ -258,7 +260,7 @@ impl Guide {
     }
 
     fn record_pose(&mut self, sim: &Sim, p: &Pose) {
-        // A simulator step advances at most 0.1 s at 14 m/s. A jump to
+        // A simulator step advances at most 0.1 s at 8 m/s. A jump to
         // another clearing is a reset, never a traversed search strip.
         let jumped = self
             .samples
@@ -345,13 +347,13 @@ impl Guide {
         } else {
             (x, y)
         };
-        let scale = (3.0 / x.hypot(y).max(3.0)) / 14.0;
+        let scale = (3.0 / x.hypot(y).max(3.0)) / SPEED_PER_CHANNEL;
         self.elapsed = (self.elapsed + dt.min(0.1)).min(DURATION);
         SimInput::from_axes(
             [
                 (x * c - y * s) * scale,
                 (x * s + y * c) * scale,
-                ((height - agl) / 3.0).clamp(-0.5, 0.7),
+                ((height - agl) / CLIMB_PER_CHANNEL).clamp(-0.5, 0.7),
                 (turn / 60.0).clamp(-0.45, 0.45),
             ],
             ((tilt - p.gimbal) / 20.0).clamp(-0.8, 0.8),
@@ -362,7 +364,8 @@ impl Guide {
 fn available(sim: &Sim, p: &Pose) -> bool {
     sim.phase() == Phase::Flying
         && p.profile == SimProfile::Assisted
-        && !sim.collided_recently()
+        && !p.workshop
+        && !sim.in_contact()
         && [p.e, p.n, p.up, p.ground, p.yaw, p.gimbal]
             .into_iter()
             .all(f64::is_finite)
@@ -449,6 +452,50 @@ mod tests {
         assert!(guide.samples().windows(2).all(|s| s[0].t < s[1].t));
         assert_eq!(guide.samples().last().unwrap().t, guide.elapsed());
         guide
+    }
+
+    /// Keep in step with keep_clear() in scripts/build-demo-world.py: the thicket
+    /// must not grow into anywhere the game or a guided manoeuvre flies.
+    #[test]
+    fn no_crown_stands_where_the_game_and_the_guided_manoeuvres_fly() {
+        let world = World::bundled();
+        let oak = crate::demo_world::HEROES[0];
+        // Take-off and landing pad, the walker's path from the H, the precision
+        // mark and every guided route from the clearing.
+        let mut route = vec![[0., 0.], [-1.6, 8.]];
+        route.extend((0..=62).map(|n| trail(f64::from(n))));
+        for task in [Task::Follow, Task::Watch, Task::Search] {
+            route.extend(preview(task));
+        }
+        // The arc around the oak, flown 6 to 10 m from its trunk.
+        route.extend((0..72).map(|k| {
+            let (s, c) = (f64::from(k) * 5.).to_radians().sin_cos();
+            [oak.0 + 10. * s, oak.1 + 10. * c]
+        }));
+        // Two crowns of the photo that were there before the thicket: the search
+        // flies over the first at 9.5 m and only the walker gets near the second.
+        let photo = |e: f64, n: f64| [(2.1, 18.3), (-9.4, 67.3)].contains(&(e, n));
+        for tree in world.trees() {
+            let top = tree.base + tree.height;
+            if (tree.e, tree.n) == (2.1, 18.3) {
+                assert!(top < 9.5 - 1.5, "{top:.1} m at {tree:?}");
+            }
+            if tree.hero != 0 || photo(tree.e, tree.n) {
+                continue;
+            }
+            for &[e, n] in &route {
+                let gap = (tree.e - e).hypot(tree.n - n) - tree.crown_r;
+                assert!(gap >= 1.5, "{gap:.1} m at [{e:.1}, {n:.1}]: {tree:?}");
+            }
+        }
+        // A return to home flies 30 m over home. Forty crowns of the photo on the
+        // hills already stand that high; the thicket adds none.
+        let high = world
+            .trees()
+            .iter()
+            .filter(|t| t.base + t.height > 28.6)
+            .count();
+        assert!(high <= 40, "{high} crowns in the way home");
     }
 
     #[test]

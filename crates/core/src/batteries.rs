@@ -4,6 +4,27 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Only what the pilot has identified. Never infer a chemistry from cell count.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Chemistry {
+    #[default]
+    Unknown,
+    Lipo,
+    Lihv,
+}
+
+/// A manual observation at rest, separate from the lowest *loaded* voltage.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Charge {
+    #[default]
+    Unknown,
+    Full,
+    Storage,
+    Empty,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatteryHealth {
     Good,
@@ -34,6 +55,12 @@ pub struct BatteryPack {
     /// Segundos UNIX del último vuelo registrado.
     pub last_used_unix: i64,
     #[serde(default)]
+    pub chemistry: Chemistry,
+    #[serde(default)]
+    pub charge: Charge,
+    #[serde(default)]
+    charge_since: i64,
+    #[serde(default)]
     pub notes: String,
 }
 
@@ -50,8 +77,29 @@ impl BatteryPack {
             cycles: 0,
             min_cell_mv: None,
             last_used_unix: 0,
+            chemistry: Chemistry::Unknown,
+            charge: Charge::Unknown,
+            charge_since: 0,
             notes: String::new(),
         }
+    }
+
+    pub fn mark_charge(&mut self, charge: Charge) {
+        if self.charge != charge {
+            self.charge = charge;
+            self.charge_since = if charge == Charge::Unknown {
+                0
+            } else {
+                unix_now()
+            };
+        }
+    }
+
+    /// A passive reminder at 48 hours, never a command to a charger or motor.
+    pub fn full_for_two_days(&self) -> bool {
+        self.charge == Charge::Full
+            && self.charge_since > 0
+            && unix_now().saturating_sub(self.charge_since) >= 48 * 3600
     }
 
     pub fn health(&self) -> BatteryHealth {
@@ -137,6 +185,7 @@ impl BatteryStore {
         };
         p.cycles = p.cycles.saturating_add(1);
         p.last_used_unix = unix_now();
+        p.mark_charge(Charge::Unknown);
         if let Some(mv) = min_cell_mv.filter(|&v| v > 1500 && v < 4600) {
             p.min_cell_mv = Some(p.min_cell_mv.map_or(mv, |prev| prev.min(mv)));
         }
@@ -172,6 +221,47 @@ fn unix_now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_legacy_pack_keeps_its_history_and_does_not_infer_resting_charge() {
+        let json = r#"{"id":"old","name":"A","cells":1,"capacity_mah":680,"cycles":12,"min_cell_mv":3440,"last_used_unix":45}"#;
+        let old: BatteryPack = serde_json::from_str(json).unwrap();
+        assert_eq!(old.chemistry, Chemistry::Unknown);
+        assert_eq!(old.charge, Charge::Unknown);
+        assert_eq!(old.cycles, 12);
+        assert!(!old.full_for_two_days());
+    }
+
+    #[test]
+    fn pack_reminders_are_manual_independent_and_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = BatteryStore::default();
+        let a = store.add_pack("A", 1, 680);
+        store.add_pack("B", 1, 680);
+        let pack = &mut store.packs[0];
+        pack.chemistry = Chemistry::Lihv;
+        pack.mark_charge(Charge::Full);
+        assert!(!pack.full_for_two_days());
+        pack.charge_since -= 48 * 3600;
+        pack.mark_charge(Charge::Full);
+        assert!(
+            pack.full_for_two_days(),
+            "replaying a click must not extend the timer"
+        );
+        store.packs[1].mark_charge(Charge::Storage);
+        store.save(dir.path()).unwrap();
+        let mut restored = BatteryStore::load(dir.path());
+        assert!(restored.packs[0].full_for_two_days());
+        assert!(!restored.packs[1].full_for_two_days());
+        assert_eq!(restored.packs[0].chemistry, Chemistry::Lihv);
+        assert!(restored.log_cycle(&a, Some(3420)));
+        assert_eq!(restored.packs[0].charge, Charge::Unknown);
+        assert_eq!(restored.packs[1].charge, Charge::Storage);
+        assert!(!restored.packs[0].full_for_two_days());
+        restored.packs[0].mark_charge(Charge::Empty);
+        assert_eq!(restored.packs[0].cycles, 1);
+        assert_eq!(restored.packs[0].min_cell_mv, Some(3420));
+    }
 
     #[test]
     fn unreadable_store_is_set_aside_before_the_next_save_overwrites_it() {

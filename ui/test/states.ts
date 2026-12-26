@@ -447,8 +447,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "main": null,
       "second": {
-        "title": "WASD y flechas para volar",
-        "detail": "L aterriza",
+        "title": "Flechas para moverte · W/S altura · A/D giro",
+        "detail": "L aterriza. Esc: pausa",
         "tone": "info"
       },
       "toasts": []
@@ -500,6 +500,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "around": [
     {
       "wind": null,
+      "zone": null
+    },
+    {
+      "wind": null,
       "zone": {
         "text": "Zona sin comprobar",
         "tone": "idle"
@@ -513,42 +517,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "ok"
       },
       "zone": null
-    },
-    {
-      "wind": {
-        "text": "0 m/s",
-        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
-        "from": 0,
-        "tone": "ok"
-      },
-      "zone": {
-        "text": "Revisa la zona · hace 0 días",
-        "tone": "warn"
-      }
-    },
-    {
-      "wind": {
-        "text": "0 m/s",
-        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
-        "from": 0,
-        "tone": "ok"
-      },
-      "zone": {
-        "text": "Zona publicada",
-        "tone": "danger"
-      }
-    },
-    {
-      "wind": {
-        "text": "0 m/s",
-        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
-        "from": 0,
-        "tone": "ok"
-      },
-      "zone": {
-        "text": "Zona sin comprobar",
-        "tone": "idle"
-      }
     }
   ],
   "assistant": [
@@ -3767,7 +3735,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "family": "sim",
       "stage": "idle",
-      "note": "Practica con física real, sin dron.",
+      "note": "Elige un dron y vuela con el mando o el teclado.",
       "tone": "idle",
       "go": {
         "label": "Volar",
@@ -4623,50 +4591,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "why": "Mantén pulsado un segundo"
       },
       "input": null,
-      "mode": {
-        "label": "Siguiendo el plan",
-        "can": true,
-        "why": null,
-        "sport": null
-      },
-      "photo": null,
-      "record": null,
-      "capture": {
-        "label": "HDMI",
-        "can": true,
-        "why": "Vídeo externo",
-        "on": false
-      },
-      "stream": null,
-      "vision": null,
-      "gimbal": null
-    },
-    {
-      "safe": {
-        "label": "Mandos activos",
-        "can": true,
-        "why": null,
-        "on": false
-      },
-      "main": {
-        "label": "Aterrizar",
-        "can": true,
-        "why": null,
-        "does": "land",
-        "kind": "primary"
-      },
-      "arm": null,
-      "home": {
-        "label": "Volver a casa",
-        "can": true,
-        "why": null
-      },
-      "force": {
-        "label": "Aterrizar ya",
-        "can": true,
-        "why": "Mantén pulsado un segundo"
-      },
-      "input": null,
       "mode": null,
       "photo": {
         "label": "Foto",
@@ -4693,6 +4617,104 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "why": null,
         "on": false
       },
+      "gimbal": null
+    },
+    {
+      "safe": {
+        "label": "Mandos activos",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "main": {
+        "label": "Aterrizar",
+        "can": true,
+        "why": null,
+        "does": "land",
+        "kind": "primary"
+      },
+      "arm": null,
+      "home": null,
+      "force": {
+        "label": "Aterrizar ya",
+        "can": true,
+        "why": "Mantén pulsado un segundo"
+      },
+      "input": null,
+      "mode": {
+        "label": "Modo normal",
+        "can": true,
+        "why": "Velocidad al 0 %",
+        "sport": false
+      },
+      "photo": {
+        "label": "Foto",
+        "can": true,
+        "why": null
+      },
+      "record": {
+        "label": "Grabar",
+        "can": true,
+        "why": null,
+        "on": false,
+        "since": null
+      },
+      "capture": null,
+      "stream": {
+        "label": "Emitir",
+        "can": true,
+        "why": "Simulación local",
+        "on": false
+      },
+      "vision": {
+        "label": "Visión",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "gimbal": {
+        "can": true,
+        "target": 0
+      }
+    },
+    {
+      "safe": {
+        "label": "Mandos activos",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "main": {
+        "label": "Aterrizar",
+        "can": true,
+        "why": null,
+        "does": "land",
+        "kind": "primary"
+      },
+      "arm": null,
+      "home": null,
+      "force": {
+        "label": "Aterrizar ya",
+        "can": true,
+        "why": "Mantén pulsado un segundo"
+      },
+      "input": null,
+      "mode": {
+        "label": "Siguiendo el plan",
+        "can": true,
+        "why": null,
+        "sport": null
+      },
+      "photo": null,
+      "record": null,
+      "capture": {
+        "label": "HDMI",
+        "can": true,
+        "why": "Vídeo externo",
+        "on": false
+      },
+      "stream": null,
+      "vision": null,
       "gimbal": null
     },
     {
@@ -4950,6 +4972,31 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "rows": [
         {
+          "label": "Cámara",
+          "value": "CPU · 0 × 0",
+          "tone": "idle"
+        },
+        {
+          "label": "Imágenes nuevas",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "rows": [
+        {
           "label": "Enlace",
           "value": "0 ms",
           "tone": "idle"
@@ -4999,61 +5046,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "No puede despegar · La batería no da datos recientes",
         "Bloquea el despegue. Un descenso activo continúa."
       ]
-    },
-    {
-      "rows": [
-        {
-          "label": "Enlace",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "OSD",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Batería",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Vídeo",
-          "value": "0 fps",
-          "tone": "idle"
-        },
-        {
-          "label": "Último fotograma",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Decodificados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Errores",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Decodificador",
-          "value": "CPU",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados por antigüedad (>0 ms)",
-          "value": "0",
-          "tone": "idle"
-        }
-      ],
-      "notes": []
     },
     {
       "rows": [
@@ -5517,6 +5509,26 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "notes": []
+    },
+    {
+      "rows": [
+        {
+          "label": "Imágenes nuevas",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": []
     }
   ],
   "download": [
@@ -5728,7 +5740,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
-        "stale": false
+        "stale": false,
+        "byVolts": false
       },
       "gps": {
         "satellites": 0,
@@ -5756,7 +5769,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
-        "stale": false
+        "stale": false,
+        "byVolts": false
       },
       "gps": null,
       "heightLabel": "Altitud",
@@ -5779,7 +5793,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
-        "stale": false
+        "stale": false,
+        "byVolts": false
       },
       "gps": {
         "satellites": 0,
@@ -5837,7 +5852,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
-        "stale": false
+        "stale": false,
+        "byVolts": false
       },
       "gps": {
         "satellites": 0,
@@ -5935,7 +5951,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "stage": "live",
         "text": "",
         "tone": "ok",
-        "age": "0 ms"
+        "age": ""
       },
       "flying": true,
       "airborne": 0,
@@ -5943,12 +5959,67 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
-        "stale": false
+        "stale": false,
+        "byVolts": false
+      },
+      "gps": null,
+      "heightLabel": "Altura",
+      "readings": [
+        "height",
+        "speed",
+        "climb",
+        "distance"
+      ]
+    },
+    {
+      "source": "sim",
+      "name": "Simulador",
+      "link": {
+        "stage": "live",
+        "text": "",
+        "tone": "ok",
+        "age": ""
+      },
+      "flying": true,
+      "airborne": 0,
+      "battery": {
+        "percent": 0,
+        "volts": 0,
+        "tone": "ok",
+        "stale": false,
+        "byVolts": false
       },
       "gps": {
         "satellites": 0,
         "tone": "ok"
       },
+      "heightLabel": "Altura",
+      "readings": [
+        "height",
+        "speed",
+        "climb",
+        "distance"
+      ]
+    },
+    {
+      "source": "sim",
+      "name": "Simulador",
+      "link": {
+        "stage": "live",
+        "text": "",
+        "tone": "ok",
+        "age": ""
+      },
+      "flying": true,
+      "airborne": 0,
+      "battery": {
+        "percent": 0,
+        "volts": 0,
+        "tone": "ok",
+        "stale": false,
+        "byVolts": true
+      },
+      "gps": null,
       "heightLabel": "Altura",
       "readings": [
         "height",
@@ -6324,6 +6395,46 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             0,
             0
           ]
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
         ]
       ],
       "ring": null,
@@ -6346,6 +6457,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ]
       ],
       "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
         [
           0,
           0
@@ -7005,6 +7132,24 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "ground": null,
       "scale": "",
+      "note": "",
+      "lost": "",
+      "trail": [],
+      "route": [],
+      "marks": [],
+      "workshop": {
+        "x": 0,
+        "y": 0,
+        "yaw": 0,
+        "height": 0,
+        "solid": "M-0 -0H-0V0H-0ZM0 -0H0V0H0ZM-0 0H0V0H-0ZM-0 -0H0V-0H-0ZM-0 -0H-0V-0H-0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM-0 -0H-0V-0H-0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM-0 -0H0V-0H-0ZM-0 -0H0V-0H-0ZM0 -0H0V-0H0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V0H-0ZM-0 0H-0V0H-0ZM-0 0H-0V0H-0ZM-0 0H-0V0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM0 -0H0V0H0ZM0 -0H0V0H0ZM0 -0H0V-0H0ZM-0 -0H-0V-0H-0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0Z",
+        "outline": "M0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM-0 -0H-0V0H-0ZM-0 -0H-0V0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H0V-0H-0ZM-0 -0H0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM0 -0H0V0H0ZM0 -0H0V0H0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM-0 -0H-0V-0H-0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0ZM0 -0H0V-0H0Z",
+        "blocked": []
+      }
+    },
+    {
+      "ground": null,
+      "scale": "",
       "note": "Sin GPS",
       "lost": "",
       "trail": [],
@@ -7115,7 +7260,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "pilot",
           "turn": null,
-          "label": "0 m S",
+          "label": "0 m NE",
           "stale": false,
           "x": 0,
           "y": 0
@@ -7155,7 +7300,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "pilot",
           "turn": null,
-          "label": "0 m SE",
+          "label": "0 m S",
           "stale": false,
           "x": 0,
           "y": 0
@@ -9914,6 +10059,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           [
             0,
             0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
           ]
         ],
         "mark": null,
@@ -10092,6 +10253,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "reference": [],
         "ring": null,
         "outline": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
           [
             0,
             0
@@ -10438,6 +10615,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           [
             0,
             0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
           ]
         ],
         "mark": null,
@@ -10753,12 +10946,21 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         0,
         0
       ],
+      "observer": null,
       "walker": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "workshop": false,
+      "whoop": false,
+      "wind": true,
+      "time": 0,
+      "preflight": 0,
+      "epoch": 0,
+      "seq": 0,
+      "gesture": null
     },
     {
       "at": [
@@ -10787,7 +10989,92 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         0,
         0
       ],
-      "walker": null
+      "observer": null,
+      "walker": null,
+      "workshop": false,
+      "whoop": false,
+      "wind": true,
+      "time": 0,
+      "preflight": 0,
+      "epoch": 0,
+      "seq": 0,
+      "gesture": null
+    },
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "f": [
+        0,
+        0,
+        0
+      ],
+      "r": [
+        0,
+        0,
+        0
+      ],
+      "u": [
+        0,
+        0,
+        0
+      ],
+      "tan": 0,
+      "drone": [
+        0,
+        0,
+        0
+      ],
+      "observer": null,
+      "walker": null,
+      "workshop": false,
+      "whoop": true,
+      "wind": true,
+      "time": 0,
+      "preflight": 0,
+      "epoch": 0,
+      "seq": 0,
+      "gesture": null
+    },
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "f": [
+        0,
+        0,
+        0
+      ],
+      "r": [
+        0,
+        0,
+        0
+      ],
+      "u": [
+        0,
+        0,
+        0
+      ],
+      "tan": 0,
+      "drone": [
+        0,
+        0,
+        0
+      ],
+      "observer": null,
+      "walker": null,
+      "workshop": true,
+      "whoop": false,
+      "wind": false,
+      "time": 0,
+      "preflight": 0,
+      "epoch": 0,
+      "seq": 0,
+      "gesture": null
     }
   ],
   "practice": [
@@ -10796,6 +11083,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": null,
       "drill": null,
       "crashed": false
@@ -10804,11 +11094,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": null,
       "drill": {
         "step": 0,
         "label": "Mantén posición",
-        "detail": "Quieto aquí",
+        "detail": "WASD y flechas · Q/E cámara",
         "time": "0 s",
         "progress": 0,
         "done": false
@@ -10819,6 +11112,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "ended",
         "title": "Buscar",
@@ -10834,6 +11130,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "ended",
         "title": "Sígueme",
@@ -10849,6 +11148,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "ended",
         "title": "Vigilar",
@@ -10864,6 +11166,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "ready",
         "title": "Buscar",
@@ -10883,6 +11188,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "running",
         "title": "Sígueme",
@@ -10898,6 +11206,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "paused": false,
       "clip": null,
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
       "lesson": {
         "state": "running",
         "title": "Vigilar",
@@ -10906,6 +11217,60 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "info",
         "start": null
       },
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": {
+        "kind": "walk",
+        "quarter": false,
+        "wind": true,
+        "practice": false,
+        "canReview": false,
+        "section": false,
+        "phase": "follow",
+        "progress": 0,
+        "elapsed": 0,
+        "framed": null,
+        "distance": 0,
+        "centered": true,
+        "point": [
+          0,
+          0
+        ],
+        "spot": [
+          0,
+          0,
+          0
+        ],
+        "figure": {
+          "point": [
+            0,
+            0
+          ],
+          "height": 0,
+          "steps": 0
+        },
+        "cue": "WASD y flechas · Q/E cámara",
+        "review": null
+      },
+      "lesson": null,
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "Taller",
+      "workshop": true,
+      "observer": null,
+      "challenge": null,
+      "lesson": null,
       "drill": null,
       "crashed": false
     },
@@ -10923,6 +11288,83 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "length": 0
       },
       "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
+      "lesson": null,
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": true,
+      "clip": null,
+      "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": {
+        "kind": "oak",
+        "quarter": false,
+        "wind": true,
+        "practice": false,
+        "canReview": false,
+        "section": false,
+        "phase": "home",
+        "progress": 0,
+        "elapsed": 0,
+        "framed": null,
+        "distance": 0,
+        "centered": false,
+        "point": null,
+        "spot": null,
+        "figure": null,
+        "cue": "",
+        "review": {
+          "path": [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "events": [
+            [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "sections": [],
+          "reference": [
+            [
+              0,
+              0
+            ]
+          ],
+          "result": {
+            "complete": true,
+            "title": "Reto completado",
+            "framed": 0,
+            "error": 0,
+            "contacts": 0
+          },
+          "previous": {
+            "complete": true,
+            "title": "Reto completado",
+            "framed": 0,
+            "error": 0,
+            "contacts": 0
+          },
+          "best": {
+            "complete": true,
+            "title": "Reto completado",
+            "framed": 0,
+            "error": 0,
+            "contacts": 0
+          }
+        }
+      },
       "lesson": null,
       "drill": null,
       "crashed": false
@@ -10953,6 +11395,59 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "saved": null
     }
   ],
+  "rotors": [
+    null,
+    {
+      "load": 0,
+      "air": 0,
+      "impact": 0,
+      "material": 0,
+      "contacts": 0,
+      "epoch": 0,
+      "distance": 0,
+      "closing": 0,
+      "pan": 0,
+      "shafts": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "whoop": true,
+      "inside": false,
+      "volume": 0
+    },
+    {
+      "load": 0,
+      "air": 0,
+      "impact": 0,
+      "material": 0,
+      "contacts": 0,
+      "epoch": 0,
+      "distance": 0,
+      "closing": 0,
+      "pan": 0,
+      "shafts": null,
+      "whoop": false,
+      "inside": false,
+      "volume": 0
+    },
+    {
+      "load": 0,
+      "air": 0,
+      "impact": 0,
+      "material": 0,
+      "contacts": 0,
+      "epoch": 0,
+      "distance": 0,
+      "closing": 0,
+      "pan": 0,
+      "shafts": null,
+      "whoop": false,
+      "inside": true,
+      "volume": 0
+    }
+  ],
   "safety": [
     {
       "no_gps": false,
@@ -10973,6 +11468,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "cells": 0,
           "mah": 0,
           "cycles": 0,
+          "chemistry": "unknown",
+          "charge": "unknown",
+          "reminder": false,
           "min_cell": null,
           "health": "Bien",
           "tone": "ok",
@@ -11118,6 +11616,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": false,
       "meteor": null,
       "camera": null,
       "quality": 0,
@@ -11152,6 +11654,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": false,
       "meteor": null,
       "camera": null,
       "quality": 0,
@@ -11186,6 +11692,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "detail": "Gas asistido, con la inclinación limitada a 0°",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": false,
       "meteor": null,
       "camera": {
         "tilt": 0,
@@ -11223,6 +11733,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": false,
       "meteor": null,
       "camera": null,
       "quality": 0,
@@ -11257,12 +11771,92 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": false,
       "meteor": null,
       "camera": null,
       "quality": 0,
       "video": null,
       "external": true,
       "guide": true
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, Angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, Acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": false,
+      "sound": true,
+      "wind": true,
+      "attempt": true,
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "video": null,
+      "external": false,
+      "guide": null
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, Angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, Acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "workshop": true,
+      "sound": true,
+      "wind": false,
+      "attempt": false,
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "video": null,
+      "external": false,
+      "guide": null
     }
   ],
   "spots": [
@@ -11359,7 +11953,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "pilot",
           "turn": null,
-          "label": "0 m S",
+          "label": "0 m NE",
           "stale": false,
           "at": [
             0,
@@ -11394,7 +11988,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "pilot",
           "turn": null,
-          "label": "0 m SE",
+          "label": "0 m S",
           "stale": false,
           "at": [
             0,
@@ -11470,7 +12064,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "pilot",
           "turn": null,
-          "label": "0 m SE",
+          "label": "0 m NE",
           "stale": false,
           "at": [
             0,

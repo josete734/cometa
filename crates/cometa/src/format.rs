@@ -292,6 +292,26 @@ pub fn keyboard_axes(keys: &BTreeSet<Key>) -> [f64; 5] {
     [lx, ly, rx, ry, gimbal]
 }
 
+/// A key is all or nothing: it stands for a thumb that takes a while to reach
+/// the end of the stick. A tap nudges, a held key gets there.
+#[derive(Default)]
+pub struct KeyTravel([f64; 4]);
+
+impl KeyTravel {
+    pub fn push(&mut self, [a, b, c, d, gimbal]: [f64; 5], dt: f64) -> [f64; 5] {
+        const START: f64 = 0.35;
+        const FULL_S: f64 = 0.8;
+        let mut out = [a, b, c, d, gimbal];
+        for (held, key) in self.0.iter_mut().zip(&mut out) {
+            // Letting go, or the opposite key, starts again from the centre.
+            *held = if *key * *held < 0. { 0. } else { *held } + *key * dt / FULL_S;
+            *held = held.clamp(-1., 1.) * key.abs();
+            *key *= START + (1. - START) * held.abs();
+        }
+        out
+    }
+}
+
 /// The cockpit and full-screen visor must agree about the last local send.
 /// A healthy video feed cannot make a rejected or expired sample fresh.
 pub(crate) fn send_problem(s: &Snapshot) -> Option<&'static str> {
@@ -591,6 +611,25 @@ mod tests {
     /// What stops a takeoff with the settings of a fresh install.
     fn preflight_block(s: &Snapshot) -> Option<String> {
         preflight_block_with_options(s, false, &Settings::default())
+    }
+
+    #[test]
+    fn a_tapped_key_nudges_and_a_held_one_reaches_the_end_of_the_stick() {
+        let mut thumbs = KeyTravel::default();
+        let mut hold = |key: f64, s: f64| {
+            let mut out = [0.; 5];
+            for _ in 0..(s * 60.) as u32 {
+                out = thumbs.push([0., 0., 0., key, -1.], 1. / 60.);
+            }
+            assert_eq!(out[4], -1., "the camera has its own speed");
+            out[3]
+        };
+        assert!((0.35..0.45).contains(&hold(1., 0.1)));
+        assert_eq!(hold(1., 0.8), 1.);
+        // The opposite key and a new press both start from the centre.
+        assert!((-0.45..-0.35).contains(&hold(-1., 0.1)));
+        assert_eq!(hold(0., 0.1), 0.);
+        assert!((0.35..0.45).contains(&hold(1., 0.1)));
     }
 
     #[test]

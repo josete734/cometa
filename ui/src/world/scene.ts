@@ -1,19 +1,24 @@
 import type { Grid } from './math'
-import type { Vec } from './types'
+import type { Vec, WorkshopBox } from './types'
+
+/** 4096 × 1024: the upper half of a sky whose sun stands where the scene has it. */
+export const SKY = new URL('../assets/sky.webp', import.meta.url).href
 
 /** The file of `crates/cometa/src/app/world/scene.rs`: a JSON header and the arrays it points into. */
 export interface Assets {
   grid: Grid
   rings: { step: number; verts: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer> }[]
   trees: {
+    /** Centre and half height of the crown, as fractions of the height. */
     crown: [number, number]
-    /** Near and far mesh. */
-    meshes: { verts: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer> }[]
+    /** East, north, base, height, crown and trunk radii, turn and seed of each. */
     stand: Float32Array<ArrayBuffer>
   }[]
   photos: { image: ImageBitmap; xform: number[]; edge: number[] }[]
+  sky: ImageBitmap
   mean: Vec
   sun: Vec
+  workshop: WorkshopBox[]
 }
 
 interface Slot {
@@ -34,32 +39,33 @@ export function unpack(file: ArrayBuffer) {
       verts: floats(r.verts),
       indices: ints(r.indices),
     })) as Assets['rings'],
-    trees: head.trees.map(
-      (t: { crown: [number, number]; stand: Slot; meshes: { verts: Slot; indices: Slot }[] }) => ({
-        crown: t.crown,
-        stand: floats(t.stand),
-        meshes: t.meshes.map((m) => ({ verts: floats(m.verts), indices: ints(m.indices) })),
-      }),
-    ) as Assets['trees'],
+    trees: head.trees.map((t: { crown: [number, number]; stand: Slot }) => ({
+      crown: t.crown,
+      stand: floats(t.stand),
+    })) as Assets['trees'],
     ortho: head.ortho as { xform: number[]; fade: number[] }[],
     mean: head.mean as Vec,
     sun: head.sun as Vec,
+    workshop: (head.workshop ?? []) as WorkshopBox[],
   }
 }
 
 export async function load(version: string): Promise<Assets> {
-  const get = async (file: string) => {
-    const reply = await fetch(new URL(`scene/${version}/${file}`, document.baseURI))
+  const get = async (file: string | URL) => {
+    const reply = await fetch(file)
     if (!reply.ok) throw new Error(`${file}: ${reply.status}`)
     return reply
   }
-  const { ortho, ...scene } = unpack(await (await get('scene.bin')).arrayBuffer())
-  const photos = await Promise.all(
-    ortho.map(async ({ xform, fade }, level) => ({
-      image: await createImageBitmap(await (await get(`ortho${level}.jpg`)).blob()),
+  const part = (file: string) => new URL(`scene/${version}/${file}`, document.baseURI)
+  const picture = async (file: string | URL) => createImageBitmap(await (await get(file)).blob())
+  const { ortho, ...scene } = unpack(await (await get(part('scene.bin'))).arrayBuffer())
+  const [sky, ...photos] = await Promise.all([
+    picture(SKY),
+    ...ortho.map(async ({ xform, fade }, level) => ({
+      image: await picture(part(`ortho${level}.jpg`)),
       xform,
       edge: fade,
     })),
-  )
-  return { ...scene, photos }
+  ])
+  return { ...scene, photos, sky }
 }

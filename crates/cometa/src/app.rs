@@ -36,6 +36,7 @@ pub(crate) mod alerts;
 pub(crate) mod assistant;
 pub(crate) mod bench;
 pub(crate) mod broadcast;
+mod challenge;
 pub(crate) mod cockpit;
 pub(crate) mod connect;
 mod control;
@@ -116,6 +117,8 @@ pub struct Toast {
     pub tone: Tone,
     pub until: Instant,
     pub born: Instant,
+    /// Said by a flight of the simulator: the next one starts without it.
+    pub flight: bool,
 }
 
 /// Who paints the simulator's camera: a thread of the core, or the page.
@@ -133,6 +136,7 @@ use demo_bench::DemoBench;
 
 pub struct DemoState {
     lesson: lesson::Lesson,
+    challenge: challenge::Challenges,
     pub builtin: bool,
     pub guide: bool,
     pub snapshot: Snapshot,
@@ -145,6 +149,21 @@ pub struct DemoState {
     /// Synthetic FPV camera (the default picture; a clip replaces it).
     pub fpv: Option<DemoFeed>,
     sim_at: Instant,
+    pending: Duration,
+    /// What flew the last step, to look `pending` ahead with.
+    input: SimInput,
+    thumbs: format::KeyTravel,
+    frozen: bool,
+    /// Pilot's view from the launch site, for practice without a target.
+    observer: bool,
+    // Discontinuities (scene, profile, reset) must not be interpolated.
+    epoch: u32,
+    seq: u64,
+    /// Visual phase before the pilot takes control. Never added to physics,
+    /// the task clock, battery usage, or the phase of a wind gust.
+    preflight: Duration,
+    idle: bool,
+    gesture: Option<(u64, Instant)>,
     /// Since when Back (View) is held: one second lands now, as with the drone.
     back_since: Option<Instant>,
 }
@@ -169,7 +188,7 @@ impl DemoState {
         camera(page, &self.pose, &self.worker)
     }
 
-    fn new(page: bool) -> Self {
+    fn new(page: bool, settings: &Settings) -> Self {
         let worker = VideoWorker::new(
             |stats| Box::new(cometa_core::video::NullDecoder { stats }),
             8,
@@ -181,7 +200,8 @@ impl DemoState {
         snap.recording = false;
         let mut sim = Sim::with_world(&snap, cometa_core::demo_world::World::bundled());
         // Arranque en vuelo estacionario a 3 m sobre el claro de HOME.
-        sim.hover_at_home();
+        sim.reset_free_flight(false, false);
+        sim.write(&mut snap, &Self::sim_config(settings));
         let pose = Arc::new(Mutex::new(sim.pose()));
         let fpv = Some(camera(page, &pose, &worker));
         Self {
@@ -191,12 +211,47 @@ impl DemoState {
             builtin: true,
             guide: true,
             lesson: Default::default(),
+            challenge: Default::default(),
             sim,
             pose,
             fpv,
             sim_at: Instant::now(),
+            pending: Duration::ZERO,
+            input: SimInput::neutral(),
+            thumbs: Default::default(),
+            frozen: false,
+            observer: false,
+            epoch: 0,
+            seq: 0,
+            preflight: Duration::ZERO,
+            idle: true,
+            gesture: None,
             back_since: None,
         }
+    }
+
+    /// A challenge brings its own weather; leaving it gives back the pilot's.
+    fn leave_challenge(&mut self, wind: [bool; 2]) {
+        if !(self.challenge.active() || self.challenge.finished()) {
+            return;
+        }
+        self.challenge.reset();
+        // The Meteor keeps its own wind setting, which no challenge touches.
+        if self.sim.profile() != cometa_core::demo_sim::SimProfile::MeteorElrs {
+            self.sim.set_wind(wind[0]);
+        }
+    }
+
+    fn cut(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.seq = 0;
+        self.preflight = Duration::ZERO;
+        self.sim_at = Instant::now();
+        self.pending = Duration::ZERO;
+        self.gesture = None;
+        self.idle = true;
+        self.back_since = None;
+        *lock(&self.pose) = self.sim.pose();
     }
 
     /// Sim settings from the pilot's own (the same ones the engine applies).
@@ -394,6 +449,12 @@ pub struct CometaApp {
     pub demo: Option<DemoState>,
     /// The aircraft the simulator flies, now or the next time it opens.
     pub(crate) sim_craft: cometa_core::demo_sim::SimProfile,
+    /// Local simulator choices only. Never copied into the real pilot settings.
+    demo_workshop: bool,
+    demo_sound: bool,
+    demo_wind: [bool; 2],
+    /// Challenge marks while the simulator is closed.
+    demo_marks: challenge::Challenges,
     /// Pausa de la demo: mientras está abierta la simulación no avanza.
     pub demo_paused: bool,
     /// Ajustes reales guardados al entrar en la demo: al salir se restauran.
@@ -570,7 +631,7 @@ impl CometaApp {
             opts.args.psk.clone()
         };
         let bench = opts.args.demo_bench.map(DemoBench::new);
-        let demo = opts.args.demo.then(|| DemoState::new(false));
+        let demo = opts.args.demo.then(|| DemoState::new(false, &settings));
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
@@ -722,6 +783,10 @@ impl CometaApp {
             pad_hogs_polling: Arc::new(AtomicBool::new(false)),
             pad_hogs_at: now - Duration::from_secs(5),
             demo,
+            demo_workshop: false,
+            demo_sound: true,
+            demo_wind: [true, false],
+            demo_marks: Default::default(),
             demo_paused: false,
             real_settings: None,
             sticks_hold: false,
@@ -1001,6 +1066,22 @@ impl CometaApp {
                 }
             }
         }
+        // Poll once, before the simulated vehicle moves. Keep the driver's
+        // own sampling and the order of its UI work unchanged in live flight.
+        let demo_input = self.demo.is_some();
+        if demo_input {
+            self.key_axes = if self.keys.focused
+                && self.keys.modifiers.is_none()
+                && !self.page.typing
+                && self.send_diag.is_none()
+                && !self.voice.busy()
+            {
+                format::keyboard_axes(&self.keys.down)
+            } else {
+                [0.; 5]
+            };
+            self.poll_gamepad(self.page.typing);
+        }
         // Intervene before the simulator consumes this frame, including a
         // keyboard gesture when a different input device is connected.
         if self.guiding()
@@ -1098,9 +1179,10 @@ impl CometaApp {
         }
         self.refresh_video_status();
         self.tick_detection();
-        let typing = self.page.typing;
         self.drain_log();
-        self.poll_gamepad(typing);
+        if !demo_input {
+            self.poll_gamepad(self.page.typing);
+        }
         crate::lab::discover(self);
         self::bench::tick(self);
         crate::mission::tick(self);
@@ -1285,6 +1367,15 @@ impl CometaApp {
             // soltar los sticks al centro (sin sacudida al recuperar el control).
             self.sticks_hold = true;
             self.pad_hold_frame = true;
+            if lost_pad
+                && self.settings.input_source == InputSource::Gamepad
+                && self
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.sim.engaged() && d.video.is_none())
+            {
+                self.demo_paused = true;
+            }
         }
         self.pad_slot = slot;
         if self.pad_seen != Some(connected) {
@@ -1413,13 +1504,13 @@ impl CometaApp {
             return;
         }
         // With something open over the cockpit, A presses what has the focus and
-        // B goes back one layer. Pausa closes below, on this same turn.
+        // B goes back one layer, including nested dialogs opened from pause.
         let covered = self.covered();
         if covered {
             if pressed & XINPUT_A != 0 {
                 self.page.nav("ok");
             }
-            if pressed & XINPUT_B != 0 && !self.demo_paused {
+            if pressed & XINPUT_B != 0 {
                 self.page.nav("back");
             }
         }
@@ -1442,6 +1533,17 @@ impl CometaApp {
             });
         }
 
+        // In free flight the crash plate cannot be focused with the pad.
+        if pressed & XINPUT_A != 0
+            && !covered
+            && !text_focused
+            && !fresh
+            && !lost_pad
+            && self.crashed_in_free_flight()
+        {
+            self.return_to_clearing();
+        }
+
         // Con el menú abierto, A y X son navegación, no cámara: pulsar A para
         // "elegir algo" disparaba una foto sin querer. En la demo tampoco hacen
         // nada: no hay foto ni grabación que guardar.
@@ -1460,8 +1562,8 @@ impl CometaApp {
         if self.demo.is_some() {
             if !text_focused && self.confirm.is_none() && !self.menu_open && !self.map_studio.open {
                 if self.demo_paused {
-                    if pressed & XINPUT_B != 0 {
-                        self.demo_paused = false;
+                    if pressed & XINPUT_B != 0 && self.page.out.is_none() {
+                        self.resume_demo();
                     }
                 } else {
                     if pressed & XINPUT_Y != 0 {
@@ -1477,7 +1579,7 @@ impl CometaApp {
                     }
                 }
             }
-            if !self.demo_paused && pressed & XINPUT_START != 0 {
+            if !covered && !text_focused && !self.demo_paused && pressed & XINPUT_START != 0 {
                 self.toggle_sport();
             }
         }
@@ -1887,6 +1989,7 @@ impl CometaApp {
             tone,
             until: now + Duration::from_secs(5),
             born: now,
+            flight: false,
         });
         while self.toasts.len() > 3 {
             let oldest = self
@@ -2222,6 +2325,11 @@ impl CometaApp {
             self.do_takeoff(None);
             return;
         };
+        // Without a drone the keyboard has nothing to prove.
+        if self.demo.is_some() && !consent.no_gps {
+            self.do_takeoff(Some(consent));
+            return;
+        }
         if self.demo.is_none() {
             self.controller.log.info(&format!(
                 "[preflight] confirm_pending pad={} sats={} home={} no_gps={}",
@@ -2346,7 +2454,18 @@ impl CometaApp {
 
     // Use one availability check for the touch target and for keyboard / controller input.
     fn return_block(&self) -> Option<(&'static str, &'static str)> {
-        if self.is_elrs() || (self.is_mavlink() && !self.controller.link_capabilities.rth) {
+        if self.demo.as_ref().is_some_and(|d| d.sim.workshop()) {
+            Some((
+                "No disponible",
+                "La vuelta a casa no está disponible en el taller",
+            ))
+        } else if self.is_elrs()
+            || self
+                .demo
+                .as_ref()
+                .is_some_and(|d| d.sim.profile().is_whoop())
+            || (self.is_mavlink() && !self.controller.link_capabilities.rth)
+        {
             Some((
                 "No disponible",
                 "Volver a casa no está disponible con este dron",
@@ -2400,6 +2519,11 @@ impl CometaApp {
     }
 
     pub fn toggle_sport(&mut self) {
+        // Sport would turn the attempt into a rehearsal with no way back.
+        if self.demo.as_ref().is_some_and(|d| d.challenge.active()) {
+            self.toast(t("Durante un reto no se cambia el modo sport"), Tone::Info);
+            return;
+        }
         self.stop_lesson(LessonEnd::Stopped);
         if let Some(d) = &mut self.demo {
             d.sim.set_sport(!d.sim.sport);
@@ -2426,21 +2550,39 @@ impl CometaApp {
 
     fn sim_note(&mut self, note: Note) {
         self.toast(note.text, if note.warn { Tone::Warn } else { Tone::Info });
+        if let Some(toast) = self.toasts.back_mut().filter(|t| t.text == note.text) {
+            toast.flight = true;
+        }
     }
 
     /// Flies the demo drone one frame with the pilot's sticks (pad, or else the keyboard).
     fn tick_demo(&mut self) {
+        let touches = |app: &Self| app.demo.as_ref().map_or(0, |d| d.sim.contact_count());
+        let before = touches(self);
         self.tick_demo_at(Instant::now());
+        if let Some(d) = self.demo.as_ref().filter(|_| touches(self) > before) {
+            let hit = d.sim.sound_state()[2];
+            let ms = 60 + (140. * hit) as u32;
+            self.controller.gamepad.rumble(0.25 + 0.75 * hit, ms);
+        }
     }
 
     fn tick_demo_at(&mut self, now: Instant) {
+        const STEP: Duration = Duration::from_millis(10);
+        let Some(d) = &mut self.demo else { return };
+        let elapsed = now.saturating_duration_since(d.sim_at);
+        let mut keys = self.key_axes;
+        // The other two soften the keys themselves: speed ramps or a held gas.
+        if matches!(
+            d.sim.profile(),
+            cometa_core::demo_sim::SimProfile::WhoopAngle
+                | cometa_core::demo_sim::SimProfile::WhoopAcro
+        ) {
+            keys = d.thumbs.push(keys, elapsed.as_secs_f64().min(0.1));
+        }
         let Some(d) = &self.demo else { return };
-        let dt = now.duration_since(d.sim_at).as_secs_f64();
-        let keys = self.key_axes;
         let pad = self.pad_reading;
         let ready = self.scene_ready();
-        // Durante la carga de texturas GPU no se teletransporta el dron.
-        let dt = if ready { dt } else { dt.min(0.033) };
         let use_pad = self.settings.input_source == InputSource::Gamepad && pad.is_some();
         let (raw, gimbal) = match pad.filter(|_| use_pad) {
             Some(p) => {
@@ -2454,21 +2596,42 @@ impl CometaApp {
         let idle = raw.iter().all(|v| v.abs() < 0.06) && gimbal.abs() < 0.06;
         // Pausa, menú, diálogo, clip, ventana sin foco o cambio de mando: los
         // sticks no llegan al simulador. Al volver, se ignoran hasta centrarlos.
+        let device_changed = std::mem::take(&mut self.pad_hold_frame);
+        let back_held = pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
+        let missing_focus = !self.keys.focused && self.bench.is_none();
+        // Compiling the first shaders can outlast the idle page heartbeat.
+        // Freeze during that gap, but a keyboard already at rest on the
+        // launch pad has no held command to release. An actual blur, a live
+        // manoeuvre or a pending neutral check still requires centring.
+        let idle_start = self.keys.idle_timeout
+            && !d.sim.engaged()
+            && !use_pad
+            && idle
+            && !back_held
+            && !self.sticks_hold;
         let modal = self.map_studio.open
             || self.demo_paused
+            || self.page.typing
             || self.menu_open
             || self.confirm.is_some()
+            || self.send_diag.is_some()
             || d.video.is_some()
-            || !self.keys.focused
-            || std::mem::take(&mut self.pad_hold_frame);
-        self.sticks_hold = modal || (self.sticks_hold && !idle);
+            || self.renderer.hidden
+            || (missing_focus && !idle_start)
+            || device_changed;
+        // Back is a level-triggered emergency command. A hold that started
+        // behind a menu must end before a new landing can be requested.
+        self.sticks_hold = modal || (self.sticks_hold && (!idle || back_held));
         let s = &self.settings;
         let manual = d.sim.profile() == cometa_core::demo_sim::SimProfile::MeteorElrs;
-        // A retained manual throttle must not keep flying behind a dialog.
-        let frozen = self.demo_paused
-            || (manual && (modal || self.sticks_hold || self.dry || d.snapshot.dry))
-            || d.video.is_some()
-            || (self.menu_open && self.menu_tab == Tab::Autopilot && self.reviewing_lesson());
+        // A neutral command is not a pause: in Acro the rotors and attitude
+        // would keep evolving. Discard elapsed time instead, in every mode.
+        let frozen = missing_focus
+            || modal
+            || self.sticks_hold
+            || (manual && (self.dry || d.snapshot.dry))
+            || d.challenge.finished()
+            || !ready;
         let input = if self.bench.is_some() || self.sticks_hold || self.dry || d.snapshot.dry {
             SimInput::neutral()
         } else {
@@ -2509,7 +2672,7 @@ impl CometaApp {
         let cfg = DemoState::sim_config(s);
         // Pausada o con un clip delante, la simulación no avanza: cada
         // experiencia tiene su propia fuente y su propio reloj.
-        let back = !modal && pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
+        let back = !frozen && back_held;
         let lost_input = d.lesson.active()
             && (!self.lesson_frame_ready() || !d.snapshot.control_ready() || now < d.sim_at);
         let Some(d) = &mut self.demo else { return };
@@ -2517,33 +2680,86 @@ impl CometaApp {
             d.lesson.finish(LessonEnd::Unavailable);
         }
         d.sim_at = now;
-        let blocked = modal || self.dry || d.reason().is_some() || self.bench.is_some();
-        let input = d.lesson.input(&d.sim, dt, input, blocked, idle);
-        let notes = if let Some(bench) = &mut self.bench {
-            bench.advance(
-                now,
-                frozen || !ready || self.menu_open || self.confirm.is_some(),
-                &mut d.sim,
-                &cfg,
-            )
+        d.frozen = frozen;
+        // Waiting for the first picture stops the physics, not a prepared
+        // manoeuvre; one already flying is cut by `lost_input` above.
+        let blocked =
+            modal || self.dry || d.snapshot.dry || d.reason().is_some() || self.bench.is_some();
+        // A manual takeover or stale reading also counts between two steps.
+        if blocked || !idle {
+            d.lesson.finish(if blocked {
+                LessonEnd::Stopped
+            } else {
+                LessonEnd::Manual
+            });
+        }
+        let before = *lock(&d.pose);
+        // The first view of free flight is already alive: it sways and its
+        // rotors turn while nobody has touched anything.
+        let swaying = matches!(d.fpv, Some(DemoFeed::Page))
+            && !d.challenge.active()
+            && !d.lesson.active()
+            && (d.sim.wind_enabled() || (d.observer && d.sim.airborne()));
+        let mut notes = Vec::new();
+        if let Some(bench) = &mut self.bench {
+            notes = bench.advance(now, frozen, &mut d.sim, &cfg);
         } else if frozen {
-            Vec::new()
+            d.pending = Duration::ZERO;
+            d.gesture = None;
+            d.idle = true;
         } else {
-            let notes = d.sim.step(dt, &input, &cfg);
-            d.lesson.after_step(
-                &d.sim,
-                if modal || self.dry || self.sticks_hold {
-                    0.
-                } else {
-                    dt
-                },
-            );
+            // Same 100 Hz as the reference route. No large catch-up after a
+            // suspended web view or a breakpoint, and no rounding each frame.
+            let elapsed = elapsed.min(Duration::from_millis(100));
+            d.pending += elapsed;
+            let dt = STEP.as_secs_f64();
+            while d.pending >= STEP {
+                d.pending -= STEP;
+                // Waiting on the pad must never start the flight or an exercise.
+                if swaying {
+                    d.sim.idle(dt);
+                }
+                d.input = d.lesson.input(&d.sim, dt, input, blocked, idle);
+                notes.extend(d.sim.step(dt, &d.input, &cfg));
+                d.lesson.after_step(&d.sim, dt);
+                d.challenge.tick(&d.sim, dt);
+                if d.challenge.finished() {
+                    self.demo_paused = true;
+                    d.frozen = true;
+                    d.pending = Duration::ZERO;
+                    break;
+                }
+            }
+            if swaying && !d.sim.engaged() {
+                d.preflight += elapsed;
+            }
             if let Some(score) = d.lesson.drill_score() {
                 self.autopilot.last_drill = Some(score);
             }
-            notes
+        }
+        // Turns and 10 ms steps do not divide each other: the picture is of a
+        // copy flown through what is left, so it advances evenly. Its notes
+        // are dropped and nothing is scored from it.
+        let pose = if frozen || self.bench.is_some() || d.pending.is_zero() {
+            d.sim.pose()
+        } else {
+            let mut ahead = d.sim.clone();
+            if swaying {
+                ahead.idle(d.pending.as_secs_f64());
+            }
+            ahead.step(d.pending.as_secs_f64(), &d.input, &cfg);
+            ahead.pose()
         };
-        *lock(&d.pose) = d.sim.pose();
+        if before != pose {
+            d.seq = d.seq.wrapping_add(1);
+            if !frozen {
+                if d.idle && !idle && matches!(d.fpv, Some(DemoFeed::Page)) {
+                    d.gesture = Some((d.seq, now));
+                }
+                d.idle = idle;
+            }
+        }
+        *lock(&d.pose) = pose;
         d.back_since = back.then(|| d.back_since.unwrap_or(now));
         for note in notes {
             self.sim_note(note);
@@ -3363,11 +3579,15 @@ impl CometaApp {
             self.f_hold = None;
             self.force_btn_hold = None;
             if alone(Key::Escape) {
-                self.demo_paused = false;
+                self.resume_demo();
             } else if alone(Key::F9) {
                 self.toggle_demo();
             } else if alone(Key::F11) {
                 self.toggle_window_fullscreen();
+            } else if alone(Key::C) {
+                if let Some(from_ground) = self.observer_view() {
+                    self.set_observer_view(!from_ground);
+                }
             }
             return;
         }
@@ -3402,7 +3622,7 @@ impl CometaApp {
             } else if self.menu_open {
                 self.menu_open = false;
             } else if self.demo_paused {
-                self.demo_paused = false;
+                self.resume_demo();
             } else if self.immersive {
                 self.set_immersive(false);
             } else if self.demo.is_some() {
@@ -3417,13 +3637,18 @@ impl CometaApp {
             }
             return;
         }
+        let cockpit_at_start = !self.menu_open && self.confirm.is_none() && !self.map_studio.open;
+        if cockpit_at_start && self.crashed_in_free_flight() && alone(Key::Enter) {
+            self.return_to_clearing();
+            return;
+        }
         if self.prepared_lesson() && alone(Key::Enter) {
             self.start_lesson();
             return;
         }
-        let cockpit_at_start = !self.menu_open && self.confirm.is_none() && !self.map_studio.open;
         // In this order, whatever the order they were pressed in.
         let actions = [
+            Key::C,
             Key::T,
             Key::L,
             Key::R,
@@ -3457,6 +3682,11 @@ impl CometaApp {
         };
         for key in actions.into_iter().filter(|key| alone(*key)) {
             match key {
+                Key::C if cockpit_at_start && self.demo.is_some() => {
+                    if let Some(from_ground) = self.observer_view() {
+                        self.set_observer_view(!from_ground);
+                    }
+                }
                 // Con el menú abierto, T y Tab no actúan: se navega o se escribe
                 // ahí, y un despegue o un cambio de SPORT no deben salir de un
                 // toque perdido. L y mantener F (aterrizar) siguen activas.
@@ -4378,10 +4608,12 @@ impl CometaApp {
         if self.confirm.is_some() {
             return;
         }
-        self.trace = Default::default();
         if self.demo.is_some() {
             self.set_immersive(false);
-            self.demo = None;
+            if let Some(mut demo) = self.demo.take() {
+                demo.challenge.reset();
+                self.demo_marks = std::mem::take(&mut demo.challenge);
+            }
             self.stream = Default::default();
             self.demo_paused = false;
             self.sticks_hold = false;
@@ -4428,14 +4660,27 @@ impl CometaApp {
                 );
                 return;
             }
-            let demo = DemoState::new(self.page_wanted());
+            let mut demo = DemoState::new(self.page_wanted(), &self.settings);
+            demo.challenge = std::mem::take(&mut self.demo_marks);
+            demo.sim.set_wind(self.demo_wind[0]);
+            demo.sim.meteor_wind = self.demo_wind[1];
             self.renderer.cut();
             self.real_settings = Some(self.settings.clone());
             self.dry = false;
             self.snapshot = demo.snapshot.clone();
             self.demo = Some(demo);
             self.demo_paused = false;
-            self.sticks_hold = false;
+            // Suppress controls already down at the transition. A fresh key
+            // arriving before the first picture is still the pilot's gesture.
+            self.sticks_hold = self.key_axes != [0.; 5]
+                || format::keyboard_axes(&self.keys.down) != [0.; 5]
+                || self.pad_reading.is_some_and(|p| {
+                    p.buttons & XINPUT_BACK != 0
+                        || (self.settings.input_source == InputSource::Gamepad
+                            && [p.lx, p.ly, p.rx, p.ry, p.gimbal_axis(), p.gimbal_wheel()]
+                                .iter()
+                                .any(|v| v.abs() >= 0.06))
+                });
             self.pad_hold_frame = false;
             self.controller
                 .log
@@ -4446,47 +4691,63 @@ impl CometaApp {
                 .info("[demo] session simulated=true drone=off wifi=off ble=off");
             self.controller.set_banner("demo", "Simulador · Sin dron");
         }
+        // A rejected F9 must leave the current flight's trail and marks intact.
+        self.trace = Default::default();
         (self.banner_stage, self.banner_text) = self.controller.banner();
         self.show_cockpit();
         self.reset_video();
         self.set_demo_profile(self.sim_craft);
     }
 
-    /// Reinicia la partida: en el aire (estacionario limpio a 3 m) o en tierra en el claro.
+    fn resume_demo(&mut self) {
+        let Some(d) = &mut self.demo else { return };
+        // Esc and B must not throw away results that cannot be reopened.
+        if d.challenge.finished() {
+            return;
+        }
+        d.pending = Duration::ZERO;
+        d.sim_at = Instant::now();
+        self.demo_paused = false;
+        self.sticks_hold = true;
+    }
+
+    fn change_workshop(&mut self, workshop: bool) {
+        self.demo_workshop = workshop;
+        if self
+            .demo
+            .as_ref()
+            .is_some_and(|d| d.sim.workshop() != workshop)
+        {
+            let paused = self.demo_paused;
+            self.restart_demo(self.sim_craft == cometa_core::demo_sim::SimProfile::MeteorElrs);
+            self.demo_paused = paused;
+        }
+    }
+
+    /// Restart on the same mark, either grounded or at a local hover.
     pub fn restart_demo(&mut self, landed: bool) {
+        if self.demo.is_none() {
+            return;
+        }
         self.trace = Default::default();
+        self.toasts.retain(|toast| !toast.flight);
         let cfg = DemoState::sim_config(&self.settings);
         let need_fpv = {
             let Some(demo) = &mut self.demo else { return };
             demo.lesson = Default::default();
+            demo.challenge.reset();
             let mut snap = cometa_core::demo::demo_snapshot();
-            if landed {
-                if let Some(o) = snap.osd.as_mut() {
-                    o.motor_on = false;
-                    o.in_air = false;
-                    o.height_m = 0.0;
-                }
-                snap.flight_time_s = Some(0.0);
-            }
             snap.dry = false;
-            let world = cometa_core::demo_world::World::bundled();
-            let prev_profile = demo.sim.profile();
-            let prev_tilt = demo.sim.whoop_cam_tilt();
-            let prev_fov = demo.sim.whoop_fov();
-            let mut sim = Sim::with_world(&snap, world);
-            if !landed {
-                sim.hover_at_home();
+            snap.recording = false;
+            demo.sim.reset_free_flight(landed, self.demo_workshop);
+            // Only assisted courses override the free-flight weather. The
+            // Meteor keeps its independent wind and stick curve on reset.
+            if demo.sim.profile() != cometa_core::demo_sim::SimProfile::MeteorElrs {
+                demo.sim.set_wind(self.demo_wind[0]);
             }
-            sim.set_profile(prev_profile);
-            sim.meteor_wind = demo.sim.meteor_wind;
-            sim.meteor_angle_curve = demo.sim.meteor_angle_curve;
-            sim.set_whoop_cam_tilt(prev_tilt);
-            sim.set_whoop_fov(prev_fov);
-            sim.write(&mut snap, &cfg);
+            demo.sim.write(&mut snap, &cfg);
             demo.snapshot = snap.clone();
-            demo.sim = sim;
-            *lock(&demo.pose) = demo.sim.pose();
-            demo.sim_at = Instant::now();
+            demo.cut();
             self.snapshot = snap;
             demo.video.is_some() || demo.fpv.is_none()
         };
@@ -4502,21 +4763,38 @@ impl CometaApp {
             .info(&format!("[demo] restart landed={landed}"));
     }
 
-    /// Devuelve el dron simulado al claro de despegue limpio (sin árboles y nivelado),
-    /// conservando el perfil y los ajustes de cámara elegidos.
+    /// Down, with nothing else on screen that says how to go on.
+    fn crashed_in_free_flight(&self) -> bool {
+        !self.demo_paused
+            && self.demo.as_ref().is_some_and(|d| {
+                d.sim.crashed() && !d.challenge.active() && !d.challenge.finished()
+            })
+    }
+
+    /// Recover at the local launch mark without recharging the battery.
     pub fn return_to_clearing(&mut self) {
         self.stop_lesson(LessonEnd::Stopped);
         let cfg = DemoState::sim_config(&self.settings);
         let Some(demo) = &mut self.demo else { return };
+        demo.challenge.reset();
+        if demo.sim.profile() != cometa_core::demo_sim::SimProfile::MeteorElrs {
+            demo.sim.set_wind(self.demo_wind[0]);
+        }
         demo.sim.return_to_clearing();
         self.renderer.cut();
         demo.sim.write(&mut demo.snapshot, &cfg);
-        *lock(&demo.pose) = demo.sim.pose();
-        demo.sim_at = Instant::now();
+        demo.cut();
         self.snapshot = demo.snapshot.clone();
         self.demo_paused = false;
         self.sticks_hold = true;
-        self.toast("De vuelta al claro", Tone::Info);
+        self.toast(
+            if self.demo_workshop {
+                t("De vuelta a la H")
+            } else {
+                t("De vuelta al claro")
+            },
+            Tone::Info,
+        );
     }
 
     /// The aircraft of the simulator, flying it or not. Never touches a real flight.
@@ -4524,15 +4802,13 @@ impl CometaApp {
         self.sim_craft = profile;
         self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
-        if demo.sim.profile() == profile {
+        if demo.sim.profile() == profile && self.demo_workshop == demo.sim.workshop() {
             return;
         }
         demo.sim.set_profile(profile);
-        if profile == cometa_core::demo_sim::SimProfile::MeteorElrs {
-            self.restart_demo(true);
-            return;
-        }
-        *lock(&demo.pose) = demo.sim.pose();
+        let paused = self.demo_paused;
+        self.restart_demo(profile == cometa_core::demo_sim::SimProfile::MeteorElrs);
+        self.demo_paused = paused;
     }
 
     /// Cambia la inclinación fija de la cámara whoop (solo en sesión demo).
@@ -4646,6 +4922,8 @@ impl CometaApp {
     pub fn set_demo_video(&mut self, path: String) {
         self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
+        demo.leave_challenge(self.demo_wind);
+        demo.cut();
         demo.fpv = None;
         if let Some(mut v) = demo.video.take() {
             v.stop();
@@ -4675,6 +4953,8 @@ impl CometaApp {
         if let Some(mut v) = demo.video.take() {
             v.stop();
         }
+        demo.cut();
+        self.sticks_hold = true;
         *lock(&demo.worker.frame_slot) = None;
         demo.builtin = true;
         demo.fpv = Some(demo.camera(page));
@@ -5501,6 +5781,7 @@ pub(crate) fn isolated_home() -> PathBuf {
 #[cfg(test)]
 pub(crate) mod interaction {
     mod controls;
+    mod free_flight;
     mod lessons;
     use super::*;
     use crate::record;

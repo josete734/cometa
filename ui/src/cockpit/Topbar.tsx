@@ -34,8 +34,13 @@ function Pair({
 
 function Diagnosis({ onClose }: { onClose: () => void }) {
   const found = useSlice('diagnosis')
+  const sim = slice('flight').value.source === 'sim'
   return (
-    <Popover onClose={onClose} label={t('Estado del enlace')} class="top-13 right-0 w-84 px-5 py-3">
+    <Popover
+      onClose={onClose}
+      label={sim ? t('Rendimiento') : t('Estado del enlace')}
+      class="top-13 right-0 w-84 px-5 py-3"
+    >
       <dl>
         {found?.rows.map((row) => (
           <div
@@ -68,32 +73,47 @@ function Status() {
   const [open, setOpen] = useState(false)
   if (flight.source === 'none') return <span />
   const { gps, link } = flight
+  const sim = flight.source === 'sim'
+  const challenge = sim && slice('practice').value?.challenge
   return (
     <div class="relative flex justify-end gap-2">
+      {sim && !challenge && (
+        <button
+          type="button"
+          aria-label={t('Pausar')}
+          title={t('Pausar')}
+          onClick={() => ask('sim.pause')}
+          class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2')}
+        >
+          <Icon name="pause" size={18} />
+        </button>
+      )}
       <button
         type="button"
         aria-label={t('Solo la imagen (F8)')}
         title={t('Solo la imagen (F8)')}
         onClick={() => ask('viewer')}
-        class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2 max-[700px]:hidden')}
+        class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2', !sim && 'max-[700px]:hidden')}
       >
         <Icon name="maximize" size={18} />
       </button>
       <button
         type="button"
         aria-expanded={open}
-        title={t('Estado del enlace')}
+        title={sim ? t('Rendimiento') : t('Estado del enlace')}
         onClick={() => setOpen(!open)}
         class={cx(PLATE, 'gap-4 px-3.5 hover:bg-plate-2 compact:gap-3 compact:px-3')}
       >
         {gps && (
-          <Pair label={t('GPS')} room="min-w-5" tone={gps.tone === 'ok' ? undefined : TEXT[gps.tone]}>
-            {gps.satellites == null ? NONE : String(gps.satellites)}
-          </Pair>
+          <span class={sim ? 'max-[1220px]:hidden' : undefined}>
+            <Pair label={t('GPS')} room="min-w-5" tone={gps.tone === 'ok' ? undefined : TEXT[gps.tone]}>
+              {gps.satellites == null ? NONE : String(gps.satellites)}
+            </Pair>
+          </span>
         )}
         <Pair
           plain
-          label={t('Enlace')}
+          label={sim ? t('Vídeo') : t('Enlace')}
           room="min-w-14"
           tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}
         >
@@ -110,8 +130,44 @@ function Status() {
   )
 }
 
+/** Always identify the simulation, including on the smallest handheld.
+ * The second line keeps the aircraft visible when switching cameras. */
+function SimulatorName({ name, observer }: { name: string; observer: boolean }) {
+  const setup = useSlice('sim_setup')
+  const craft = setup?.craft
+  const profile =
+    craft === 'angle' ? t('Angle') : craft === 'acro' ? t('Acro') : craft === 'gas' ? 'Meteor75' : 'Neo'
+  const full = setup?.crafts.find((c) => c.id === craft)?.name ?? name
+  return (
+    <span
+      class="grid min-w-0 gap-0.5 leading-none"
+      title={observer ? `${full} · ${t('Desde tierra')} (C)` : full}
+    >
+      <span class="max-[1150px]:hidden">{name}</span>
+      <span class="min-[1150px]:hidden">{t('Demo')}</span>
+      <span class="flex items-center gap-1 text-paper-2 text-xs leading-none">
+        {observer && (
+          <>
+            <Icon name="eye" size={14} class="shrink-0 text-mint" />
+            <span class="sr-only">{t('Desde tierra')}</span>
+          </>
+        )}
+        {craft === 'gas' ? (
+          <>
+            <span class="max-[850px]:hidden">{profile}</span>
+            <span class="min-[850px]:hidden">{t('Gas')}</span>
+          </>
+        ) : (
+          profile
+        )}
+      </span>
+    </span>
+  )
+}
+
 export function Topbar() {
   const { name, link, source, gps } = slice('flight').value
+  const observer = source === 'sim' && slice('practice').value?.observer
   const { mode } = slice('deck').value
   const unseen = slice('view').value.unseen
   const told = mode?.sport === null && !link.text ? mode.label : ''
@@ -132,7 +188,11 @@ export function Topbar() {
         <div class={cx(PLATE, 'min-w-0 gap-2.5 pr-1.5 pl-3.5 tight:gap-1.5 tight:pl-2.5', !mode && 'pr-3.5')}>
           <span class={cx('size-1.75 shrink-0 rotate-45', FILL[dot])} aria-hidden="true" />
           {/* The mode of the autopilot says more than the name of its link. */}
-          <span class={cx('truncate', told && 'max-[700px]:sr-only')}>{link.text || name}</span>
+          {source === 'sim' ? (
+            <SimulatorName name={name} observer={!!observer} />
+          ) : (
+            <span class={cx('truncate', told && 'max-[700px]:sr-only')}>{link.text || name}</span>
+          )}
           {told && <span class="truncate px-2.5 text-paper-2 text-sm tight:px-1.5">{told}</span>}
           {mode && mode.sport !== null && (
             <button
@@ -154,7 +214,7 @@ export function Topbar() {
         </div>
       </div>
       {/* Without a position nobody says where it points. */}
-      {gps ? <Heading /> : <span />}
+      {gps || source === 'sim' ? <Heading /> : <span />}
       <Status />
     </header>
   )

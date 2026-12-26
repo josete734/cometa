@@ -94,15 +94,19 @@ impl Input {
     pub(super) fn turn(&mut self, now: Instant) -> Keys {
         let held = self.force || !self.keys.down.is_empty();
         let limit = if held { SILENCE } else { GONE };
-        if self
+        let silent = self
             .heard
-            .is_none_or(|at| now.saturating_duration_since(at) > limit)
-        {
+            .is_none_or(|at| now.saturating_duration_since(at) > limit);
+        // release() records a gap for the first turn and deliberately makes
+        // both focused and front false. Preserve the reason, not the keys.
+        let idle_timeout = silent && self.front && !held && !self.lapse;
+        if silent {
             self.release();
         }
         let lapse = std::mem::take(&mut self.lapse);
         let keys = Keys {
             focused: self.keys.focused && !lapse,
+            idle_timeout,
             front: self.front && !lapse,
             ..self.keys.clone()
         };
@@ -205,6 +209,30 @@ mod tests {
         assert!(input.turn(silent).front);
         input.beat(silent, beat(&[], false));
         assert!(!input.turn(silent).front, "another window is in front");
+    }
+
+    #[test]
+    fn a_quiet_page_is_distinct_from_a_blur_or_a_stale_control() {
+        let mut input = Input::default();
+        let now = Instant::now();
+        let late = now + GONE + Duration::from_millis(5);
+        input.beat(now, beat(&[], true));
+        assert!(input.turn(now).focused);
+        let expired = input.turn(late);
+        assert!(expired.idle_timeout && !expired.focused && !expired.front);
+        assert!(input.turn(late).idle_timeout);
+        input.beat(late, beat(&[], true));
+        assert!(!input.turn(late).idle_timeout);
+        input.key(late, press(Key::W, true, false));
+        let stalled = late + GONE + Duration::from_millis(5);
+        let expired = input.turn(stalled);
+        assert!(!expired.idle_timeout && !expired.focused && expired.down.is_empty());
+        input.beat(stalled, beat(&[], false));
+        assert!(
+            !input
+                .turn(stalled + GONE + Duration::from_secs(1))
+                .idle_timeout
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 **Estación de tierra de código abierto para drones, en Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Pruébala sin dron](#pruébala-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Pruébala sin dron](#pruébala-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
 </div>
 
@@ -16,13 +16,13 @@
 
 Cometa enseña en una pantalla el vídeo del dron y su telemetría (altura, velocidad, batería y posición), graba el vuelo y te deja repasarlo después. Se maneja con teclado, con mando o con una Legion Go, usa el idioma de tu equipo (hay siete) y no pide cuenta.
 
-**Novedades de la 2.2.0.** En Windows, la visión puede usar la tarjeta gráfica: en **Visión › En directo**, un botón descarga la pieza de Microsoft, la prueba en tu equipo y la borra si la tarjeta no pasa la prueba. Un modelo que no pueda con la tarjeta sigue en el procesador; **Modelos en uso** dice dónde va cada uno. [Todos los cambios](CHANGELOG.md#220--2026-12-24).
+**Novedades de la 2.3.0.** El simulador vuela como un dron. Pulsa **F9** y estás a tres metros sobre un campo con el que puedes chocar: el Neo se inclina, deriva y necesita sitio para frenar, el Meteor75 lleva cuatro motores propios, y hay retos, un taller para volar bajo techo y una vista desde tierra. [Todos los cambios](CHANGELOG.md#230--2026-12-26).
 
 ## Pruébala sin dron
 
-1. Instala la [versión para Windows](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) o, en un **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip) y arrastra `Cometa.app` a **Aplicaciones**. [Guía de instalación](docs/instalar.md).
+1. Instala la [versión para Windows](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) o, en un **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) y arrastra `Cometa.app` a **Aplicaciones**. [Guía de instalación](docs/instalar.md).
 2. Abre Cometa. En **Conexión**, elige **Simulador** y pulsa **Volar**. Funciona sin Internet.
-3. Pilota con **WASD** y las flechas, o con un mando. **F8** pasa al visor a pantalla completa, **Esc** pone la pausa y **F9** sale del simulador.
+3. Pilota con **WASD** y las flechas, o con un mando. **F8** pasa al visor a pantalla completa, **C** enseña el dron desde tierra, **Esc** pone la pausa y abre los retos, y **F9** sale del simulador.
 
 ## Qué puedes hacer
 
@@ -41,7 +41,7 @@ Para probar el repaso, [descarga el registro de ejemplo](docs/examples/oaks.csv?
 
 ## Compatibilidad de drones
 
-La versión 2.2.0 no se ha volado. Se ha probado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado. El botón de la gráfica solo se ha probado con una gráfica AMD. MAVLink, la emisión y el banco USB solo se han comprobado con equipos simulados. Faltan por probar un mando físico y la pantalla táctil. Las pruebas con equipos reales de la tabla son de versiones anteriores.
+La versión 2.3.0 no se ha volado. Se ha probado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado. El simulador sirve para practicar: nadie lo ha comparado con un Neo o un Meteor75 de verdad. El botón de la gráfica solo se ha probado con una gráfica AMD. MAVLink, la emisión y el banco USB solo se han comprobado con equipos simulados. Faltan por probar un mando físico y la pantalla táctil. Las pruebas con equipos reales de la tabla son de versiones anteriores.
 
 | Equipo o enlace | Qué se ha probado |
 | --- | --- |

@@ -1,6 +1,52 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.2.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.3.0.
+
+## [2.3.0] — 2026-12-26
+
+### The simulator flies like a drone
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip)
+
+Press **F9** and you are three metres above the H, with the motors running. It needs no drone, no internet and no extra download.
+
+- **A field you can crash into.** 3,035 oaks, pines and bushes stand where the aerial photo shows them. More than 250 m from the H, some 21,600 more crowns fill the hills; those are scenery and you fly through them. The grass, the tracks, the bark, the sky and the shadows are new.
+- **The Neo has weight.** It leans while its camera stays level, needs a few metres to brake, drifts a hand's width in a gust and slows down when it brushes leaves. A hard crash stops the motors. **Enter**, **A** on the gamepad or **Return to clearing** puts you on the H again with the battery you had left.
+- **The Meteor75 is a different aircraft.** Each motor has its own speed, the battery sags when you ask for power, a knock throws it off balance, descending through its own wash shakes it and the fisheye camera tilts with the frame. Manual throttle, Angle and Acro.
+- **The Workshop.** Two rooms joined by a door, with a table to fly under and shelves to fly through. What you see is what you hit.
+- **Challenges.** Orbit the oak without losing the trunk, follow the walker or land on the H with a crosswind. **Review** shows your path, and you can practise only the stretch that went wrong. Your bests last until you close Cometa.
+- **From the ground.** **C** shows the drone from the take-off point, to get used to the controls when it faces you.
+- **Sound.** The propellers follow the motors and the air follows the speed. Leaves, wood and ground sound different. **Propellers and air**, in the pause menu, turns it off.
+- **Pause stops everything.** Position, battery, clock and sound wait while the menu is open, when the window loses focus or if the gamepad you are using disconnects. Release the controls to go on.
+- **Batteries.** The BETAFPV LAVA 1S 680 mAh has its card ready to fill in, in Settings › Safety. Write down how you left each battery and, after 48 hours, the list points out the ones still full.
+
+#### Not verified yet
+
+- **Nobody has compared the simulator with a real Neo or Meteor75.** Braking, wind, battery sag and response are approximations. It is for practice, not for deciding whether a flight is safe.
+- **A physical gamepad and its vibration (Windows only) are untested with the new simulator.** The volume of the sound has been measured, not judged by ear.
+- **This version has not been flown with a real drone.** Check the controls without propellers before the first flight.
+
+### El simulador vuela como un dron
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip)
+
+Pulsa **F9** y estás a tres metros sobre la H, con los motores en marcha. No hace falta dron, Internet ni descargar nada más.
+
+- **Un campo con el que puedes chocar.** 3.035 encinas, pinos y matorrales están donde los enseña la foto aérea. A más de 250 m de la H, unas 21.600 copas más llenan las lomas; esas son decorado y se atraviesan. La hierba, las rodadas, la corteza, el cielo y las sombras son nuevos.
+- **El Neo pesa.** Se inclina mientras su cámara sigue nivelada, necesita unos metros para frenar, una racha lo desplaza un palmo y pierde velocidad al rozar las hojas. Un golpe fuerte para los motores. **Intro**, **A** en el mando o **Volver al claro** te devuelven a la H con la batería que te quedaba.
+- **El Meteor75 es otra máquina.** Cada motor gira a su velocidad, la batería cae al pedir potencia, un golpe lo desequilibra, bajar por su propio chorro de aire lo sacude y la cámara, de ojo de pez, se inclina con el dron. Gas manual, Angle y Acro.
+- **El Taller.** Dos salas unidas por una puerta, con una mesa para pasar por debajo y estanterías para cruzar. Chocas con lo que ves.
+- **Retos.** Rodea la encina sin perder el tronco, sigue al caminante o aterriza en la H con viento lateral. **Repasar** enseña tu recorrido y puedes ensayar solo el tramo que salió mal. Tus marcas duran hasta que cierras Cometa.
+- **Desde tierra.** Con **C** ves el dron desde el punto de despegue, para acostumbrarte a los mandos cuando te mira de frente.
+- **Sonido.** Las hélices siguen a los motores y el aire a la velocidad. Hojas, madera y suelo suenan distinto. **Hélices y aire**, en la pausa, lo apaga.
+- **La pausa lo para todo.** Posición, batería, reloj y sonido esperan con el menú abierto, al perder el foco la ventana o si se desconecta el mando que usas. Suelta los controles para seguir.
+- **Baterías.** La BETAFPV LAVA 1S de 680 mAh tiene su ficha lista para rellenar, en Ajustes › Seguridad. Anota cómo dejaste cada batería y, a las 48 horas, la lista señala las que siguen llenas.
+
+#### Sin comprobar todavía
+
+- **Nadie ha comparado el simulador con un Neo o un Meteor75 de verdad.** La frenada, el viento, la caída de tensión y la respuesta son aproximaciones. Sirve para practicar, no para decidir si un vuelo es seguro.
+- **Faltan un mando físico y su vibración (solo en Windows) con el simulador nuevo.** El volumen del sonido se ha medido, no se ha ajustado de oído.
+- **No se ha volado un dron real con esta versión.** Comprueba los mandos sin hélices antes del primer vuelo.
 
 ## [2.2.0] — 2026-12-24
 

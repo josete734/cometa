@@ -8,7 +8,7 @@
 
 **Estació de terra de codi obert per a drons, a Windows i a Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -16,13 +16,13 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
-**Novetats de la 2.2.0.** Al Windows, la visió pot fer servir la targeta gràfica: a **Visió › En directe**, un botó baixa la peça de Microsoft, la prova al teu equip i l’esborra si la targeta no passa la prova. Un model que no pugui amb la targeta continua al processador; **Models en ús** diu on va cadascun. [Tots els canvis](CHANGELOG.md#220--2026-12-24).
+**Novetats de la 2.3.0.** El simulador vola com un dron. Prem **F9** i ets a tres metres sobre un camp amb què pots xocar: el Neo s’inclina, deriva i necessita espai per frenar, el Meteor75 porta quatre motors propis, i hi ha reptes, un taller per volar sota sostre i una vista des de terra. [Tots els canvis](CHANGELOG.md#230--2026-12-26).
 
 ## Prova’l sense dron
 
-1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
+1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
 2. Obre el Cometa. A **Connexió**, tria **Simulador** i prem **Volar**. Funciona sense Internet.
-3. Pilota amb **WASD** i les fletxes, o amb un comandament. **F8** passa al visor a pantalla completa, **Esc** posa la pausa i **F9** surt del simulador.
+3. Pilota amb **WASD** i les fletxes, o amb un comandament. **F8** passa al visor a pantalla completa, **C** ensenya el dron des de terra, **Esc** posa la pausa i obre els reptes, i **F9** surt del simulador.
 
 ## Què hi pots fer
 
@@ -41,7 +41,7 @@ Per provar el repàs, [baixa el registre d’exemple](docs/examples/oaks.csv?raw
 
 ## Compatibilitat dels drons
 
-La versió 2.2.0 no s’ha volat. S’ha provat en una Legion Go i en un Mac mini M1, amb un DJI Neo simulat. El botó de la gràfica només s’ha provat amb una gràfica AMD. MAVLink, l’emissió i el banc USB només s’han comprovat amb equips simulats. Falta provar un comandament físic i la pantalla tàctil. Les proves amb equips reals de la taula són de versions anteriors.
+La versió 2.3.0 no s’ha volat. S’ha provat en una Legion Go i en un Mac mini M1, amb un DJI Neo simulat. El simulador serveix per practicar: ningú no l’ha comparat amb un Neo o un Meteor75 de debò. El botó de la gràfica només s’ha provat amb una gràfica AMD. MAVLink, l’emissió i el banc USB només s’han comprovat amb equips simulats. Falta provar un comandament físic i la pantalla tàctil. Les proves amb equips reals de la taula són de versions anteriors.
 
 | Equip o enllaç | Què s’ha provat |
 | --- | --- |

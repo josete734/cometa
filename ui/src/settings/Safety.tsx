@@ -318,7 +318,7 @@ function Batteries({ safety }: { safety: SafetyState }) {
             setName(`LAVA ${number}`)
           }}
         >
-          {t('Rellenar con LAVA 1S · 680 mAh')}
+          {t('Rellenar con LAVA II 1S · 680 mAh')}
         </Button>
       )}
       {safety.demo && (

@@ -152,7 +152,7 @@ See [Controller](#controller-1).
 
 If the drone leaves the geofence, the cockpit says so and a warning sounds. With **Descend if it leaves**, it comes down once it goes 20 % past the limit. Distance needs GPS and a home point; height does not. With ELRS none of this acts: no geofence, no battery landing, no GPS wait. With MAVLink at most 6 satellites are asked for, and the autopilot checks the rest. Permission to fly without GPS is never saved. Under **Batteries** you list yours and count their cycles.
 
-In **Batteries**, **Pre-fill with LAVA 1S · 680 mAh** suggests an unused name and selects LiHV. Check the details before adding the pack. Use **Log charge** to record how you left each battery. The reminder counts 48 hours from when you marked it full. Cometa does not measure resting charge or operate the charger.
+In **Batteries**, **Pre-fill with LAVA II 1S · 680 mAh** suggests an unused name and selects LiHV. Check the details before adding the pack. Use **Log charge** to record how you left each battery. The reminder counts 48 hours from when you marked it full. Cometa does not measure resting charge or operate the charger.
 
 The minimum recorded in flight can vary with motor load and is shown separately. Adding a cycle clears the earlier charge entry. In the simulator the log is read-only and the cockpit voltage is simulated.
 
@@ -292,7 +292,7 @@ In the **Workshop**, fly through the doorway and try passing under the workbench
 
 Each drone shows its own camera. The Neo's is stabilised and keeps straight lines straight. The Meteor's is a fixed fisheye: the horizon bends towards the edges, the picture smears in fast turns and the sun veils it when it hits the lens.
 
-Brushing the leaves slows the drone down. From about 250 m from the H some trees are only scenery and you fly through them. On Windows the gamepad vibrates with every knock. If one stops the motors, **Enter**, **A** on the gamepad or **Return to clearing** takes you back to the H with the battery you had left. The Meteor only warns about a low battery and the geofence: coming down is up to you until 3% is left.
+Brushing the leaves slows the drone down. From about 250 m from the H some trees are only scenery and you fly through them. On Windows the gamepad vibrates with every knock. If one stops the motors, **Enter**, **A** on the gamepad or **Return to clearing** (**Return to the H** in the Workshop) takes you back to the H with the battery you had left. The Meteor only warns about a low battery and the geofence: coming down is up to you until 3% is left.
 
 Use **C** or **From the ground** in the pause menu to see how steering changes when the drone faces you. This view requires free flight with WebGL. Challenges, guided exercises and video analysis use the onboard camera. **F8** clears the view. Select the frame rate to see the rendering measurements.
 

@@ -152,7 +152,7 @@ Ver [Mando](#mando-1).
 
 Si el dron se sale de la geocerca, la cabina lo dice y suena un aviso. Con **Bajar si se sale**, baja cuando pasa un 20 % del límite. La distancia necesita GPS y punto de casa; la altura, no. Con ELRS nada de esto actúa: ni geocerca, ni aterrizaje por batería, ni espera del GPS. Con MAVLink se piden 6 satélites como mucho, y lo demás lo comprueba el autopiloto. El permiso para volar sin GPS no se guarda. En **Baterías** apuntas las tuyas y sus ciclos.
 
-En **Baterías**, **Rellenar con LAVA 1S · 680 mAh** prepara la ficha con un nombre libre y la química LiHV. Comprueba los datos antes de añadirla. Con **Anotar carga** indicas cómo dejaste cada batería. El recordatorio de las 48 h cuenta desde que la marcaste como llena. Cometa no mide la carga en reposo ni acciona el cargador.
+En **Baterías**, **Rellenar con LAVA II 1S · 680 mAh** prepara la ficha con un nombre libre y la química LiHV. Comprueba los datos antes de añadirla. Con **Anotar carga** indicas cómo dejaste cada batería. El recordatorio de las 48 h cuenta desde que la marcaste como llena. Cometa no mide la carga en reposo ni acciona el cargador.
 
 El mínimo registrado en vuelo puede variar con el esfuerzo de los motores y se muestra por separado. Sumar un ciclo borra la anotación de carga anterior. En la Demo el registro es de solo lectura y los voltios de la cabina son simulados.
 
@@ -292,7 +292,7 @@ En el **Taller**, cruza la puerta y prueba a pasar bajo la mesa. Con el **Meteor
 
 Cada dron enseña su cámara. La del Neo va estabilizada y no curva las líneas. La del Meteor es un ojo de pez fijo: el horizonte se dobla hacia los bordes, la imagen se emborrona al girar deprisa y el sol la vela cuando da de frente.
 
-Rozar las hojas frena el dron. A partir de unos 250 m de la H hay árboles que son solo decorado y se atraviesan. En Windows, el mando vibra con cada golpe. Si uno para los motores, **Intro**, **A** en el mando o **Volver al claro** te devuelven a la H con la batería que te quedaba. El Meteor solo avisa de la batería baja y de la geocerca: bajar es cosa tuya hasta que queda un 3 %.
+Rozar las hojas frena el dron. A partir de unos 250 m de la H hay árboles que son solo decorado y se atraviesan. En Windows, el mando vibra con cada golpe. Si uno para los motores, **Intro**, **A** en el mando o **Volver al claro** (en el Taller, **Volver a la H**) te devuelven a la H con la batería que te quedaba. El Meteor solo avisa de la batería baja y de la geocerca: bajar es cosa tuya hasta que queda un 3 %.
 
 Con **C** o **Desde tierra** en la pausa, observa desde el lugar de despegue cómo cambia el sentido de los mandos al encarar el dron hacia ti. Esta vista requiere WebGL y vuelo libre. Los retos, las prácticas guiadas y el análisis de vídeo utilizan la cámara de a bordo. **F8** despeja el visor. Al pulsar la cifra de imágenes por segundo verás las mediciones del dibujo.
 

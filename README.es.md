@@ -39,6 +39,14 @@ Para probar el repaso, [descarga el registro de ejemplo](docs/examples/oaks.csv?
 
 ![Foto aérea y topográfico del mismo sitio, separados por una cortina que se arrastra](docs/img/app/compare-es.webp)
 
+## Película
+
+[![Una persona con chaqueta roja, de pie sobre una roca y con los brazos en alto, ante un valle de montaña con bruma](docs/film/cometa-contact.webp)](docs/film/README.md)
+
+**Contact**: 60 segundos, en inglés. Un equipo busca a una senderista perdida mientras otro revisa un tejado dañado. Las dos misiones son ficción, montada con imágenes de archivo. Cometa no voló los drones de la película, y las pantallas de Cometa que se ven son de la versión 2.2.0.
+
+[Descargar la película](docs/film/cometa-contact.mp4?raw=true) (MP4, 18 MB) · [Qué es real, créditos y diálogos](docs/film/README.md) (en inglés)
+
 ## Compatibilidad de drones
 
 La versión 2.3.0 no se ha volado. Se ha probado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado. El simulador sirve para practicar: nadie lo ha comparado con un Neo o un Meteor75 de verdad. El botón de la gráfica solo se ha probado con una gráfica AMD. MAVLink, la emisión y el banco USB solo se han comprobado con equipos simulados. Faltan por probar un mando físico y la pantalla táctil. Las pruebas con equipos reales de la tabla son de versiones anteriores.

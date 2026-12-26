@@ -39,6 +39,14 @@ To try the review, [download the sample log](docs/examples/oaks.csv?raw=true), o
 
 ![Aerial image and topographic map of the same place, split by a draggable curtain](docs/img/app/compare-en.webp)
 
+## Film
+
+[![A person in a red jacket stands on a rock with both arms raised, above a hazy mountain valley](docs/film/cometa-contact.webp)](docs/film/README.md)
+
+**Contact**: 60 seconds, in English. One crew looks for a missing hiker while another checks a damaged roof. Both missions are fiction, cut from stock footage. Cometa did not fly the drones in the film, and the Cometa screens in it are from version 2.2.0.
+
+[Download the film](docs/film/cometa-contact.mp4?raw=true) (MP4, 18 MB) · [What is real, credits and dialogue](docs/film/README.md)
+
 ## Drone compatibility
 
 Version 2.3.0 has not been flown. It has been tested on a Legion Go and on a Mac mini M1, with a simulated DJI Neo. The simulator is for practice: nobody has compared it with a real Neo or Meteor75. The graphics card button has only been tried with AMD graphics. MAVLink, streaming and the USB bench have only been checked against simulated equipment. A physical gamepad and touch input are still untested. The hardware checks below were made with earlier versions.

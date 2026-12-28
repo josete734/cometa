@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keep in sync with the pinned ZIP in windows-portable.py and build-artifact.yml.
-BASE_VERSION = "2.3.0"
+BASE_VERSION = "2.3.1"
 PUBLIC_KEY = bytes.fromhex("8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854")
 EXE = "cometa.exe"
 ZIP = "Cometa-Windows-x64.zip"

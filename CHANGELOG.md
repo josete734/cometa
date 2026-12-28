@@ -8,9 +8,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 [Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip)
 
-Cometa reads the built-in Legion Go controller through XInput on the start screen and in the simulator, including the menus. Open Cometa normally, release the sticks and buttons, then press F5 to check the controls. This applies to one standard controller. Custom mappings and aircraft connections keep their existing input path.
+Cometa reads the built-in controller on the original Legion Go through XInput on the start screen and in the simulator, including menus. Open Cometa normally, release both sticks, triggers and buttons, then go to **Settings › Controller** (F5) to check the controls. This applies to one controller with the standard layout. Custom mappings and aircraft connections keep their existing input path.
 
-En la Legion Go original, abre Cometa como siempre y suelta las palancas, los gatillos y los botones. Con un solo mando y su perfil estándar, Cometa usa XInput en Inicio, en los menús y en el simulador. Puedes comprobarlo en **Ajustes › Mando**. Los perfiles personalizados y el control del dron real se mantienen sin cambios.
+### Mando de la Legion Go en Windows
+
+En la Legion Go original, abre Cometa como siempre y suelta las palancas, los gatillos y los botones. Con un solo mando y su perfil estándar, Cometa usa XInput en Inicio, en los menús y en el simulador. Puedes comprobarlo en **Ajustes › Mando** (F5). Los perfiles personalizados y el control del dron real se mantienen sin cambios.
 
 ## [2.3.0] — 2026-12-26
 

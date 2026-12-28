@@ -6,11 +6,11 @@ Cometa funciona en Windows de 64 bits y en Mac con Apple Silicon. Los modelos de
 
 ## Mac con Apple Silicon
 
-Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip), descomprímelo, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. Está firmada con Developer ID y notarizada por Apple. No necesitas Rust ni Homebrew. Más detalle en la [guía de Mac](macos.md#instalación-en-mac).
+Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip), descomprímelo, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. Está firmada con Developer ID y notarizada por Apple. No necesitas Rust ni Homebrew. Más detalle en la [guía de Mac](macos.md#instalación-en-mac).
 
 ## Windows (Legion Go o PC)
 
-Descarga [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe), cierra Cometa si está abierta y ejecuta el instalador. Instala Cometa para tu usuario, con FFmpeg y ONNX Runtime, y crea un acceso en Inicio. Para reparar archivos que falten, ejecútalo otra vez. Se desinstala desde las aplicaciones de Windows.
+Descarga [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe), cierra Cometa si está abierta y ejecuta el instalador. Instala Cometa para tu usuario, con FFmpeg y ONNX Runtime, y crea un acceso en Inicio. Para reparar archivos que falten, ejecútalo otra vez. Se desinstala desde las aplicaciones de Windows.
 
 El ejecutable no lleva firma Authenticode: si SmartScreen muestra «Windows protegió su PC», comprueba la descarga y pulsa **Más información** y **Ejecutar de todas formas**.
 
@@ -25,7 +25,7 @@ Si Windows dice que falta una DLL, usa el instalador o extrae el ZIP entero. No 
 
 ## Versión portátil
 
-Descarga [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Windows-x64.zip) y su [SHA-256](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Windows-x64.zip.sha256) en la misma carpeta, sin cambiarles el nombre. Abre PowerShell allí y pega el bloque entero.
+Descarga [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Windows-x64.zip) y su [SHA-256](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Windows-x64.zip.sha256) en la misma carpeta, sin cambiarles el nombre. Abre PowerShell allí y pega el bloque entero.
 
 ```powershell
 & {
@@ -48,7 +48,7 @@ El `cometa.exe` suelto es para el actualizador. Úsalo solo si sabes qué biblio
 
 ### 1. Descargar
 
-En la [publicación de GitHub](https://github.com/josete734/cometa/releases/tag/v2.3.0) están `cometa.exe`, `cometa.exe.sha256` y su firma Ed25519, `cometa.exe.sha256.sig`.
+En la [publicación de GitHub](https://github.com/josete734/cometa/releases/tag/v2.3.1) están `cometa.exe`, `cometa.exe.sha256` y su firma Ed25519, `cometa.exe.sha256.sig`.
 
 ### 2. Verificar el SHA-256
 

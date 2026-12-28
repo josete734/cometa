@@ -183,6 +183,8 @@ In the drawing of the viewer, touch a part to remove it or put it back.
 
 ### Simulator
 
+On Windows the built-in controller on the original Legion Go (17EF:61EB) uses XInput on the start screen and in the simulator. Connect just that controller with its standard layout and release the sticks, triggers and buttons when returning to the window. Press **F5** at the start screen to test it. Custom mappings and aircraft connections continue to use the previous input path.
+
 Choose a drone, location, wind and propeller sound. With the Meteor you can adjust the camera tilt (0 to 50°), field of view (95 to 130°) and ANGLE response. You can also change the quality and open a background video. See [The simulator](#the-simulator).
 
 ### Web panel and cloud

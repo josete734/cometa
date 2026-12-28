@@ -43,6 +43,8 @@ mod control;
 pub(crate) mod film;
 mod flight_deck;
 pub(crate) mod flights;
+#[cfg(any(windows, test))]
+mod legion_pad;
 mod lesson;
 pub(crate) mod log;
 pub(crate) mod maps;
@@ -429,6 +431,8 @@ pub struct CometaApp {
     was_recording: bool,
     pub pad_check: Option<PadCheck>,
     pub pad_reading: Option<GamepadReading>,
+    #[cfg(any(windows, test))]
+    legion: legion_pad::Input,
     pad_seen: Option<bool>,
     pad_slot: Option<u8>,
     pad_buttons: u16,
@@ -767,6 +771,8 @@ impl CometaApp {
             was_recording: false,
             pad_check: None,
             pad_reading: None,
+            #[cfg(any(windows, test))]
+            legion: Default::default(),
             pad_seen: None,
             pad_slot: None,
             pad_buttons: 0,
@@ -1342,7 +1348,17 @@ impl CometaApp {
     fn poll_gamepad(&mut self, text_focused: bool) {
         self.tick_pad_wizard();
         let pad = self.controller.gamepad.read_full();
+        #[cfg(windows)]
+        let pad = self.legion_reading(pad);
         self.apply_pad_reading(pad, text_focused);
+    }
+
+    fn pad_source(&self) -> &'static str {
+        #[cfg(any(windows, test))]
+        if self.legion.active() {
+            return "xinput";
+        }
+        "gilrs"
     }
 
     /// Procesa una lectura del mando (o su ausencia): botones, cruceta y
@@ -1425,7 +1441,9 @@ impl CometaApp {
             let in_session = format::in_link(self.snapshot.stage);
             if !in_session && (self.pad_seen.is_some() || connected) {
                 if connected {
-                    self.controller.log.info("[pad] connected source=xinput");
+                    self.controller
+                        .log
+                        .info(&format!("[pad] connected source={}", self.pad_source()));
                 } else if waiting.is_some() {
                     self.controller.log.info("[pad] waiting_sticks_movement");
                 } else {
@@ -1653,9 +1671,7 @@ impl CometaApp {
         self.page_shown().is_some() || self.demo_paused || self.confirm.is_some()
     }
 
-    /// Con SEGURO puesto los sticks no se envían: si se empujan 1 s seguido, avisar por qué.
-    /// Compara XInput con la interfaz HID de la Legion: si los sticks se mueven y XInput
-    /// sigue a cero, el mando está «mudo» (lo tiene Legion Space, Steam o un modo de escritorio).
+    /// Compare the selected input with Lenovo's read-only movement indicator.
     fn update_pad_mute(&mut self, pad: Option<GamepadReading>) {
         if !cfg!(windows) {
             return;
@@ -1674,6 +1690,9 @@ impl CometaApp {
                     a < 0.05
                 }
             });
+        // A deliberate hold until neutral is not a silent controller.
+        #[cfg(any(windows, test))]
+        let idle = idle && !self.legion.waiting_for_center();
         let hid_moved = cometa_core::legion_hid::moved_recently(0.3);
         let mute = self.pad_mute_watch.update(hid_moved, idle, Instant::now());
         if mute && !self.pad_mute {
@@ -1682,7 +1701,8 @@ impl CometaApp {
                 && !self.dry
                 && format::in_link(self.snapshot.stage);
             self.controller.log.warn(&format!(
-                "[pad] mute hid_moves=true xinput=zero hint=menu_pad safe={armed_elrs}"
+                "[pad] mute hid_moves=true source={} reading=idle hint=menu_pad safe={armed_elrs}",
+                self.pad_source()
             ));
             if armed_elrs {
                 // Like a disconnected pad: no pilot input means no ARM, never a

@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Open F7 → System → About. If the app won't open, give the version from the download page.
-      placeholder: "2.3.0"
+      placeholder: "2.3.1"
     validations:
       required: true
   - type: dropdown

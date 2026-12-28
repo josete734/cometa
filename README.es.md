@@ -8,7 +8,7 @@
 
 **Estación de tierra de código abierto para drones, en Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Pruébala sin dron](#pruébala-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Pruébala sin dron](#pruébala-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
 </div>
 
@@ -16,11 +16,13 @@
 
 Cometa enseña en una pantalla el vídeo del dron y su telemetría (altura, velocidad, batería y posición), graba el vuelo y te deja repasarlo después. Se maneja con teclado, con mando o con una Legion Go, usa el idioma de tu equipo (hay siete) y no pide cuenta.
 
+**2.3.1 para Windows.** El mando estándar de la Legion Go usa XInput en el inicio y en el simulador. Abre Cometa con las palancas centradas y pulsa **F5** para comprobarlo. Las conexiones de vuelo conservan el sistema de lectura anterior.
+
 **Novedades de la 2.3.0.** Un simulador con peso, viento y choques. Pulsa **F9** y estás a tres metros sobre un campo con el que puedes chocar: el Neo se inclina, deriva y necesita sitio para frenar, el Meteor75 lleva cuatro motores propios, y hay retos, un taller para volar bajo techo y una vista desde tierra. [Todos los cambios](CHANGELOG.md#230--2026-12-26).
 
 ## Pruébala sin dron
 
-1. Instala la [versión para Windows](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) o, en un **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) y arrastra `Cometa.app` a **Aplicaciones**. [Guía de instalación](docs/instalar.md).
+1. Instala la [versión para Windows](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) o, en un **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) y arrastra `Cometa.app` a **Aplicaciones**. [Guía de instalación](docs/instalar.md).
 2. Abre Cometa. En **Conexión**, elige **Simulador** y pulsa **Volar**. Funciona sin Internet.
 3. Pilota con **WASD** y las flechas, o con un mando. **F8** pasa al visor a pantalla completa, **C** enseña el dron desde tierra, **Esc** pone la pausa y abre los retos, y **F9** sale del simulador.
 

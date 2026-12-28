@@ -8,7 +8,7 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Try it without a drone](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Try it without a drone](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
 </div>
 
@@ -16,11 +16,13 @@
 
 Cometa shows the drone's video and telemetry (height, speed, battery, position) on one screen, records the flight and lets you review it afterwards. It works with a keyboard, a gamepad or a Legion Go, follows your system language (seven to choose from) and needs no account.
 
+**2.3.1 for Windows.** The standard Legion Go controller uses XInput on the start screen and in the simulator. Open Cometa normally with the sticks centred and press **F5** to check it. Flight connections use the previous controller path.
+
 **New in 2.3.0.** A simulator with weight, wind and crashes. Press **F9** and you are three metres above a field you can crash into: the Neo leans, drifts and needs room to brake, the Meteor75 has four motors of its own, and there are challenges, a workshop to fly indoors and a view from the ground. [Full release notes](CHANGELOG.md#230--2026-12-26).
 
 ## Try it without a drone
 
-1. Install the [Windows build](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-Setup-x64.exe), or on **Apple Silicon with macOS 14 or later** unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v2.3.0/Cometa-macOS-arm64.zip) and drag `Cometa.app` to **Applications**. [Install guide](docs/en/install.md).
+1. Install the [Windows build](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe), or on **Apple Silicon with macOS 14 or later** unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) and drag `Cometa.app` to **Applications**. [Install guide](docs/en/install.md).
 2. Open Cometa. In **Connection**, pick **Simulator** and press **Fly**. It works offline.
 3. Fly with **WASD** and the arrow keys or a gamepad. **F8** switches to the full-screen viewer, **C** shows the drone from the ground, **Esc** pauses and opens the challenges, and **F9** leaves the simulator.
 

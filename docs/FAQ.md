@@ -34,7 +34,9 @@ Sí, pero Cometa pide confirmación en cada despegue, también al volver a subir
 
 ### El mando no responde
 
-Si sale **El mando no envía nada**, otro programa lo tiene: Steam, Legion Space o un modo de escritorio. Ve a **Ajustes › Mando** (**F5**). Si Cometa detecta Steam, pulsa **Cerrar Steam**; Legion Space hay que cerrarlo a mano. En la misma pantalla compruebas que todo responde y, si es un mando que no reconoce, le enseñas sus botones. Los botones traseros de la Legion no están asignados.
+Con el dron desconectado, abre **Ajustes › Mando** (**F5**) y pulsa **Comprobar**. En la Legion Go, el aviso puede aparecer si los sensores detectan movimiento y Cometa sigue leyendo las palancas centradas. Comprueba el modo de escritorio, Steam Input y Legion Space.
+
+Desde la 2.3.1, Cometa usa XInput directamente en el inicio y el simulador de Windows con el mando integrado de la Legion Go original (17EF:61EB). Deja conectado solo ese mando, usa la distribución estándar y suelta palancas, gatillos y botones al entrar o cambiar de ventana. Los perfiles personalizados y las conexiones a una aeronave mantienen la lectura anterior. Comprueba el mando por separado antes de plantearte volar.
 
 Si el mando se desconecta en vuelo, las palancas pasan a neutro y Cometa no cambia sola al teclado. Con ELRS además desarma sin preguntar: el dron cae.
 

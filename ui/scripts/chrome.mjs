@@ -151,9 +151,13 @@ export const PROBE = `(() => {
     const box = el.getBoundingClientRect()
     const port = scroller(el)?.getBoundingClientRect()
     return [0.2, 0.5, 0.8].some((part) => {
-      const [x, y] = [box.left + box.width * part, box.top + box.height / 2]
-      if (port && (x < port.left || x >= port.right || y < port.top || y >= port.bottom)) return false
-      const hit = document.elementFromPoint(x, y)
+      const x = box.left + box.width * part
+      const middle = box.top + box.height / 2
+      if (port && (x < port.left || x >= port.right || middle < port.top || middle >= port.bottom)) return false
+      // Fractional scroll edges can round onto the adjacent footer in hit testing.
+      // Keep probing the label itself, one pixel inside the visible part.
+      const y = port ? Math.max(port.top + 1, Math.min(middle, port.bottom - 1)) : middle
+      const hit = document.elementFromPoint(x, y >= box.top && y < box.bottom ? y : middle)
       return hit && !el.contains(hit) && !hit.contains(el) && !(port && sticky(hit))
     })
   }

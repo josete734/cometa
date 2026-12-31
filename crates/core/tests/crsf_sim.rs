@@ -514,24 +514,27 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     pad.0.store(0, Ordering::SeqCst);
     // Drain in-flight packets and check that returning to centre holds
     // the same on-wire throttle without jumping to the old hover setting.
-    let mut settle = |ms| {
+    let mut settle = |ms, below| {
         let start = Instant::now();
-        assert!(until(b"STAB\0", false, &|| start.elapsed()
-            >= Duration::from_millis(ms)));
+        assert!(until(b"STAB\0", false, &|| {
+            start.elapsed() >= Duration::from_millis(ms) && last.get()[2] < below
+        }));
         last.get()[2]
     };
-    let held = settle(120);
+    let held = settle(120, high);
     assert!(held > low && held < crsf::axis_to_channel(-0.5));
-    assert_eq!(settle(160), held);
+    assert_eq!(settle(160, high), held);
     // Check decoded packets, not only the UI percentage. A brief full-down
     // movement lowers gas, then releasing the spring stick holds the new level.
     pad.0.store(-1, Ordering::SeqCst);
-    let descending = settle(100);
+    // Release as soon as the peer decodes a decrease. A wall-clock sleep
+    // can finish before the first changed packet reaches the reader.
+    let descending = settle(0, held);
     assert!(descending > low && descending < held);
     pad.0.store(0, Ordering::SeqCst);
-    let lower = settle(100);
+    let lower = settle(100, held);
     assert!(lower > low && lower <= descending);
-    assert_eq!(settle(100), lower);
+    assert_eq!(settle(100, held), lower);
     assert!(shared.snapshot.lock().unwrap().crsf_gas.enabled);
     // Exercise both observations across the serial boundary. Compare the
     // decoded channels themselves, including held gas and ARM, with baseline.

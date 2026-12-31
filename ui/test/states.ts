@@ -12889,7 +12889,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "scene": [
     null,
     {
-      "version": "0-rc.0",
+      "version": "0",
       "quality": 0,
       "readback": false,
       "fast": false,
@@ -13679,7 +13679,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "system": [
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13693,7 +13693,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13707,7 +13707,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13721,7 +13721,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13735,7 +13735,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13749,7 +13749,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13763,7 +13763,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0-rc.0",
+      "version": "0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -13980,7 +13980,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0-rc.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -14004,7 +14004,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0-rc.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -14028,7 +14028,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0-rc.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -14052,7 +14052,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0-rc.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -14076,7 +14076,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0-rc.0",
+      "version": "0",
       "os": "mac"
     }
   ],

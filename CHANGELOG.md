@@ -15,6 +15,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Maps and MAVLink.** Review waypoints outside the geofence and practise incidents offline. Cometa respects a confirmed ArduCopter return home when the battery is low or the aircraft leaves the geofence. The checks resume if the return stops. Manual landing remains available.
 - **Web.** Review flight data locally in the browser and keep storage totals consistent during concurrent uploads.
 
+- **Known issue on Neo.** Keyboard control can stop with “Send queue full” even while video continues. An image alone does not confirm that commands are being delivered. The cause of the reported interruption remains unverified.
+
 ### Práctica con el Meteor, revisión de vuelos y comprobación del mando
 
 - **Simulador.** Practica el estacionario con el Meteor desde el suelo o en el aire. En pausa puedes comparar el gas y el alabeo desde la misma posición, ver cuándo se detiene el descenso y retroceder en el ejercicio. El modelo tiene en cuenta la carga de la batería y la respuesta de los motores.
@@ -23,6 +25,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Betaflight y vuelos.** El banco USB espera a que vuelvas al centro entre los seis movimientos. La caja negra muestra la carga de los motores, el consumo y el gas bajo. Puedes repetir un tramo y comparar registros. La telemetría, las referencias de altura y la batería se mantienen asociadas al vuelo correspondiente.
 - **Mapas y MAVLink.** Revisa los puntos fuera de la geocerca y practica incidentes sin conexión. Cometa respeta el retorno confirmado de ArduCopter ante batería baja o salida de la geocerca. Si el retorno se interrumpe, vuelve a comprobar ambos límites. El aterrizaje manual sigue disponible.
 - **Web.** Revisa los datos de vuelo en el navegador. Las subidas simultáneas mantienen el recuento del espacio utilizado.
+
+- **Incidencia conocida en Neo.** El control por teclado puede interrumpirse con «Cola de envío llena» aunque continúe el vídeo. Recibir imagen no confirma que lleguen las órdenes. La causa del corte comunicado sigue sin verificarse.
 
 ## [2.3.1] — 2026-12-28
 

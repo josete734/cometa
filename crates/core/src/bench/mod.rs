@@ -1029,10 +1029,14 @@ mod tests {
     }
 
     fn wait(bench: &Bench, what: impl Fn(&BenchState) -> bool) -> BenchState {
+        wait_for(bench, Duration::from_secs(5), what)
+    }
+
+    fn wait_for(bench: &Bench, budget: Duration, what: impl Fn(&BenchState) -> bool) -> BenchState {
         let t0 = Instant::now();
         loop {
             let s = bench.snapshot();
-            if what(&s) || t0.elapsed() > Duration::from_secs(5) {
+            if what(&s) || t0.elapsed() > budget {
                 return s;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1054,17 +1058,22 @@ mod tests {
         });
         let mut bench = Bench::default();
         bench.connect_with(port(), opener);
-        let first = wait(&bench, |s| s.level.ticket.is_some())
+        // A scheduling gap restarts the entire two-second stillness measurement.
+        // Allow several attempts without changing the worker's freshness limits.
+        let budget = Duration::from_secs(12);
+        let first = wait_for(&bench, budget, |s| s.level.ticket.is_some())
             .level
             .ticket
             .unwrap();
         assert!(lock(&log).received.iter().copied().all(link::is_allowed));
         bench.answer_calibration(first, false);
         bench.answer_calibration(first, true);
-        let next = wait(&bench, |s| s.level.ticket.is_some_and(|t| t != first))
-            .level
-            .ticket
-            .unwrap();
+        let next = wait_for(&bench, budget, |s| {
+            s.level.ticket.is_some_and(|t| t != first)
+        })
+        .level
+        .ticket
+        .unwrap();
         assert!(lock(&log).received.iter().copied().all(link::is_allowed));
         bench.answer_calibration(next, true);
         bench.answer_calibration(next, true);
@@ -2100,7 +2109,12 @@ mod tests {
         bench.start_failsafe_test();
         let s = wait(&bench, at_step(FailsafeStep::TurnOffTx));
         assert!(s.reading.failsafe_test.linked);
-        std::thread::sleep(Duration::from_millis(400));
+        // Change the mock only after enough fresh status rounds at idle.
+        // On a busy runner 400 ms can include just one or two such rounds.
+        let needed = s.reading.failsafe_test.disarmed_reads + failsafe::STILL_READS;
+        let idle = wait(&bench, |s| s.reading.failsafe_test.disarmed_reads >= needed);
+        assert!(idle.reading.failsafe_test.disarmed_reads >= needed);
+        assert_eq!(idle.reading.failsafe_test.throttle_before, Some(988));
         becomes(on.clone().without_radio());
         let s = wait(&bench, at_step(FailsafeStep::TurnOnTx));
         assert_eq!(s.reading.failsafe_test.result, None);

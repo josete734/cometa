@@ -38,7 +38,7 @@ pub const LOW_US: u16 = 1050;
 const FALL_US: u16 = 50;
 /// A stick is still if it moves less than this, for this many readings.
 const STILL_US: u16 = 12;
-const STILL_READS: u32 = 6;
+pub(super) const STILL_READS: u32 = 6;
 
 /// What one status answer says about the link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

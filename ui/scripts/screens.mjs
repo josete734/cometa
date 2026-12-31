@@ -425,7 +425,15 @@ async function look(screen, size) {
         if (!(await page.run('!!document.querySelector("[data-urban-start]")')))
           throw new Error('City exercise did not reach the start')
         if (screen.includes(',sticks')) {
-          await page.run('document.querySelector("[data-urban-start]").click()')
+          // This mock measures layout. A software GPU can take longer than the
+          // 350 ms safety pause between frames. UrbanRun reads performance.now
+          // directly, unlike the exercise below which reads the frame timestamp.
+          await page.run(`(() => {
+            const clock = performance.now.bind(performance)
+            const start = clock()
+            performance.now = () => start + (clock() - start) / 20
+            document.querySelector('[data-urban-start]').click()
+          })()`)
           await page.run('document.querySelector("[data-urban-touch]").click()')
           await page.run(READY)
           if ((await page.run('document.querySelectorAll("[data-camera-pad]").length')) !== 2)
@@ -498,10 +506,15 @@ try {
   await video.run(READY)
   for (const problem of await video.run(COLORS)) found.set(problem, [])
   await video.close()
+  // Do not run several full-size 3D exercises on the software GPU at once.
+  const large = queue.filter(
+    ([screen, size]) => screen.includes(',flyby') && Number.parseInt(size, 10) >= 1280,
+  )
+  const regular = queue.filter((entry) => !large.includes(entry))
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      while (queue.length) {
-        const [screen, size] = queue.shift()
+    [regular, regular, regular, large].map(async (work) => {
+      while (work.length) {
+        const [screen, size] = work.shift()
         // A busy computer can miss an answer: only the second time is it the screen's fault.
         await look(screen, size)
           .catch(() => look(screen, size))

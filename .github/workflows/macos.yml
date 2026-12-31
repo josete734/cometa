@@ -10,6 +10,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 65
     env:
+      # Keep the mock serial workers responsive during the video tests.
+      RUST_TEST_THREADS: "2"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
     steps:

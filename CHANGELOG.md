@@ -15,7 +15,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Maps and MAVLink.** Review waypoints outside the geofence and practise incidents offline. Cometa respects a confirmed ArduCopter return home when the battery is low or the aircraft leaves the geofence. The checks resume if the return stops. Manual landing remains available.
 - **Web.** Review flight data locally in the browser and keep storage totals consistent during concurrent uploads.
 
-- **Known issue on Neo.** Keyboard control can stop with “Send queue full” even while video continues. An image alone does not confirm that commands are being delivered. The cause of the reported interruption remains unverified.
+- **Known issue on Neo.** Keyboard control can stop with “Send queue full” while video continues. The cause remains unverified.
 
 ### Práctica con el Meteor, revisión de vuelos y comprobación del mando
 
@@ -26,7 +26,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Mapas y MAVLink.** Revisa los puntos fuera de la geocerca y practica incidentes sin conexión. Cometa respeta el retorno confirmado de ArduCopter ante batería baja o salida de la geocerca. Si el retorno se interrumpe, vuelve a comprobar ambos límites. El aterrizaje manual sigue disponible.
 - **Web.** Revisa los datos de vuelo en el navegador. Las subidas simultáneas mantienen el recuento del espacio utilizado.
 
-- **Incidencia conocida en Neo.** El control por teclado puede interrumpirse con «Cola de envío llena» aunque continúe el vídeo. Recibir imagen no confirma que lleguen las órdenes. La causa del corte comunicado sigue sin verificarse.
+- **Incidencia conocida en Neo.** El control por teclado puede interrumpirse con «Cola de envío llena» aunque continúe el vídeo. La causa sigue sin verificarse.
 
 ## [2.3.1] — 2026-12-28
 

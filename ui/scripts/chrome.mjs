@@ -47,7 +47,10 @@ export async function openChrome(scale = 1) {
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data)
     if (message.id) {
-      const { resolve, reject } = waiting.get(message.id)
+      const pending = waiting.get(message.id)
+      if (!pending) return // A late reply after a timeout.
+      const { resolve, reject, timer } = pending
+      clearTimeout(timer)
       waiting.delete(message.id)
       message.error ? reject(new Error(message.error.message)) : resolve(message.result)
     } else tabs.get(message.sessionId)?.(message)
@@ -55,10 +58,16 @@ export async function openChrome(scale = 1) {
   const send = (method, params = {}, sessionId) =>
     new Promise((resolve, reject) => {
       const mine = ++id
-      waiting.set(mine, { resolve, reject })
+      // READY may wait for the page, its images, canvases and map in sequence.
+      const timer = setTimeout(
+        () => {
+          waiting.delete(mine)
+          reject(new Error(`${method}: no answer`))
+        },
+        method === 'Runtime.evaluate' ? 45_000 : 20_000,
+      ).unref()
+      waiting.set(mine, { resolve, reject, timer })
       socket.send(JSON.stringify({ id: mine, method, params, sessionId }))
-      // A page that Vite reloads half way never answers.
-      setTimeout(() => reject(new Error(`${method}: no answer`)), 20_000).unref()
     })
 
   return {

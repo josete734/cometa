@@ -447,7 +447,8 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     // `arm` asks for control once the link is Live.
     let mut until = |fc_mode: &[u8], arm: bool, done: &dyn Fn() -> bool| {
         let mut requested = false;
-        let deadline = Instant::now() + Duration::from_secs(4);
+        // Allow for the simulated FC's grace period and scheduling on CI.
+        let deadline = Instant::now() + Duration::from_secs(8);
         while Instant::now() < deadline && !done() {
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &attitude.get()));
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &stats));

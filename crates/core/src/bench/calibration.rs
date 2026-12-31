@@ -262,9 +262,8 @@ impl Monitor {
             return;
         }
         let fresh = || {
-            requested.elapsed() < GAP
-                && self.last.is_some_and(|t| t.elapsed() < GAP)
-                && !stop.load(Ordering::Acquire)
+            let recent = |t| super::level_time().saturating_duration_since(t) < GAP;
+            recent(requested) && self.last.is_some_and(recent) && !stop.load(Ordering::Acquire)
         };
         if !fresh()
             || !supported(r)
@@ -283,7 +282,7 @@ impl Monitor {
             self.reset(LevelState::ReviewSensor);
             return;
         }
-        self.sent = Some(Instant::now());
+        self.sent = Some(super::level_time());
         self.reset(LevelState::Pending);
         if !link.calibrate(Permit(())) {
             self.finish(LevelState::Unknown, None);

@@ -46,6 +46,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests
+        env:
+          RUST_TEST_THREADS: "2"
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Revisar un vuelo de prueba y recuperar vídeo HEVC

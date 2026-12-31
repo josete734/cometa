@@ -133,6 +133,15 @@ fn reopen(port: &BenchPort) -> Result<(BenchPort, Box<dyn Transport>), OpenError
 pub const RECONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 /// Periodo de lectura en vivo (~25 Hz).
 const PERIOD: Duration = Duration::from_millis(40);
+
+fn level_time() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = tests::sample_time() {
+        return now;
+    }
+    Instant::now()
+}
+
 /// Espera entre intentos mientras el puerto no vuelve.
 const RETRY: Duration = Duration::from_millis(300);
 
@@ -259,7 +268,7 @@ impl Bench {
             let _ = tx.send(if confirmed {
                 BenchCmd::ConfirmLevel {
                     ticket,
-                    requested: Instant::now(),
+                    requested: level_time(),
                 }
             } else {
                 BenchCmd::CancelLevel(ticket)
@@ -816,6 +825,12 @@ fn session(
 
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
+        #[cfg(test)]
+        let dt = if tests::sample_time().is_some() {
+            PERIOD.as_secs_f32()
+        } else {
+            dt
+        };
         last = now;
         let testing = r.failsafe_test.is_running();
         let poll = read_live(&mut link, &mut r, tick, dt);
@@ -844,7 +859,7 @@ fn session(
                 );
             }
         }
-        monitor.observe(&r, Instant::now());
+        monitor.observe(&r, level_time());
         // Every time, so that a report never puts a reading next to the verdict
         // of an earlier one.
         let checks = checks::run(&r, &METEOR75_PRO);
@@ -862,6 +877,10 @@ fn session(
             s.port_busy = false;
             s.waiting_elapsed_s = 0.0;
             s.phase = Phase::Live;
+        }
+        #[cfg(test)]
+        if tests::advance_sample() {
+            continue;
         }
         std::thread::sleep(PERIOD.saturating_sub(now.elapsed()));
     }
@@ -1046,11 +1065,37 @@ mod tests {
         }
     }
 
+    // Only the two threads in the consent test share this clock. The worker
+    // advances it once per complete mock poll, independent of host scheduling.
+    // Timeouts on the test and on MSP exchanges still use the real clock.
+    thread_local! {
+        static SAMPLE_CLOCK: std::cell::RefCell<Option<Arc<Mutex<Instant>>>> = const {
+            std::cell::RefCell::new(None)
+        };
+    }
+
+    pub(super) fn sample_time() -> Option<Instant> {
+        SAMPLE_CLOCK.with_borrow(|slot| slot.as_ref().map(|clock| *lock(clock)))
+    }
+
+    pub(super) fn advance_sample() -> bool {
+        SAMPLE_CLOCK.with_borrow(|slot| {
+            let Some(clock) = slot else { return false };
+            *lock(clock) += PERIOD;
+            // Keep the worker asynchronous so the UI can respond to each state.
+            std::thread::sleep(Duration::from_millis(10));
+            true
+        })
+    }
+
     #[test]
     fn a_real_worker_only_calibrates_the_explicitly_confirmed_measurement() {
         let log: Arc<Mutex<MockLog>> = Arc::default();
         let shared = log.clone();
+        let clock = Arc::new(Mutex::new(Instant::now()));
+        SAMPLE_CLOCK.set(Some(clock.clone()));
         let opener: Opener = Box::new(move |p| {
+            SAMPLE_CLOCK.set(Some(clock.clone()));
             let mut fc = MockFc::new(Scenario {
                 attitude: [20, 0, 0],
                 acc: [0, 72, 2047],
@@ -1061,8 +1106,7 @@ mod tests {
         });
         let mut bench = Bench::default();
         bench.connect_with(port(), opener);
-        // A scheduling gap restarts the entire two-second stillness measurement.
-        // Allow several attempts without changing the worker's freshness limits.
+        // Bound the wall time separately from the sample clock.
         let budget = Duration::from_secs(12);
         let first = wait_for(&bench, budget, |s| s.level.ticket.is_some())
             .level
@@ -1098,6 +1142,7 @@ mod tests {
         lock(&log).unplugged = false;
         assert!(!read_only(&wait(&bench, |s| s.phase == Phase::Live)));
         bench.disconnect();
+        SAMPLE_CLOCK.set(None);
         let special: Vec<_> = lock(&log)
             .received
             .iter()

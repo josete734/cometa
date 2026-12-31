@@ -7,7 +7,7 @@ use crate::{
     format::quantity,
     i18n::{fill, t},
 };
-use cometa_core::demo_guide::{End, Guide, SearchArea, Task, WATCH_RADIUS};
+use cometa_core::demo_guide::{End, Guide, Setup, Task, WATCH_RADIUS};
 use cometa_core::demo_sim::{Phase, View};
 use cometa_core::demo_world::World;
 use serde_json::{json, Value};
@@ -177,22 +177,54 @@ fn the_exercise_points_the_way_the_pilot_flies_it() {
     assert_eq!(way([0.1, 0., 0.], 90.), "Quieto aquí");
 }
 
+// Keep a new choice separate from the last recording until the pilot confirms.
+#[derive(Clone, Copy)]
+struct Preparation {
+    setup: Setup,
+    timed_loss: bool,
+}
+
+#[derive(Default, PartialEq)]
+enum LossTrial {
+    #[default]
+    Off,
+    Scheduled,
+    Fired,
+}
+
 #[derive(Default)]
 pub(super) struct Lesson {
     drill: Option<Drill>,
-    pending: Option<(Task, SearchArea)>,
+    pending: Option<Preparation>,
     run: Option<Guide>,
+    loss: LossTrial,
     banner: bool,
     review: bool,
     /// The clock of the review: where it is and, while playing, when it last moved.
     cursor: Option<f64>,
     playing: Option<Instant>,
+    /// How many times faster than it was flown. As flown, if not chosen.
+    pub(super) speed: Option<f64>,
 }
 
 impl Lesson {
     /// The manoeuvre under way or just ended, for the scene to show it.
     pub(super) fn guide(&self) -> Option<&Guide> {
         self.run.as_ref()
+    }
+
+    /// Repeat the choice even if the pilot stopped before the scheduled event.
+    pub(super) fn timed_loss(&self) -> bool {
+        self.loss != LossTrial::Off
+    }
+
+    /// Neither an ordinary loss nor a manual cut at the same time is the trial.
+    pub(super) fn loss_at(&self) -> Option<f64> {
+        let run = self.run.as_ref()?;
+        (self.loss == LossTrial::Fired
+            && run.task() == Task::Follow
+            && run.end() == Some(End::Lost))
+        .then(|| run.elapsed())
     }
 }
 
@@ -201,6 +233,7 @@ fn name(task: Task) -> &'static str {
         Task::Follow => "Sígueme",
         Task::Watch => "Vigilar",
         Task::Search => "Buscar",
+        Task::Orbit => "Órbita",
     }
 }
 
@@ -222,7 +255,8 @@ impl Lesson {
         if let Some(last) = self.playing.take() {
             let passed = now.saturating_duration_since(last);
             if focused && passed < Duration::from_millis(500) {
-                at = (at + passed.as_secs_f64()).min(length);
+                let speed = self.speed.unwrap_or(1.);
+                at = (at + passed.as_secs_f64() * speed).min(length);
                 self.playing = (at < length).then_some(now);
             }
         }
@@ -235,6 +269,9 @@ impl Lesson {
             run.finish(reason);
         }
     }
+    pub(super) fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
     pub(super) fn has_drill(&self) -> bool {
         self.drill.is_some()
     }
@@ -246,7 +283,8 @@ impl Lesson {
             .map(Drill::score)
     }
     pub(super) fn after_step(&mut self, sim: &Sim, manual_dt: f64) {
-        if let Some(drill) = self.drill.as_mut().filter(|d| d.started && manual_dt > 0.) {
+        let flown = manual_dt > 0. && sim.phase() == Phase::Flying;
+        if let Some(drill) = self.drill.as_mut().filter(|d| d.started && flown) {
             let p = sim.pose();
             drill.observe(
                 [p.e, p.n, p.up],
@@ -256,6 +294,15 @@ impl Lesson {
         }
         if let Some(run) = &mut self.run {
             run.after_step(sim);
+            // Count simulated time only. Record the last pose first and let any
+            // interruption on this same physics step keep its original cause.
+            if self.loss == LossTrial::Scheduled
+                && run.end().is_none()
+                && run.elapsed() >= 12. - 1e-9
+            {
+                run.finish(End::Lost);
+                self.loss = LossTrial::Fired;
+            }
         }
     }
     // A held control can interrupt a lesson but must never re-start one.
@@ -267,12 +314,22 @@ impl Lesson {
         blocked: bool,
         idle: bool,
     ) -> SimInput {
-        // A hover frozen at launch is not a 30-point manoeuvre. Require
-        // a real flight axis after the input gates, not a camera adjustment.
-        if let Some(drill) = self.drill.as_mut() {
-            drill.started |= [manual.roll, manual.pitch, manual.throttle, manual.yaw]
-                .iter()
-                .any(|v| v.abs() > 0.05);
+        if let Some(drill) = &mut self.drill {
+            let flying = sim.phase() == Phase::Flying;
+            if !drill.started {
+                // A hover frozen at launch is not a 30-point manoeuvre. Require
+                // a real flight axis after the input gates, not a camera adjustment.
+                let p = sim.pose();
+                drill.origin = [p.e, p.n, p.up];
+                drill.started = flying
+                    && [manual.roll, manual.pitch, manual.throttle, manual.yaw]
+                        .iter()
+                        .any(|v| v.abs() > 0.05);
+            } else if !drill.finished() && !(flying && sim.engaged()) {
+                // A return, a landing or the jump back to the clearing is not the
+                // pilot's flying: it ends the exercise without a mark.
+                self.drill = None;
+            }
         }
         if blocked || !idle {
             self.finish(if blocked { End::Stopped } else { End::Manual });
@@ -282,6 +339,15 @@ impl Lesson {
         }
         manual
     }
+}
+
+/// Chosen or not, a pad that drifts would take over at once.
+fn off_centre(pad: Option<GamepadReading>) -> bool {
+    pad.is_some_and(|p| {
+        [p.lx, p.ly, p.rx, p.ry]
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() >= 0.06)
+    })
 }
 
 impl DemoState {
@@ -296,7 +362,7 @@ impl DemoState {
             || self.sim.phase() != Phase::Flying
             || self.sim.in_contact()
             || self.sim.crashed()
-            || self.snapshot.home.is_none()
+            || !self.snapshot.home.is_some_and(|h| h.homepoint_set)
             || self.snapshot.osd.as_ref().is_none_or(|o| o.sats == 0)
         {
             Some("Vuelve a empezar en el aire desde Pausa.")
@@ -334,16 +400,10 @@ impl CometaApp {
             }
             return Source::Simulator;
         }
-        if self.capture.is_some()
-            || self.banco.active()
-            || !self.controller.idle_for_demo()
-            || self.auto_connect.is_some()
-            || !matches!(
-                self.snapshot.stage,
-                Stage::Idle | Stage::Error | Stage::Disconnected
-            )
-            || !matches!(self.banner_stage.as_str(), "idle" | "error")
-        {
+        if !self.can_start_demo() {
+            if !self.interrupted_flights.is_empty() && self.snapshot.stage != Stage::Live {
+                return Source::Blocked(FLIGHT_UNRESOLVED);
+            }
             let frame = self.video_live && self.recent_frame() && !self.snapshot.video_recovering;
             let vision = if !self
                 .library
@@ -390,11 +450,19 @@ impl CometaApp {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn prepare_lesson(&mut self, task: Task) {
+        self.prepare_guided_lesson(task, false);
+    }
+
+    pub(super) fn prepare_guided_lesson(&mut self, task: Task, timed_loss: bool) {
         if self.confirm.is_some() || self.bench.is_some() || !self.keys.focused {
             return;
         }
-        let area = self.autopilot.area;
+        let setup = Setup {
+            task,
+            ..self.autopilot.setup()
+        };
         if matches!(self.lesson_source(), Source::Offline) {
             self.toggle_demo();
         }
@@ -408,7 +476,10 @@ impl CometaApp {
         d.lesson.finish(End::Stopped);
         d.leave_challenge(self.demo_wind);
         d.lesson.drill = None;
-        d.lesson.pending = Some((task, area));
+        d.lesson.pending = Some(Preparation {
+            setup,
+            timed_loss: task == Task::Follow && timed_loss,
+        });
         d.lesson.review = false;
         d.lesson.banner = false;
         self.show_cockpit();
@@ -437,11 +508,7 @@ impl CometaApp {
             || self.pad_hold_frame
             || self.bench.is_some()
             || self.key_axes.iter().any(|a| a.abs() > 0.0)
-            || self.pad_reading.is_some_and(|p| {
-                [p.lx, p.ly, p.rx, p.ry]
-                    .iter()
-                    .any(|v| !v.is_finite() || v.abs() >= 0.06)
-            })
+            || off_centre(self.pad_reading)
         {
             return;
         }
@@ -449,11 +516,16 @@ impl CometaApp {
         if d.reason().is_some() {
             return;
         }
-        let Some((task, area)) = d.lesson.pending.take() else {
+        let Some(Preparation { setup, timed_loss }) = d.lesson.pending.take() else {
             return;
         };
         d.lesson = Lesson {
-            run: Some(Guide::with_area(task, &d.sim, area)),
+            run: Some(Guide::with(setup, &d.sim)),
+            loss: if timed_loss {
+                LossTrial::Scheduled
+            } else {
+                LossTrial::Off
+            },
             banner: true,
             ..Default::default()
         };
@@ -513,6 +585,13 @@ impl CometaApp {
             d.lesson.playing = None;
         }
     }
+    pub(super) fn replay_speed(&mut self, speed: f64, now: Instant) {
+        if let Some(d) = &mut self.demo {
+            // What has been played so far counts at the speed it had.
+            d.lesson.clock(now, self.keys.focused);
+            d.lesson.speed = Some(speed);
+        }
+    }
     /// Forgets the recorded exercise. The page asks first.
     pub(super) fn delete_lesson(&mut self) {
         if !self.has_lesson() {
@@ -540,14 +619,26 @@ impl CometaApp {
         if !self.lesson_visible() {
             return None;
         }
-        if let Some((task, area)) = lesson.pending {
-            let ready = !self.sticks_hold && self.lesson_frame_ready();
+        if let Some(Preparation { setup, timed_loss }) = lesson.pending {
+            let Setup { task, area, orbit } = setup;
+            let hold = self.sticks_hold || off_centre(self.pad_reading);
+            let ready = !hold && self.lesson_frame_ready();
+            let local = t("Simulación local");
+            let loss = t("Pérdida a los 12 s");
             return Some(json!({
                 "state": "ready",
                 "title": t(name(task)),
-                "status": if self.sticks_hold { t("Centra los mandos") } else { t("Simulación local") },
-                "detail": if task == Task::Search { area.to_string() } else { String::new() },
-                "tone": tone(if self.sticks_hold { Tone::Warn } else { Tone::Info }),
+                "status": if hold { t("Centra los mandos") } else if timed_loss { loss } else { local },
+                "detail": match task {
+                    Task::Follow if timed_loss => if hold { loss } else { local }.to_owned(),
+                    Task::Search => area.to_string(),
+                    Task::Orbit => {
+                        let way = if orbit.clockwise { t("Horario") } else { t("Antihorario") };
+                        format!("{} · {way}", quantity(Some(orbit.radius()), 0, "m"))
+                    }
+                    Task::Follow | Task::Watch => String::new(),
+                },
+                "tone": tone(if hold { Tone::Warn } else { Tone::Info }),
                 "start": act(t("Iniciar simulación"), ready, None),
             }));
         }
@@ -559,6 +650,7 @@ impl CometaApp {
             Some(End::Stopped) => ("ended", t("Maniobra detenida"), Tone::Info),
             Some(End::Lost) => ("ended", t("Referencia perdida"), Tone::Warn),
             Some(End::Unavailable) => ("ended", t("Simulación interrumpida"), Tone::Warn),
+            Some(End::Timeout) => ("ended", t("Se acabó el tiempo"), Tone::Warn),
         };
         let time = quantity(Some(run.elapsed()), 1, "s");
         Some(json!({
@@ -566,6 +658,9 @@ impl CometaApp {
             "title": t(name(run.task())),
             "status": status,
             "detail": match run.coverage() {
+                Some((done, all)) if run.task() == Task::Orbit => {
+                    fill("~, cuartos de vuelta ~ de ~", &[&time, &done, &all])
+                }
                 Some((done, all)) => fill("~, pasadas ~ de ~", &[&time, &done, &all]),
                 None => time,
             },
@@ -629,6 +724,7 @@ impl CometaApp {
             Task::Watch if inside => t("Cruce simulado"),
             Task::Watch => t("Punto de observación"),
             Task::Search => t("Centro del barrido"),
+            Task::Orbit => t("Centro de la órbita"),
         };
         // Half a ring behind the camera is not a ring.
         let ring: Option<Vec<_>> = (task == Task::Watch)

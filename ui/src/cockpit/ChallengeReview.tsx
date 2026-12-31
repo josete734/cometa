@@ -1,7 +1,13 @@
 import { useState } from 'preact/hooks'
 import { ask, call } from '../bridge/client'
-import type { Challenge, ChallengeMark, ChallengeReview } from '../bridge/types'
-import { Button } from '../kit/controls'
+import type {
+  Challenge,
+  ChallengeMark,
+  ChallengeReview,
+  ChallengeRoute as Route,
+  WorkshopCrossing,
+} from '../bridge/types'
+import { Button, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Dialog } from '../kit/overlay'
 import { clamp, clock, figure } from '../lib/format'
@@ -9,13 +15,21 @@ import { t } from '../lib/t'
 import { Challenges, challengeTitle, useAttempt } from './Challenges'
 
 type Point = [number, number, ...unknown[]]
-type Route = Pick<ChallengeReview, 'path' | 'reference' | 'sections' | 'events' | 'focus'>
 type Incident = Route['events'][number]
+type Course = Challenge['kind'] | 'crossing'
 
 /** North is up. Keep equal metres per pixel on both axes, including when a
  * section starts far from home or a lone contact was decimated out of the trail. */
 export function reviewMap(review: Route, orbit: boolean) {
-  const all: Point[] = [[-2, -2], [2, 2], ...review.path, ...review.reference, ...review.events]
+  // Keep the frame still when toggling the previous attempt.
+  const all: Point[] = [
+    [-2, -2],
+    [2, 2],
+    ...review.path,
+    ...review.reference,
+    ...review.events,
+    ...(review.ghost ?? []),
+  ]
   const tree = review.reference[0]
   if (orbit && tree) all.push([tree[0] - 10, tree[1] - 10], [tree[0] + 10, tree[1] + 10])
   const east = all.map(([e]) => e)
@@ -40,7 +54,7 @@ export function reviewMap(review: Route, orbit: boolean) {
 }
 
 /** Interpolate between simulator samples. Events carry their own exact position. */
-export function pointAt(path: ChallengeReview['path'], at: number): Point {
+export function pointAt(path: Route['path'], at: number): Point {
   const upper = path.findIndex(([, , time]) => time >= at)
   if (upper < 0) return path.at(-1) ?? [0, 0]
   const b = path[upper]
@@ -79,7 +93,7 @@ function timestamp(time: number) {
   return clock(tenths / 10) + figure((tenths % 10) / 10, 1).slice(1)
 }
 
-function issue(event: Incident, course: Challenge['kind']) {
+function issue(event: Incident, course: Course) {
   switch (event[3]) {
     case 0:
       return t('Fuera de plano')
@@ -99,22 +113,33 @@ function ReviewDialog({
   review,
   close,
 }: {
-  challenge: Challenge
+  challenge: Challenge | WorkshopCrossing
   review: Route
   close: () => void
 }) {
   const { path, events, reference, sections } = review
   const { run, busy, note } = useAttempt()
   const [at, seek] = useState(review.focus ?? events[0]?.[2] ?? path.at(-1)?.[2] ?? 0)
-  const { kind: course } = challenge
+  const course = 'kind' in challenge ? challenge.kind : 'crossing'
+  const finished = 'review' in challenge ? !!challenge.review : challenge.complete !== null
+  const ghost = 'practice' in challenge && challenge.practice ? undefined : review.ghost
+  const [compare, setCompare] = useState(true)
+  const legend = course === 'crossing' ? t('Primer intento completado') : t('Mejor intento anterior')
   const { from, end, cursor, subject, event, prior, next, section } = routeAt(review, at)
-  const { scale, xy, line } = reviewMap(review, course === 'oak')
+  const { scale, xy, line } = reviewMap({ ...review, ghost }, course === 'oak')
   const home = xy([0, 0])
   const distance = Math.hypot(cursor[0], cursor[1])
   const percent = (s: number) => `${((s - from) / Math.max(0.01, end - from)) * 100}%`
   const caption = event ? issue(event, course) : t('Distancia a la H')
   const metric = event ? `${figure((event[4] ?? event[2]) - event[2], 2)} s` : `${figure(distance, 2)} m`
-  const target = course === 'oak' ? t('Encina') : course === 'walk' ? t('Caminante') : t('Marca')
+  const target =
+    course === 'oak'
+      ? t('Encina')
+      : course === 'walk'
+        ? t('Caminante')
+        : course === 'crossing'
+          ? t('Puerta')
+          : t('Marca')
   return (
     <Dialog
       wide
@@ -123,9 +148,9 @@ function ReviewDialog({
       actions={
         <>
           <Button icon="arrow-left" kind="quiet" class="tight:text-sm" onClick={close}>
-            {challenge.review ? t('Resultados') : t('Volver')}
+            {finished ? t('Resultados') : t('Volver')}
           </Button>
-          {section != null && (
+          {course !== 'crossing' && section != null && (
             <Button
               icon="flag"
               class="tight:text-sm"
@@ -135,13 +160,13 @@ function ReviewDialog({
               {t('Ensayar desde ~', clock(section))}
             </Button>
           )}
-          {challenge.review ? (
+          {finished ? (
             <Button
               kind="primary"
               icon="rotate-ccw"
               class="tight:text-sm"
               disabled={busy}
-              onClick={() => run('challenge.retry')}
+              onClick={() => run(course === 'crossing' ? 'challenge.crossing' : 'challenge.retry')}
             >
               {t('Reintentar')}
             </Button>
@@ -164,7 +189,11 @@ function ReviewDialog({
           >
             <g fill="none" stroke="var(--color-line-2)" stroke-width="1">
               <path d={`M0 ${home.cy}H300M${home.cx} 0V184`} stroke-dasharray="2 5" />
-              <circle {...home} r={scale * 1.85} stroke="var(--color-paper-3)" />
+              <circle
+                {...home}
+                r={scale * (course === 'crossing' ? 1 : 1.85)}
+                stroke="var(--color-paper-3)"
+              />
               {course === 'oak' && subject && (
                 <>
                   <circle
@@ -178,6 +207,16 @@ function ReviewDialog({
               )}
               {course === 'walk' && (
                 <polyline points={line(reference)} stroke="var(--color-ice)" stroke-dasharray="4 4" />
+              )}
+              {compare && ghost && (
+                <polyline
+                  data-prior-path
+                  points={line(ghost)}
+                  stroke="var(--color-mint)"
+                  stroke-width="4"
+                  stroke-dasharray="5 4"
+                  stroke-linejoin="round"
+                />
               )}
               <polyline points={line(path)} stroke="var(--color-paper-3)" stroke-width="1.5" />
               <polyline
@@ -223,7 +262,7 @@ function ReviewDialog({
           </svg>
           <div class="flex items-center justify-center gap-2 text-xs">
             <span class="h-0.5 w-4 bg-flare" />
-            {t('Dron')}
+            {ghost ? t('Intento actual') : t('Dron')}
             <span class="ml-3 size-2 rounded-full bg-ice" />
             {target}
           </div>
@@ -287,14 +326,21 @@ function ReviewDialog({
               onClick={() => seek(next)}
             />
           </div>
+          {ghost && (
+            <div class="flex items-center gap-2 text-sm tight:text-xs">
+              <span class="w-5 shrink-0 border-mint border-t-2 border-dashed" />
+              <span class="flex-1 text-balance">{legend}</span>
+              <Switch label={legend} on={compare} onChange={setCompare} />
+            </div>
+          )}
         </div>
       </div>
     </Dialog>
   )
 }
 
-/** A paused attempt is still in progress. Fetch the trail only on demand. */
-export function PauseReview({ challenge }: { challenge: Challenge }) {
+/** Fetch the trail only on demand at pause or after the workshop stop. */
+export function PauseReview({ challenge }: { challenge: Challenge | WorkshopCrossing }) {
   const [route, setRoute] = useState<Route | null>(null)
   const [failed, setFailed] = useState(false)
   const open = async () => {
@@ -309,7 +355,7 @@ export function PauseReview({ challenge }: { challenge: Challenge }) {
   if (!challenge.canReview) return null
   return (
     <>
-      <Button icon="history" onClick={open}>
+      <Button data-challenge-review icon="history" onClick={open}>
         {t('Repasar')}
       </Button>
       {failed && (
@@ -406,7 +452,7 @@ export function Results({ challenge, review }: { challenge: Challenge; review: C
           )
         )}
         <div class="flex flex-wrap gap-2 text-paper tight:text-sm">
-          <Button icon="history" onClick={() => setDetail(true)}>
+          <Button data-challenge-review icon="history" onClick={() => setDetail(true)}>
             {t('Repasar')}
           </Button>
           {challenge.section && (

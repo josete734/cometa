@@ -162,6 +162,7 @@ const ZONES: &[Zone] = &[
     crate::app::connect::ZONE,
     crate::app::bench::ZONE,
     crate::app::maps::ZONE,
+    crate::app::lab::ZONE,
     crate::app::airspace::ZONE,
     crate::app::plan::ZONE,
     crate::app::flights::ZONE,
@@ -226,6 +227,10 @@ impl Args {
     }
     pub(crate) fn bool(&self, name: &str) -> Result<bool, String> {
         self.0.get(name).and_then(Value::as_bool).ok_or(name.into())
+    }
+    /// Check a variable-size input before cloning its JSON for deserialization.
+    pub(crate) fn list_len(&self, name: &str) -> Option<usize> {
+        self.0.get(name)?.as_array().map(Vec::len)
     }
     /// Lists and structures.
     pub(crate) fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
@@ -404,6 +409,7 @@ impl Desk {
         match message {
             Msg::Open(id, out) => {
                 self.input.lost();
+                app.leave_lab();
                 self.page = Some(id);
                 self.asked.clear();
                 self.sent.clear();
@@ -414,10 +420,12 @@ impl Desk {
                 if let Some(born) = self.born.take() {
                     let ms = born.elapsed().as_millis();
                     cometa_core::logbuf::info("ui", &format!("page_ready ms={ms}"));
+                    app.tell_lost_settings();
                 }
             }
             Msg::Closed(id) if self.page == Some(id) => {
                 self.input.lost();
+                app.leave_lab();
                 self.page = None;
                 self.reload = Some(Instant::now() + LOST);
                 app.page = Page::default();
@@ -449,7 +457,10 @@ impl Desk {
             }
             FromPage::C { id, n, a } => {
                 let answer = obey(app, &n, a);
-                self.push(app, true);
+                crate::app::lab::invalidate(app);
+                // A step only changes a private simulator. At display rates,
+                // rebuilding every visible slice would stall the map camera.
+                self.push(app, !crate::app::lab::is_step(&n));
                 let reply = match answer {
                     Ok(value) => json!({"t": "r", "id": id, "ok": true, "v": value}),
                     Err(why) => json!({"t": "r", "id": id, "ok": false, "e": why}),
@@ -521,6 +532,11 @@ impl Desk {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn ask(app: &mut CometaApp, name: &str, args: Value) {
+    obey(app, name, args.as_object().unwrap().clone()).unwrap();
+}
+
 /// Runs one command of the page.
 fn obey(app: &mut CometaApp, name: &str, args: Map<String, Value>) -> Result<Value, String> {
     // A question on screen owns every order, as it owns every key: the button
@@ -531,6 +547,8 @@ fn obey(app: &mut CometaApp, name: &str, args: Map<String, Value>) -> Result<Val
     let args = Args(args);
     for zone in ZONES {
         if let Some(value) = (zone.command)(app, name, &args)? {
+            // A second command can uncover the cockpit before the next web tick.
+            app.stop_covered_lesson();
             return Ok(value);
         }
     }

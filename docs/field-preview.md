@@ -18,7 +18,9 @@ The simulator runs offline and sends nothing to any drone. What you change insid
 
 To practise manual throttle, choose **Meteor75, manual throttle** under **Connection › Simulator**. You start on the ground. Centre the sticks, press **Start climb** and raise the throttle slowly; releasing the stick holds the level. **L** leaves the throttle at minimum until you press **Start climb** again. Compare it with **Meteor75, Angle** to see what the vertical assistance does. The physics is approximate: do not use it to calibrate a real aircraft.
 
-Guided exercises (follow, watch, search) are in [Autopilot and the guided simulator](autopilot.md).
+With manual throttle in the Workshop, open the pause menu and pick [Fly through and stop](en/use.md#fly-through-and-stop-in-the-workshop). Practise holding height over the H, crossing the doorway and braking on the other side.
+
+Press **F10** for [Autopilot](autopilot.md#english). Choose **Orbit** and open **Wind and delay**. Compare the same turn with 150 and 400 ms of delay. Close the comparison, start the exercise and interrupt it halfway. Press **F4** to review. Try **Previous moment** and switch between **Map** and **Camera** at the same instant.
 
 ## Tell a guide from a detection
 
@@ -45,6 +47,10 @@ Cometa ships without models. Without one, **Vision › Live** offers **See the r
 1. With internet, press **Shift+M** and open **Download**.
 2. Choose the area (**What you see**, **The route** or **Spain**), what to save and the level of detail. Press **Download**, which shows the size.
 3. Turn the network off and check in **Explore** that the area still draws.
+4. With the simulator closed and no equipment connected, press **Fly over**. Move above a point, choose **Orbit** and press **Play**. Then switch to **Sweep** and compare the overhead view. These are local camera movements. The flight plan stays unchanged.
+5. On the orbit, choose **Practise by hand**. Bring the camera to each of the four targets and hold it steady for a second. Repeat to compare scores. To use your own route, open **Plan › Rehearse route** and choose the same exercise.
+
+For a street scene in Spain, try **Download › Set up 3D flyover** over a small neighbourhood and select **LiDAR heights** before downloading. Back in the viewer, toggle **LiDAR** to see where survey samples fill in missing roof heights. The survey is optional and can predate the imagery. [Coverage and limits](mapas.md#lidar-heights-in-spain).
 
 To try the comparison without downloading, go to **Explore › El Encinar, the simulator field**, open **Compare** and put **Map** **On the left** and **Aerial photo** **On the right**. Drag the curtain. The relief of this example is only good for practice. [Maps](mapas.md) covers planning, layers and forest.
 
@@ -109,7 +115,9 @@ El simulador funciona sin conexión y no envía nada a ningún dron. Lo que camb
 
 Para practicar el gas manual, elige **Meteor75, gas manual** en **Conexión › Simulador**. Empiezas en tierra. Centra las palancas, pulsa **Iniciar subida** y sube el gas poco a poco; al soltar se conserva el nivel. **L** deja el gas al mínimo hasta que vuelvas a pulsar **Iniciar subida**. Compáralo con **Meteor75, Angle** para ver qué hace la ayuda vertical. La física es aproximada: no la uses para calibrar un aparato real.
 
-Los ejercicios guiados (seguir, vigilar, buscar) están en [Autopilot y simulador guiado](autopilot.md).
+Con gas manual en el Taller, abre la pausa y elige [Cruza y frena](uso.md#cruza-y-frena-en-el-taller). Practica mantener la altura sobre la H, pasar por la puerta y frenar al otro lado.
+
+Pulsa **F10** para abrir [Autopilot](autopilot.md). Elige **Órbita** y abre **Viento y retraso**. Compara el mismo giro con 150 y 400 ms de retraso. Cierra la comparación, inicia el ejercicio e interrúmpelo a mitad de camino. Pulsa **F4** para repasar. Prueba **Momento anterior** y alterna entre **Mapa** y **Cámara** en el mismo instante.
 
 ### Comprobación de visión
 
@@ -136,6 +144,10 @@ Cometa viene sin modelos. Sin ninguno, **Visión › En directo** ofrece **Ver e
 1. Con internet, pulsa **Mayús+M** y entra en **Descargar**.
 2. Elige la zona (**Lo que ves**, **La ruta** o **España**), qué guardar y el nivel de detalle. Pulsa **Descargar**, que indica cuánto ocupa.
 3. Corta la red y comprueba en **Explorar** que la zona se sigue viendo.
+4. Con el simulador cerrado y sin equipos conectados, pulsa **Sobrevolar**. Colócate sobre un punto, elige **Órbita** y pulsa **Reproducir**. Después pasa a **Barrido** para ver la misma zona desde arriba. Solo se mueve la cámara local. El plan de vuelo queda intacto.
+5. En la órbita, elige **Practicar a mano**. Lleva la cámara a cada una de las cuatro dianas y mantenla quieta un segundo. Repite el recorrido para comparar notas. Para hacerlo con tu propia ruta, abre **Plan › Ensayar ruta** y elige el mismo ejercicio.
+
+Para recorrer una calle de España, centra el mapa en un barrio y elige **Descargar › Preparar sobrevuelo 3D**. Marca **Alturas LiDAR** antes de descargar. En el visor, pulsa **LiDAR** para ver dónde se han podido completar las alturas de las azoteas. La capa es opcional y puede ser anterior a la foto. [Cobertura y límites](mapas.md#alturas-lidar-en-españa).
 
 Para probar la comparación sin descargar nada, ve a **Explorar › El Encinar, el campo del simulador**, entra en **Comparar** y pon **Mapa** **A la izquierda** y **Foto aérea** **A la derecha**. Arrastra la cortina. El relieve de este ejemplo solo sirve para practicar. [Mapas](mapas.md) cuenta cómo planificar, las capas y el bosque.
 

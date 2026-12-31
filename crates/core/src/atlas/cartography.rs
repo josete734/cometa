@@ -97,6 +97,62 @@ fn towns() -> &'static str {
         String::from_utf8(raw).expect("GeoNames")
     })
 }
+
+/// A local landmark for each saved map's projected anchor. Pick the most
+/// populous town within 3 km, not an administrative boundary or address.
+/// Run once on the directory reader, never in the map's draw loop.
+pub fn nearby_towns(anchors: &[Point]) -> Vec<Option<&'static str>> {
+    if anchors.is_empty() {
+        return Vec::new();
+    }
+    nearby_in(anchors, towns())
+}
+
+fn nearby_in<'a>(anchors: &[Point], catalogue: &'a str) -> Vec<Option<&'a str>> {
+    let mut result = vec![None; anchors.len()];
+    let mut points: Vec<_> = anchors
+        .iter()
+        .copied()
+        .map(super::unproject)
+        .enumerate()
+        .filter(|(_, [lat, lon])| lat.is_finite() && lon.is_finite())
+        .collect();
+    points.sort_unstable_by(|(_, a), (_, b)| a[0].total_cmp(&b[0]));
+    let mut left = points.len();
+    // One pass over the population-ordered catalogue, even for many maps.
+    // Three kilometres fit inside 0.03 degrees of latitude at every scale.
+    for row in catalogue.lines() {
+        if left == 0 {
+            break;
+        }
+        let mut fields = row.split('\t');
+        let Some(name) = fields.nth(1) else { continue };
+        let Some(lat) = fields.nth(1).and_then(|n| n.parse::<f64>().ok()) else {
+            continue;
+        };
+        let first = points.partition_point(|(_, p)| p[0] < lat - 0.03);
+        if points.get(first).is_none_or(|(_, p)| p[0] > lat + 0.03) {
+            continue;
+        }
+        let Some(lon) = fields.next().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        for &(i, point) in &points[first..] {
+            if point[0] > lat + 0.03 {
+                break;
+            }
+            if result[i].is_some() {
+                continue;
+            }
+            if super::distance(point, [lat, lon]) <= 3_000. {
+                result[i] = Some(name);
+                left -= 1;
+            }
+        }
+    }
+    result
+}
+
 /// How well some names answer: 0 is all of one, then its start, a word and any piece.
 fn rank(names: &str, asked: &str) -> Option<usize> {
     let how = |name: &str| {
@@ -511,6 +567,36 @@ pub fn render_scaled(view: View, packs: &[Pack], dpi_scale: f32) -> Option<Chart
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nearby_labels_follow_the_layer_order_and_stop_at_three_kilometres() {
+        let sample = "capital\tCapital\tRegion\t0\t0\t40\n\
+                      district\tDistrict\tRegion\t0\t0.01\t5\n\
+                      north\tNorth\tRegion\t80\t179.99\t5";
+        let points = [
+            [80., -179.99],
+            [0., 0.01],
+            [0.026, 0.],
+            [0.028, 0.],
+            [0., 0.01],
+        ]
+        .map(super::super::project);
+        assert_eq!(
+            nearby_in(&points, sample),
+            [
+                Some("North"),
+                Some("Capital"),
+                Some("Capital"),
+                None,
+                Some("Capital")
+            ]
+        );
+        assert!(nearby_towns(&[]).is_empty());
+        assert_eq!(nearby_in(&[[f64::NAN, 0.]], sample), [None]);
+        let city = search("Madrid")[0].1;
+        assert_eq!(nearby_towns(&[city]), [Some("Madrid")]);
+    }
+
     #[test]
     fn the_search_finds_villages_and_foreign_names() {
         for (asked, first) in [

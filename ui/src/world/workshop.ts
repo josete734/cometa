@@ -5,6 +5,10 @@ export const WINDOW_LIGHT: [number, number, number] = [-0.902, -0.216, 0.374]
 /** Half the side of its shadow map and the middle of the room, so that it covers the room and no more. */
 export const WINDOW_REACH: [number, [number, number, number]] = [9.6, [0, 4, 2]]
 
+/** YZ bounds of each window of the west wall. */
+export const windowsOf = (boxes: WorkshopBox[]) =>
+  new Float32Array(boxes.filter((b) => b[6] === 8 && b[3] < 0).flatMap((b) => [b[1], b[2], b[4], b[5]]))
+
 /** Face positions and surface coordinates are all in metres. */
 export const FACE_STRIDE = 13
 const WIDTH = 1024
@@ -19,9 +23,7 @@ export function workshopMesh(boxes: WorkshopBox[]) {
   let column = 0
   let row = 0
   let bottom = 0
-  const windows: number[] = []
   for (const box of boxes) {
-    if (box[6] === 8 && box[3] < 0) windows.push(box[1], box[2], box[4], box[5])
     for (const axis of [0, 1, 2] as const) {
       // The first face coordinate runs along the wall, the second up it.
       const u = axis === 0 ? 1 : 0
@@ -107,6 +109,6 @@ export function workshopMesh(boxes: WorkshopBox[]) {
     shade,
     width: WIDTH,
     height: bottom,
-    windows: new Float32Array(windows),
+    windows: windowsOf(boxes),
   }
 }

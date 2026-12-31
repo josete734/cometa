@@ -1,4 +1,4 @@
-//! FC falso de solo lectura para los tests del banco.
+//! Mock flight controller for USB bench tests.
 //!
 //! Contesta con los layouts de `msp.c` 4.5.3 (no con los del mock antiguo de
 //! `drivers/betaflight_mock.rs`) y apunta cada código que recibe, para
@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct Scenario {
+    pub acc_trim: [i16; 2],
+    pub reject_calibration: bool,
     pub api: (u8, u8),
     pub version: (u8, u8, u8),
     pub flag_count: u8,
@@ -45,6 +47,10 @@ pub struct Scenario {
     pub box_ids: Vec<u8>,
     pub uid: [u8; 12],
     pub motors_invalid_centi_pct: u16,
+    /// Only an ESC that sends its telemetry has one: 0 without it.
+    pub esc_temp_c: u8,
+    /// What measures the voltage and the current (0 = nothing, 2 = estimated).
+    pub meters: [u8; 2],
     /// The board is picked up and the sticks move by themselves (see `moved`).
     pub live: bool,
 }
@@ -53,6 +59,8 @@ impl Scenario {
     /// Dron en la mesa por USB, sin batería ni emisora: lo que dice el volcado.
     pub fn usb_only() -> Self {
         Self {
+            acc_trim: [0; 2],
+            reject_calibration: false,
             api: (1, 46),
             version: (4, 5, 3),
             flag_count: 26,
@@ -92,6 +100,8 @@ impl Scenario {
             box_ids: vec![0, 1, 2, 13, 35],
             uid: *b"MOCK-UID-001",
             motors_invalid_centi_pct: 10_000,
+            esc_temp_c: 0,
+            meters: [1, 1],
             live: false,
         }
     }
@@ -104,8 +114,25 @@ impl Scenario {
             vbat_cv: 415,
             amps_ca: 12,
             motors_invalid_centi_pct: 0,
+            esc_temp_c: 31,
             ..Self::usb_only()
         }
+    }
+
+    /// The transmitter on and linked, its sticks let go and the throttle there.
+    pub fn with_radio(mut self, throttle: u16) -> Self {
+        self.arming_flags &= !(1 << 2);
+        self.rssi = 700;
+        self.rc_channels[..5].copy_from_slice(&[1500, 1500, 1500, throttle, 1000]);
+        self
+    }
+
+    /// The transmitter off: RXLOSS, and the throttle where Betaflight puts it.
+    pub fn without_radio(mut self) -> Self {
+        self.arming_flags |= 1 << 2;
+        self.rssi = 0;
+        self.rc_channels[..4].copy_from_slice(&[1500, 1500, 1500, 885]);
+        self
     }
 
     /// For walking through the page: a charged battery, a recorded flight, a hand
@@ -117,7 +144,6 @@ impl Scenario {
             live: true,
             flash_used: flash_data.len() as u32,
             flash_data,
-            rssi: 900,
             ..Self::with_battery()
         }
     }
@@ -141,16 +167,17 @@ impl Scenario {
             [0, 0, 47],
         ];
         s.attitude = poses[(t / 1.5) as usize % poses.len()];
-        if t % 16.0 >= 12.0 {
-            s.arming_flags |= 1 << 2;
-            s.rssi = 0;
-            s.rc_channels[..4].copy_from_slice(&[1500, 1500, 1500, 885]);
-        } else {
-            s.arming_flags &= !(1 << 2);
-            let at = |phase: f32| (1500.0 + 420.0 * (t * 1.3 + phase).sin()) as u16;
-            s.rc_channels[..4].copy_from_slice(&[at(0.0), at(1.6), at(3.1), at(4.7)]);
+        // The sticks go round, they are let go, and the transmitter goes off.
+        match t % 16.0 {
+            12.0.. => s.without_radio(),
+            8.0.. => s.with_radio(988),
+            _ => {
+                s = s.with_radio(988);
+                let at = |phase: f32| (1500.0 + 420.0 * (t * 1.3 + phase).sin()) as u16;
+                s.rc_channels[..4].copy_from_slice(&[at(0.0), at(1.6), at(3.1), at(4.7)]);
+                s
+            }
         }
-        s
     }
 
     /// Alguien dejó el CLI abierto.
@@ -189,6 +216,10 @@ pub struct MockLog {
     pub received: Vec<u16>,
     pub unplugged: bool,
     pub silent: bool,
+    /// Commands that get no answer at all.
+    pub mute: Vec<u16>,
+    /// What the board does from now on.
+    pub next: Option<Scenario>,
 }
 
 pub struct MockFc {
@@ -278,8 +309,15 @@ impl Write for MockFc {
         let v2 = buf.get(1) == Some(&b'X');
         for &b in buf {
             if let Ok(Some(pkt)) = self.parser.parse(b) {
-                crate::sync::lock(&self.shared).received.push(pkt.cmd);
-                if !((v2 && self.v1_only) || crate::sync::lock(&self.shared).silent) {
+                let deaf = {
+                    let mut log = crate::sync::lock(&self.shared);
+                    log.received.push(pkt.cmd);
+                    if let Some(next) = log.next.take() {
+                        self.scenario = next;
+                    }
+                    log.silent || log.mute.contains(&pkt.cmd)
+                };
+                if !((v2 && self.v1_only) || deaf) {
                     let req = pkt.data.as_slice().to_vec();
                     self.reply(pkt.cmd, &req, v2);
                 }
@@ -320,6 +358,8 @@ fn u16le(v: u16) -> [u8; 2] {
 fn payload(s: &Scenario, code: u16, req_data: &[u8]) -> Option<Vec<u8>> {
     let mut d = Vec::new();
     match code {
+        240 if req_data.is_empty() => d.extend(s.acc_trim.iter().flat_map(|x| x.to_le_bytes())),
+        205 if req_data.is_empty() && !s.reject_calibration => {}
         cmd::API_VERSION => d.extend([0, s.api.0, s.api.1]),
         cmd::FC_VARIANT => d.extend(b"BTFL"),
         cmd::FC_VERSION => d.extend([s.version.0, s.version.1, s.version.2]),
@@ -385,7 +425,7 @@ fn payload(s: &Scenario, code: u16, req_data: &[u8]) -> Option<Vec<u8>> {
         cmd::BATTERY_CONFIG => {
             d.extend([33, 44, 35]);
             d.extend(u16le(300));
-            d.extend([1, 1]);
+            d.extend(s.meters);
             for v in [330, 440, 345] {
                 d.extend(u16le(v));
             }
@@ -460,7 +500,8 @@ fn payload(s: &Scenario, code: u16, req_data: &[u8]) -> Option<Vec<u8>> {
             for _ in 0..4 {
                 d.extend(0u32.to_le_bytes());
                 d.extend(u16le(s.motors_invalid_centi_pct));
-                d.extend([0u8; 7]);
+                d.push(s.esc_temp_c);
+                d.extend([0u8; 6]);
             }
         }
         cmd::RC => {

@@ -56,7 +56,7 @@ fn rehearsal_requires_two_distinct_actions_and_never_uses_a_live_session() {
 #[test]
 fn interruptions_are_terminal_and_focus_cancels_the_second_step() {
     let (mut app, _) = demo_app("lesson-focus");
-    for task in [Task::Follow, Task::Watch, Task::Search] {
+    for task in [Task::Follow, Task::Watch, Task::Search, Task::Orbit] {
         app.prepare_lesson(task);
         app.keys.focused = false;
         advance(&mut app);
@@ -167,6 +167,116 @@ fn the_viewer_must_be_live_and_a_stale_frame_ends_the_lesson() {
 }
 
 #[test]
+fn a_home_point_that_is_not_fixed_yet_neither_starts_nor_keeps_an_exercise() {
+    let (mut app, dir) = demo_app("lesson-home-point");
+    let fix = |app: &mut CometaApp, set: bool| {
+        let demo = app.demo.as_mut().unwrap();
+        demo.snapshot.home.as_mut().unwrap().homepoint_set = set;
+    };
+    for task in [Task::Follow, Task::Watch, Task::Search, Task::Orbit] {
+        fix(&mut app, false);
+        app.prepare_lesson(task);
+        assert!(!app.prepared_lesson(), "{task:?}");
+        fix(&mut app, true);
+        app.prepare_lesson(task);
+        advance(&mut app);
+        fix(&mut app, false);
+        app.start_lesson();
+        assert!(!app.guiding(), "{task:?}");
+        fix(&mut app, true);
+        app.prepare_lesson(task);
+        advance(&mut app);
+        app.start_lesson();
+        assert!(app.guiding(), "{task:?}");
+        fix(&mut app, false);
+        advance(&mut app);
+        assert!(!app.guiding() && app.has_lesson(), "{task:?}");
+        fix(&mut app, true);
+        advance(&mut app);
+        assert!(!app.guiding() && !app.prepared_lesson(), "{task:?}");
+    }
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One frame with the stick pushed: from there on the minute is running.
+fn nudge(app: &mut CometaApp) {
+    app.key_axes[2] = 0.7;
+    advance(app);
+    app.key_axes = [0.; 5];
+    advance(app);
+}
+
+#[test]
+fn the_manual_exercise_never_scores_a_flight_the_pilot_does_not_make() {
+    type Take = (&'static str, fn(&mut CometaApp));
+    let (mut app, dir) = demo_app("lesson-automatic");
+    let pilots = app.settings.batt_land_soc;
+    let takes: [Take; 4] = [
+        ("home", |app| assert!(app.sim_command(SimCommand::GoHome))),
+        ("land", |app| assert!(app.sim_command(SimCommand::Land))),
+        ("battery", |app| app.settings.batt_land_soc = 100),
+        ("clearing", CometaApp::return_to_clearing),
+    ];
+    for (what, take) in takes {
+        app.settings.batt_land_soc = pilots;
+        app.restart_demo(false);
+        advance(&mut app);
+        app.start_manual_practice();
+        nudge(&mut app);
+        assert!(app.drill_view().is_some(), "{what}");
+        take(&mut app);
+        // Longer than the minute the exercise lasts.
+        for _ in 0..1300 {
+            advance(&mut app);
+        }
+        assert_eq!(app.autopilot.last_drill, None, "{what}");
+        assert!(app.drill_view().is_none(), "{what}");
+    }
+    // A refused order moves nothing and ends nothing.
+    app.settings.batt_land_soc = pilots;
+    app.set_demo_profile(SimProfile::WhoopAngle);
+    app.restart_demo(false);
+    advance(&mut app);
+    app.start_manual_practice();
+    nudge(&mut app);
+    assert!(!app.sim_command(SimCommand::GoHome));
+    for _ in 0..1300 {
+        advance(&mut app);
+    }
+    assert!(app.autopilot.last_drill.is_some());
+    // The result stays on screen while the pilot lands.
+    app.sim_command(SimCommand::Land);
+    advance(&mut app);
+    assert_eq!(app.drill_view().unwrap()["done"], true);
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_manual_exercise_starts_where_the_pilot_first_touches_the_sticks() {
+    let (mut app, dir) = demo_app("lesson-mark");
+    app.key_axes[2] = 0.7;
+    for _ in 0..60 {
+        advance(&mut app);
+    }
+    app.key_axes = [0.; 5];
+    for _ in 0..40 {
+        advance(&mut app);
+    }
+    let p = app.demo.as_ref().unwrap().sim.pose();
+    assert!(p.e.hypot(p.n) > 5.);
+    app.start_manual_practice();
+    app.return_to_clearing();
+    advance(&mut app);
+    assert!(app.drill_view().is_some());
+    nudge(&mut app);
+    assert_eq!(app.drill_view().unwrap()["detail"], "Quieto aquí");
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn overlay_accepts_only_recent_detections_at_the_displayed_resolution() {
     let at = Instant::now();
     let result = cometa_core::detect::DetectionResult {
@@ -246,14 +356,14 @@ fn space_frame(app: &mut CometaApp, pressed: bool) {
 /// excludes the OS queue, frame presentation, transport and physical devices.
 /// Only the functional checks gate CI, never the speed of the test host.
 fn measure_takeovers(app: &mut CometaApp, load: &str, mut before_batch: impl FnMut()) {
-    let mut elapsed = Vec::with_capacity(300);
+    let mut elapsed = Vec::with_capacity(400);
     let mut missed = 0;
     for round in 0..100 {
-        // Five batches of sixty inputs. Synchronization is outside the timer.
+        // Five batches of eighty inputs. Synchronization is outside the timer.
         if round % 20 == 0 {
             before_batch();
         }
-        for task in [Task::Follow, Task::Watch, Task::Search] {
+        for task in [Task::Follow, Task::Watch, Task::Search, Task::Orbit] {
             app.prepare_lesson(task);
             advance(app);
             app.start_lesson();

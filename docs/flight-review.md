@@ -18,7 +18,9 @@ If the same CSV is in two folders, both appear, each with its folder name.
 
 ## One clock for everything
 
-Play with the button or **Space**. **←** and **→** move one second; with **Shift**, ten. Change the speed between 0.5× and 4×. Dragging the bar, or pressing a chart or an event, takes video, map and readings to that moment and pauses.
+Play with the button or **Space**. **←** and **→** move one second, or ten with **Shift**. Use **,** and **.** to step by a tenth of a second. Choose a speed from 0.25× to 4×. Dragging the bar or pressing a chart or an event seeks to that moment and pauses.
+
+Press **A–B** at the start of a passage. Move forward at least one second and press **B**. The shaded interval repeats. Charts zoom to that interval and **Data** lists its extremes above the whole flight. The interval includes A and excludes B. In a reduced journal only displayed samples count toward the interval. Press its times to pause at A. Press **×** to leave the loop or seek outside it. The loop button beside an event plays up to two seconds on either side of the inspection time.
 
 To go to an exact time, press the clock, type seconds (`11`), `00:11.125` or `1:02:03.004` and press **Enter**. Comma and point both work. **Esc** leaves you where you were. Time counts from the start of the flight, not from the start of each video.
 
@@ -33,9 +35,15 @@ To go to an exact time, press the clock, type seconds (`11`), `00:11.125` or `1:
 
 ## Readings, charts and gaps
 
-Above the bar you see height, speed, battery, satellites and delay (time since the last telemetry update) at that instant. Below, the height chart and one of battery, link or speed; on a small window, one chart. **Show the values** lists the readings as numbers, and pressing a row goes there. A very long flight shows one reading of every few.
+If one log mixes altitude references, the values table identifies the reference for each height. Cometa omits the combined height chart, 3D curtain and maximum. It keeps the original readings and does not interpolate between different references.
 
-A break in a line or in the track means there are no readings. Data more than one second old is left out of track, charts and peaks. A gap alone does not prove a radio failure or measure camera delay.
+For new MAVLink recordings, a gap in position does not age an independent battery reading. Older recordings may combine the age of the position and the link.
+
+Above the bar are the readings at that instant. The charts below show up to two recorded signals, or one in a small window. Voltage comes from the journal or from the readings saved alongside a recording. Cometa displays it separately from the battery percentage. **Show the values** lists the samples. Select a row to jump to it.
+
+Open **Data** and select an extreme, such as the lowest voltage or the longest time since a telemetry update, to inspect its first occurrence. Long journals display a selection of up to 20,000 rows, including these extremes and the last reading.
+
+A break in a line or in the track means there are no readings. When data is more than one second old, only its age is kept for diagnosis. A gap alone does not prove a radio failure or measure camera delay.
 
 ## Events, photos and data
 
@@ -141,7 +149,9 @@ Si el mismo CSV está en dos carpetas, salen los dos, cada uno con el nombre de 
 
 ## Un reloj para todo
 
-Reproduce con el botón o con **Espacio**. **←** y **→** mueven un segundo; con **Mayús**, diez. Cambia la velocidad entre 0,5× y 4×. Arrastrar la barra, o pulsar una gráfica o un suceso, lleva vídeo, mapa y lecturas a ese momento y pausa.
+Reproduce con el botón o con **Espacio**. **←** y **→** mueven un segundo, o diez con **Mayús**. Usa **,** y **.** para retroceder y avanzar una décima de segundo. Puedes elegir entre 0,25× y 4×. Arrastrar la barra o pulsar una gráfica o un suceso lleva el vídeo, el mapa y las lecturas a ese momento y pausa.
+
+Pulsa **A–B** al principio del tramo. Avanza al menos un segundo y pulsa **B**. Se repetirá el tramo sombreado. Las gráficas amplían ese tramo y **Datos** muestra sus extremos encima de los del vuelo completo. El tramo incluye A y excluye B. Si se ha reducido el registro, el cálculo del tramo solo tiene en cuenta las lecturas visibles. Pulsa los tiempos del tramo para pausar en A. Para salir del bucle pulsa **×** o salta fuera del tramo. El botón de repetición junto a cada suceso reproduce hasta dos segundos antes y después del instante que se inspecciona.
 
 Para ir a un instante exacto, pulsa el reloj, escribe segundos (`11`), `00:11,125` o `1:02:03,004` y pulsa **Intro**. Vale coma o punto. **Esc** te deja donde estabas. El tiempo cuenta desde el inicio del vuelo, no de cada vídeo.
 
@@ -156,9 +166,15 @@ Para ir a un instante exacto, pulsa el reloj, escribe segundos (`11`), `00:11,12
 
 ## Lecturas, gráficas y huecos
 
-Encima de la barra ves la altura, la velocidad, la batería, los satélites y el retraso (tiempo desde la última telemetría) de ese instante. Debajo, la gráfica de altura y otra de batería, enlace o velocidad; en una ventana pequeña, una sola. **Ver los valores** enseña las lecturas en números, y al pulsar una fila vas a ella. Un vuelo muy largo muestra una lectura de cada varias.
+Si un registro mezcla referencias de altura, la tabla indica la de cada lectura. Cometa conserva las medidas originales y deja sin calcular el máximo, la gráfica de altura y el relieve del recorrido en 3D. Entre referencias distintas no calcula alturas intermedias.
 
-Un corte en una línea o en el recorrido significa que no hay lecturas. Los datos de más de un segundo de antigüedad quedan fuera del recorrido, las gráficas y los máximos. Un hueco por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
+En las nuevas grabaciones MAVLink, si deja de llegar la posición se conserva la batería mientras su lectura siga vigente. En registros anteriores el retraso puede combinar el de la posición y el del enlace.
+
+Encima de la barra ves las lecturas de ese instante. Las gráficas de debajo muestran hasta dos señales disponibles, o una en una ventana pequeña. La tensión en voltios procede del registro de vuelo o de las lecturas guardadas junto al vídeo. Se muestra por separado del porcentaje de batería. Pulsa **Ver los valores** para consultar las muestras y elige una fila para ir a ese momento.
+
+Abre **Datos** y pulsa un extremo, como la tensión mínima o el mayor tiempo desde la última actualización del enlace, para ver cuándo se alcanzó por primera vez. En registros largos se muestran hasta 20 000 filas, incluidos estos extremos y la última lectura.
+
+Un corte en una línea o en el recorrido significa que no hay lecturas. De los datos con más de un segundo de antigüedad solo se conserva el retraso para el diagnóstico. Un hueco por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
 
 ## Sucesos, fotos y datos
 

@@ -1015,3 +1015,60 @@ fn delayed_journal_tick_does_not_extend_a_gap_or_revive_stale_data() {
         assert!(m.reading_at(tick).is_none());
     }
 }
+
+#[test]
+fn looping_keeps_subframe_remainder_and_forgets_the_old_image() {
+    let mut p = MissionPlayer::default();
+    let mut t = 0.;
+    let start = std::time::Instant::now();
+    p.repeat_range(&mut t, 5., 3., 5.).unwrap();
+    p.speed = 0.25;
+    p.advance_at(&mut t, 5., start);
+    p.completed = Some(4.99);
+    p.shown_pts = Some(4.99);
+    p.advance_at(&mut t, 5., start + std::time::Duration::from_secs(8));
+    assert_eq!(t, 3.);
+    assert!(p.playing && p.completed.is_none() && p.shown_pts.is_none());
+    p.speed = 4.;
+    p.advance_at(&mut t, 5., start + std::time::Duration::from_millis(9625));
+    assert_eq!(t, 3.5);
+    p.advance_at(&mut t, 3., start + std::time::Duration::from_secs(10));
+    assert!(p.repeat.is_none() && !p.playing);
+    assert_eq!(t, 3.);
+}
+
+#[test]
+fn repeating_across_a_gap_switches_tracks_and_clears_the_previous_picture() {
+    let (dir, m) = fixture("loop");
+    let mut p = MissionPlayer::default();
+    let mut at = 0.;
+    let start = Instant::now();
+    for hud in [false, true] {
+        p.hud = hud;
+        p.repeat_range(&mut at, m.playback_duration(), 9., 17.)
+            .unwrap();
+        for (elapsed, expected, local) in [(0, 9., 9.), (3, 12., -1.), (7, 16., 1.), (8, 9., 9.)] {
+            p.advance_at(
+                &mut at,
+                m.playback_duration(),
+                start + Duration::from_secs(elapsed),
+            );
+            assert_eq!(at, expected);
+            if elapsed == 8 {
+                assert!(p.picture.is_none() && p.shown_pts.is_none());
+            }
+            if local < 0. {
+                p.poll(&m, at);
+                assert!(p.picture.is_none() && p.error.is_none());
+                continue;
+            }
+            wait_for(&mut p, &m, at);
+            assert!((p.shown_pts.unwrap() - local).abs() <= 0.034);
+            let image = p.picture.as_ref().unwrap();
+            assert_eq!(image.rgb[0] > 100, at < 10.);
+            assert_eq!(image.rgb[1] > 100, hud);
+        }
+        p.suspend();
+    }
+    remove_playback_fixture(dir);
+}

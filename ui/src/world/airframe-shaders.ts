@@ -1,4 +1,5 @@
 import { AIR, HEAD, SUNLIGHT } from './shaders'
+import { SUNBEAM } from './workshop-shaders'
 
 const VERTEX = `${HEAD}
 layout(location = 0) in vec3 a_pos;
@@ -38,7 +39,7 @@ void main() {
   gl_Position = u_vp * vec4(v_world, 1.0);
 }`
 
-const FRAGMENT = `${HEAD}${AIR}${SUNLIGHT}
+const FRAGMENT = `${HEAD}${AIR}${SUNLIGHT}${SUNBEAM}
 in vec3 v_world;
 in vec3 v_normal;
 in vec3 v_colour;
@@ -95,7 +96,7 @@ void main() {
   vec3 ambient;
   if (u_indoor) {
     vec3 uv = (u_light * vec4(v_world, 1.0)).xyz * 0.5 + 0.5;
-    visibility = texture(u_shadow, uv);
+    visibility = texture(u_shadow, uv) * sunbeam(v_world, 0.0);
     ambient = mix(vec3(0.36, 0.34, 0.30), vec3(0.95, 1.02, 1.05), sky);
     ambient += max(0.0, -n.x) * vec3(0.23, 0.34, 0.44);
   } else {

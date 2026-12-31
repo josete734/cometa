@@ -9,6 +9,12 @@ use super::{dot, smoothstep, Note};
 
 pub(super) const CAPACITY_MAH: u32 = 680;
 const G_PER_RPM_SQ: f64 = 0.0621;
+const MOMENT_GAIN: [f64; 3] = [1590., 2690., 260.];
+
+pub(super) fn moment_per_g(axis: usize) -> f64 {
+    MOMENT_GAIN[axis] / G_PER_RPM_SQ
+}
+
 const NOMINAL_V: f64 = 3.80;
 const FULL_V: f64 = 4.35;
 const SERIES_OHM: f64 = 0.034;
@@ -68,28 +74,137 @@ impl RateLoop {
     }
 }
 
+// Only manual receiver practice uses the Betaflight 4.5 thrust curve.
+// The workshop and spring-centred trainers keep their original response.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Drive {
+    Trainer,
+    Receiver,
+}
+
+impl Drive {
+    // Betaflight 4.5.3 pid.c: compensate collective before allocating
+    // moments, then apply the thrust curve to each individual output.
+    const LINEAR: f64 = 0.30;
+
+    fn collective(self, gas: f64) -> f64 {
+        match self {
+            Self::Trainer => 0.03 + 0.94 * gas,
+            Self::Receiver => {
+                let gas = gas.max(0.01);
+                let compensation = Self::LINEAR * (1. - 0.5 * Self::LINEAR);
+                gas / (1. + compensation * (1. - gas).powi(2))
+            }
+        }
+    }
+
+    fn output(self, command: f64) -> f64 {
+        match self {
+            Self::Trainer => command,
+            Self::Receiver => {
+                let c = command;
+                c * (1. + Self::LINEAR * (1. - c).powi(2))
+            }
+        }
+    }
+
+    fn balanced(self, gas: f64) -> f64 {
+        self.output(self.collective(gas))
+    }
+
+    fn speed(self, c: f64, volts: f64) -> f64 {
+        // At low drive the flight-speed polynomial overestimates RPM. Taper
+        // the idle correction out before the range used for hovering.
+        let rpm = 0.128 + 5.964 * c - 1.724 * c * c;
+        match self {
+            Self::Trainer => rpm * volts / 3.7,
+            Self::Receiver => {
+                let loss = 0.075 * (1. - smoothstep(0.035, 0.12, c));
+                (rpm - loss) * (c / 0.035).min(1.) * volts / 3.7
+            }
+        }
+    }
+
+    fn gas_for(self, rpm: f64, volts: f64) -> f64 {
+        if self == Self::Trainer {
+            let delta = 5.964_f64.powi(2) - 4.0 * 1.724 * (rpm * 3.7 / volts - 0.128);
+            let motor = (5.964 - delta.max(0.).sqrt()) / (2.0 * 1.724);
+            return ((motor - 0.03) / 0.94).clamp(0., 1.);
+        }
+        let speed = |gas| self.speed(self.balanced(gas), volts);
+        if rpm <= speed(0.) {
+            return 0.;
+        }
+        if rpm >= speed(1.) {
+            return 1.;
+        }
+        // Only used when initialising or previewing a hover, never to hold altitude.
+        let (mut lo, mut hi) = (0., 1.);
+        for _ in 0..36 {
+            let mid = 0.5 * (lo + hi);
+            if speed(mid) < rpm {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+}
+
+/// Betaflight 4.5.3 mixer.c / mixer_init.c, dynamic idle. The slowest
+/// simulated shaft moves the *output range* of all four ESCs together.
+/// This is separate from the rate PID and is bypassed entirely on cut.
+#[derive(Clone, Copy, Default)]
+struct DynamicIdle {
+    filtered_hz: f64,
+    integral: f64,
+    active: bool,
+}
+
+impl DynamicIdle {
+    fn update(&mut self, h: f64, gas: f64, hz: [f64; 4]) -> f64 {
+        // Approximate the Air Mode activation point from processed gas.
+        self.active |= gas >= 0.25;
+        let ceiling = if self.active { 0.15 } else { 0.05 };
+        let slowest = hz.into_iter().fold(f64::INFINITY, f64::min);
+        let error = 50. - slowest; // 3,000 mechanical RPM
+        let slope = 40. * (slowest - self.filtered_hz);
+        self.filtered_hz += h * slope;
+        // The integral tracks a stall quickly, but bleeds off slowly.
+        self.integral = (self.integral + 0.5 * h * error.max(-0.1)).clamp(0., ceiling);
+        (0.0075 * error + self.integral - 0.000015 * slope).clamp(0., ceiling)
+    }
+}
+
 /// Redistribute collective throttle before clipping any one motor. With a
 /// very large command, scale all moments equally to retain the intended axis.
-fn mix(throttle: f64, control: [f64; 3]) -> [f64; 4] {
+fn mix(drive: Drive, throttle: f64, control: [f64; 3]) -> [f64; 4] {
     let offsets = MIX.map(|arm| dot(arm, control));
     let min = offsets.into_iter().fold(0., f64::min);
     let max = offsets.into_iter().fold(0., f64::max);
-    let scale = 0.99 / (max - min).max(0.99);
-    let collective = (0.03 + 0.94 * throttle)
-        .max(0.01 - scale * min)
+    // Normalise moments before applying any dynamic idle range.
+    let floor = if drive == Drive::Receiver { 0. } else { 0.01 };
+    let span = 1. - floor;
+    let scale = span / (max - min).max(span);
+    let collective = drive
+        .collective(throttle)
+        .max(floor - scale * min)
         .min(1.0 - scale * max);
-    offsets.map(|offset| (collective + scale * offset).clamp(0.01, 1.0))
+    offsets.map(|offset| drive.output((collective + scale * offset).clamp(floor, 1.0)))
 }
 
 #[derive(Clone)]
 pub(super) struct Motors {
+    drive: Drive,
+    idle: DynamicIdle,
     rpm: [f64; 4],
     rates: [RateLoop; 3],
     flow: Inflow,
     pub(super) amps: f64,
     pub(super) volts: f64,
     /// Low-passed `volts`, only for the warnings.
-    steady_volts: f64,
+    pub(super) steady_volts: f64,
     polarisation: f64,
     warning: u8,
 }
@@ -165,13 +280,19 @@ impl Inflow {
 }
 
 impl Motors {
-    pub(super) fn new(soc: f64, airborne: bool) -> Self {
+    pub(super) fn new(soc: f64, airborne: bool, drive: Drive) -> Self {
         let rpm = if airborne { [hover_rpm(); 4] } else { [0.; 4] };
         let amps = if airborne { current(rpm) } else { 0. };
         // An airborne checkpoint already has the steady hover load.
         let polarisation = amps * POLARISATION_OHM;
         let volts = open_circuit_voltage(soc) - amps * SERIES_OHM - polarisation;
         Self {
+            drive,
+            idle: DynamicIdle {
+                active: airborne,
+                filtered_hz: rpm[0] * (10_000. / 60.),
+                integral: 0.,
+            },
             rpm,
             rates: [RateLoop::default(); 3],
             flow: Inflow::default(),
@@ -210,9 +331,7 @@ impl Motors {
     /// Inverse of the motor curve at the current terminal voltage.
     pub(super) fn throttle_for_lift(&self, g: f64) -> f64 {
         let rpm = hover_rpm() * g.max(0.0).sqrt();
-        let delta = 5.964_f64.powi(2) - 4.0 * 1.724 * (rpm * 3.7 / self.volts - 0.128);
-        let motor = (5.964 - delta.max(0.).sqrt()) / (2.0 * 1.724);
-        ((motor - 0.03) / 0.94).clamp(0.0, 1.0)
+        self.drive.gas_for(rpm, self.volts)
     }
 
     /// Ohmic voltage drop is immediate. The slower component also recovers
@@ -257,6 +376,7 @@ impl Motors {
     /// A latched manual cut disconnects the mixer. The props spin down
     /// under their own inertia even if the pilot moves the other stick.
     pub(super) fn coast(&mut self, h: f64, soc: &mut f64, notes: &mut Vec<Note>) -> f64 {
+        self.idle = DynamicIdle::default();
         let decay = (-h / 0.054).exp();
         let mut lift = 0.;
         for (i, rpm) in self.rpm.iter_mut().enumerate() {
@@ -280,9 +400,15 @@ impl Motors {
         let control = std::array::from_fn(|i| {
             self.rates[i].update(h, i, target[i].to_degrees(), omega[i].to_degrees())
         });
-        let commands = mix(throttle, control);
+        let floor = if self.drive == Drive::Receiver {
+            self.idle.update(h, throttle, self.shaft_hz())
+        } else {
+            0.
+        };
+        let ranged = |command: f64| floor + (1. - floor) * command;
+        let commands = mix(self.drive, throttle, control).map(ranged);
         let volts = self.volts;
-        let speed = |c: f64| (0.128 + 5.964 * c - 1.724 * c * c) * volts / 3.7;
+        let speed = |c| self.drive.speed(c, volts);
         let mut moments = [0.; 3];
         let mut reaction = 0.;
         let mut lift = 0.;
@@ -304,10 +430,10 @@ impl Motors {
         }
         // Thrust the mixer adds to fight the wash is lost in the churned air.
         let wake = self.flow.wake;
-        let asked = 4. * G_PER_RPM_SQ * speed(0.03 + 0.94 * throttle).powi(2);
+        let asked = 4. * G_PER_RPM_SQ * speed(ranged(self.drive.balanced(throttle))).powi(2);
         lift -= wake * (lift - asked * (1. - 0.16 * wake)).max(0.);
         for (i, rate) in omega.iter_mut().enumerate() {
-            let torque = [1590., 2690., 260.][i] * moments[i];
+            let torque = MOMENT_GAIN[i] * moments[i];
             let damping = [1.3, 1.3, 0.42][i] * rate.to_degrees();
             *rate += ((torque - damping) * h).to_radians();
         }
@@ -329,6 +455,70 @@ mod tests {
             flow.update(0.001, [[gap, f64::INFINITY]; 4], air, [0., 0., 1.], lift);
         }
         flow.factor(0)
+    }
+
+    #[test]
+    fn receiver_mix_preserves_moments_at_idle_and_inverts_level_flight() {
+        let drive = Drive::Receiver;
+        let idle = drive.balanced(0.);
+        assert!((0.010..0.011).contains(&idle));
+        assert_eq!(mix(drive, 0., [0.; 3]), [idle; 4]);
+        assert_eq!(mix(drive, 1., [0.; 3]), [1.; 4]);
+        let mut previous = 0.;
+        for n in 0..=1000 {
+            let gas = f64::from(n) / 1000.;
+            let motor = drive.balanced(gas);
+            assert!(motor >= previous && motor <= 1.);
+            assert_eq!(mix(drive, gas, [0.; 3]), [motor; 4]);
+            for volts in [2.85, 3.7, 4.35] {
+                let rpm = drive.speed(motor, volts);
+                let recovered = drive.gas_for(rpm, volts);
+                assert!((drive.speed(drive.balanced(recovered), volts) - rpm).abs() < 1e-10);
+                assert!(rpm > 0. && rpm >= drive.speed(previous, volts));
+            }
+            previous = motor;
+        }
+        assert_eq!(drive.speed(0., 4.1), 0.);
+        assert_eq!(drive.speed(0.2, 3.9), Drive::Trainer.speed(0.2, 3.9));
+        for gas in [0., 0.3, 1.] {
+            let roll = mix(drive, gas, [0., 0.04, 0.]);
+            assert!(roll[2] > roll[0] && roll[3] > roll[1]);
+            assert_eq!(roll[0], roll[1]);
+            assert_eq!(roll[2], roll[3]);
+            let motors = mix(drive, gas, [0.5, 0.5, -0.4]);
+            assert!(motors.iter().all(|m| (0.0..=1.).contains(m)));
+        }
+        // Opposite corrections go through the motor curve independently.
+        let u = 0.3 / (1. + 0.255 * 0.7_f64.powi(2));
+        let out = mix(drive, 0.3, [0., 0.08, 0.]);
+        for (c, command) in [(u - 0.08, out[0]), (u + 0.08, out[2])] {
+            assert!((command - c * (1. + 0.30 * (1. - c).powi(2))).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn slowest_shaft_sets_the_floor_until_cut() {
+        let mut idle = DynamicIdle::default();
+        assert_eq!(idle.update(0.001, 0., [100., 100., 0., 100.]), 0.05);
+        assert_eq!(idle.update(0.001, 0.3, [0., 100., 100., 100.]), 0.15);
+        assert_eq!(idle.update(0.001, 0., [100.; 4]), 0.);
+        for level in [50., 75., 100.] {
+            let mut soc = level;
+            let mut motors = Motors::new(soc, false, Drive::Receiver);
+            let mut notes = Vec::new();
+            for _ in 0..1200 {
+                motors.step(0.001, 0., [0.; 3], &mut [0.; 3], &mut soc, &mut notes);
+            }
+            let hz = motors.shaft_hz();
+            assert!(hz.iter().all(|v| (v - 50.).abs() < 1.), "{level}: {hz:?}");
+            assert!(motors.idle.integral > 0.);
+            for _ in 0..450 {
+                motors.coast(0.001, &mut soc, &mut notes);
+            }
+            assert!(motors.shaft_hz().iter().all(|v| *v < 0.02));
+            assert_eq!(motors.idle.integral, 0.);
+            assert!(!motors.idle.active);
+        }
     }
 
     #[test]
@@ -389,7 +579,7 @@ mod tests {
     #[test]
     fn four_rotors_balance_and_mix_about_the_requested_axis() {
         for axis in 0..3 {
-            let mut motors = Motors::new(100., true);
+            let mut motors = Motors::new(100., true, Drive::Trainer);
             let mut omega = [0.; 3];
             let mut target = [0.; 3];
             target[axis] = 100_f64.to_radians();
@@ -410,14 +600,14 @@ mod tests {
                 motors.rpm
             );
         }
-        let mixed = mix(1., [0.5, 0.5, 0.4]);
+        let mixed = mix(Drive::Trainer, 1., [0.5, 0.5, 0.4]);
         assert!(mixed.iter().all(|v| (0.01..=1.).contains(v)));
         assert!(mixed.contains(&1.));
     }
 
     #[test]
     fn pack_sags_with_rpm_then_recovers_without_gaining_charge() {
-        let mut motors = Motors::new(100., true);
+        let mut motors = Motors::new(100., true, Drive::Trainer);
         let mut soc = 100.;
         let mut notes = Vec::new();
         let hover = motors.volts;
@@ -467,7 +657,7 @@ mod tests {
     #[test]
     fn warnings_look_through_punches_and_sound_once() {
         for start in [100., 70., 40.] {
-            let mut motors = Motors::new(start, true);
+            let mut motors = Motors::new(start, true, Drive::Trainer);
             let (mut soc, mut omega, mut notes) = (start, [0.; 3], Vec::new());
             for k in 0..12_000 {
                 // 0.6 s of full throttle every 4 s.
@@ -483,7 +673,7 @@ mod tests {
             assert!(notes.len() <= most, "punches at {start} %: {notes:?}");
             assert!(!notes.iter().any(|n| n.text.starts_with("Batería crítica")));
         }
-        let mut motors = Motors::new(50., false);
+        let mut motors = Motors::new(50., false, Drive::Trainer);
         let mut notes = Vec::new();
         let mut soc = 50.;
         let mut hold = |volts: f64| {

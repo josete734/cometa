@@ -70,6 +70,8 @@ pub mod traffic;
 pub mod transfer;
 pub mod update;
 pub mod video;
+pub mod visual_motion;
+pub mod visual_watch;
 pub mod voice;
 pub mod weather;
 pub mod wifi;

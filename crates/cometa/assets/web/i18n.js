@@ -3,6 +3,11 @@
 // strings double as keys; English is the only translation table.
 (() => {
   const EN = {
+    'Ver más vuelos': 'View more flights',
+    'Ver historial': 'View history',
+    'Seleccionar vuelo': 'Select flight',
+    'Análisis': 'Analysis',
+    'Analizar vuelo': 'Analyse flight',
     'Cerca del umbral': 'Near threshold',
     'No hay avistamientos cerca del umbral.': 'No sightings near the threshold.',
     'Ver todos los medios': 'View all media',

@@ -118,7 +118,14 @@ fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> std::io::Result<()> {
     }
     let name = if path.is_empty() { "index.html" } else { path };
     if let Some((_, bytes)) = EMBEDDED.iter().find(|(known, _)| *known == name) {
-        return send_bytes_under(CSP, &mut stream, 200, mime(name), bytes, "no-store");
+        // The self-contained file reader receives a File from the page. It
+        // needs neither the simulator socket nor any network or script loads.
+        let policy = if name == "blackbox.worker.js" {
+            "default-src 'none'"
+        } else {
+            CSP
+        };
+        return send_bytes_under(policy, &mut stream, 200, mime(name), bytes, "no-store");
     }
     if let Some(lang) = name
         .strip_prefix("i18n/")
@@ -416,6 +423,11 @@ mod tests {
         let (url, _app) = served();
         assert!(get(&url, "").starts_with("HTTP/1.1 200"));
         assert!(get(&format!("{url}app.js"), "").contains("text/javascript"));
+        let decoder = get(&format!("{url}blackbox.worker.js"), "");
+        assert!(decoder.starts_with("HTTP/1.1 200") && decoder.contains("text/javascript"));
+        assert!(decoder
+            .to_ascii_lowercase()
+            .contains("content-security-policy: default-src 'none'"));
         assert!(get(&format!("{url}nothing.js"), "").starts_with("HTTP/1.1 404"));
         let (base, secret) = url.trim_end_matches('/').rsplit_once('/').unwrap();
         for wrong in [
@@ -435,6 +447,44 @@ mod tests {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn missing_tiles_return_404_so_maplibre_can_use_the_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = crate::basemap::Shelf::new(dir.path().into());
+        let lent = Lent::default();
+        lock(&lent).insert(
+            "tiles",
+            Arc::new(move |address, _| match address {
+                "streets/1/14/1/1" => Some(Loan::Bytes(
+                    "application/x-protobuf",
+                    Cow::Borrowed(b"parent"),
+                )),
+                _ => shelf.lend(address),
+            }),
+        );
+        let (tx, _app) = channel();
+        let url = start(tx, lent).unwrap();
+        // A 204 would mark the tile as present but empty, suppressing the parent.
+        for path in [
+            "tiles/streets/1/15/2/2",
+            "tiles/aerial/1/15/2/2",
+            "tiles/heights/1/12/0/0",
+            "tiles/streets/1/3/8/0",
+            "tiles/unknown/1/3/0/0",
+            "tiles/streets/1/3",
+        ] {
+            let reply = get(&format!("{url}{path}"), "");
+            assert!(reply.starts_with("HTTP/1.1 404"), "{path}");
+            assert!(reply.contains("Cache-Control: no-store"), "{path}");
+        }
+        let parent = get(&format!("{url}tiles/streets/1/14/1/1"), "");
+        assert!(parent.starts_with("HTTP/1.1 200"));
+        assert!(parent.ends_with("\r\n\r\nparent"));
+        let (base, _) = url.trim_end_matches('/').rsplit_once('/').unwrap();
+        let denied = get(&format!("{base}/wrong/tiles/streets/1/14/1/1"), "");
+        assert!(denied.starts_with("HTTP/1.1 404"));
     }
 
     fn connect(url: &str) -> WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>> {

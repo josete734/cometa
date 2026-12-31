@@ -46,6 +46,8 @@ export interface View {
   update: string | null
   version: string
   os: 'mac' | 'windows' | 'linux'
+  /** Silent Legion Go at Start: true can open Space, false needs a manual launch, null hides the hint. */
+  legion_space: boolean | null
 }
 
 export type Source = 'none' | 'neo' | 'elrs' | 'mavlink' | 'sim' | 'clip' | 'capture'
@@ -64,19 +66,49 @@ export interface Flight {
     age: string
   }
   flying: boolean
+  /** Seconds in the air. Over ELRS, since it was armed. */
   airborne: number | null
+  /** ELRS telemetry, and the P1 temperature read from its picture. */
+  power?: {
+    amps: number | null
+    mah: number | null
+    /** Down to a 20 % reserve. */
+    seconds: number | null
+    temp: number | null
+    still?: boolean
+    offline?: boolean
+    high: boolean
+    hot: boolean
+  } | null
   battery: {
     percent: number | null
     volts: number | null
     tone: Tone
     stale: boolean
     byVolts?: boolean
+    /** By the current used since a full charge, not by voltage. */
+    estimated?: boolean
   } | null
   gps: { satellites: number | null; tone: Tone } | null
   /** «Altura» over the take-off point, «Altitud» by GPS. */
   heightLabel: string
   /** The figures this aircraft can give, in order. */
   readings: Reading[]
+  /** FC attitude in degrees, independent of the selected camera. */
+  level: { angles: [number, number] | null; state: string; warn: boolean } | null
+  /** Visual estimate of aircraft motion, separate from the high-rate motion slice. */
+  motion: {
+    simulated: boolean
+    on: boolean
+    autoBrake: boolean
+    /** Completed / required image pairs, independent attitudes and elapsed milliseconds. */
+    progress: [[number, number], [number, number], [number, number]] | null
+    state: string
+    /** Possible movement of the aircraft, opposite to the background. */
+    side: 'left' | 'right' | null
+    /** Simulator ground velocity across the aircraft, positive to the right, in m/s. */
+    truth: number | null
+  } | null
 }
 
 export type Reading = 'height' | 'speed' | 'climb' | 'distance' | 'throttle'
@@ -117,8 +149,10 @@ export interface Deck {
   safe: (Act & { on: boolean }) | null
   main: (Act & { does: 'takeoff' | 'land'; kind: 'primary' | 'warn' | 'danger' }) | null
   /** ELRS: hand the controls to the radio, or disarm. */
-  arm: (Act & { on: boolean }) | null
+  arm: (Act & { on: boolean; review?: boolean }) | null
   home: Act | null
+  /** Only the simulator can measure and brake horizontal velocity. */
+  brake: (Act & { on: boolean; speed: number }) | null
   /** «Aterrizar ya», held for a second. */
   force: Act | null
   input: (Act & { now: 'pad' | 'keys' }) | null
@@ -259,8 +293,7 @@ export interface Diagnosis {
   notes: string[]
 }
 
-/** A manual challenge never produces a flight log. All coordinates in a review
- * are metres east and north from the H, followed by simulator seconds. */
+/** A manual challenge never produces a flight log. */
 export interface ChallengeMark {
   complete: boolean
   title: string
@@ -269,17 +302,23 @@ export interface ChallengeMark {
   contacts: number
 }
 
-export interface ChallengeReview {
+export interface ChallengeRoute {
   /** Initial cursor for a failure or a mid-flight review, in seconds. */
   focus?: number
-  result: ChallengeMark
-  previous: ChallengeMark | null
-  best: ChallengeMark | null
+  /** Metres east and north from the H, followed by simulator seconds. */
   path: [number, number, number][]
+  /** Best eligible path from before this attempt. Spatial only, no playback clock. */
+  ghost?: [number, number][]
   /** East, north, time, issue (frame, contact, distance, height, hidden), recovery time. */
   events: [number, number, number, 0 | 1 | 2 | 3 | 4, number?][]
   sections: number[]
   reference: [number, number][]
+}
+
+export interface ChallengeReview extends ChallengeRoute {
+  result: ChallengeMark
+  previous: ChallengeMark | null
+  best: ChallengeMark | null
 }
 
 export interface Challenge {
@@ -304,13 +343,39 @@ export interface Challenge {
   review: ChallengeReview | null
 }
 
+/** Manual Meteor75 exercise, separate from the outdoor Neo courses. */
+export interface WorkshopCrossing {
+  canReview?: boolean
+  step: 0 | 1 | 2
+  progress: number
+  height: number
+  cue: string
+  /** null while flying or paused, false after a failed attempt. */
+  complete: boolean | null
+}
+
 /** Only in the simulator and its recorded clips. */
 export interface Practice {
+  hover?: {
+    bias: [number, number]
+    rewind: number
+    canCompare: boolean
+    offset: [number, number]
+    velocity: [number, number]
+    heightError: number
+    running: boolean
+    landed: boolean
+    streak: number
+    best: number
+    gas: number
+    rpm: [number, number, number, number]
+  }
   paused: boolean
   workshop?: boolean
   /** Unavailable when an exercise or a video consumer needs the onboard lens. */
   observer?: boolean | null
   challenge?: Challenge | null
+  crossing?: WorkshopCrossing
   clip: {
     paused: boolean
     chapter: number
@@ -361,7 +426,17 @@ export interface Basemap {
   forest: Ground | null
 }
 
+/** Local free camera only. A gap or a controller change starts a new generation. */
+export interface CameraPadSample {
+  at: number
+  generation: number
+  slot: number
+  /** Turn, climb, slide, forward after the controller's mode and inversions. */
+  sticks: [number, number, number, number]
+}
+
 export interface Slices {
+  cameraPad: CameraPadSample | null
   view: View
   flight: Flight
   motion: Motion

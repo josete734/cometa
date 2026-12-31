@@ -621,11 +621,32 @@ fn parse_llm_provider(s: &str) -> Option<LlmProvider> {
 impl Settings {
     /// Carga con clamps y migración v1→v2 (35 % sin expo iba "super lento": sube al perfil nuevo).
     pub fn load(path: impl AsRef<Path>) -> Self {
-        let raw = std::fs::read_to_string(path.as_ref()).unwrap_or_default();
-        match serde_json::from_str(&raw) {
-            Ok(serde_json::Value::Object(stored)) => Self::read(&stored),
-            _ => Self::default(),
+        Self::try_load(path).unwrap_or_default()
+    }
+
+    /// None: there is a file, but no settings can be read from it. The next
+    /// change saves over it, so a copy of what it held stays in `<file>.bak`.
+    pub fn try_load(path: impl AsRef<Path>) -> Option<Self> {
+        let path = path.as_ref();
+        // Bytes, not text: a file damaged into invalid UTF-8 must be kept too.
+        let raw = match std::fs::read(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Self::default()),
+            Err(_) => {
+                crate::cred::keep_unreadable_copy(path);
+                return None;
+            }
+        };
+        // Some Windows editors put a byte order mark before the JSON.
+        let text = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw);
+        if text.trim_ascii().is_empty() {
+            return Some(Self::default());
         }
+        if let Ok(serde_json::Value::Object(stored)) = serde_json::from_slice(text) {
+            return Some(Self::read(&stored));
+        }
+        crate::cred::keep_unreadable_copy(path);
+        None
     }
 
     /// The same settings with one of them changed, inside its limits. None: there
@@ -1088,6 +1109,60 @@ mod tests {
         assert_eq!(s.gps_takeoff_min, 20); // clamp superior
         assert_eq!(s.gps_stable_s, 120.0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_reset_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        std::fs::write(&p, "\u{feff}{\"gain\":0.35,\"invert_pitch\":true}\r\n").unwrap();
+        let s = Settings::try_load(&p).unwrap();
+        assert_eq!((s.gain, s.invert_pitch), (0.35, true));
+        assert!(!dir.path().join("settings.json.bak").exists());
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_told_and_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        let bak = dir.path().join("settings.json.bak");
+        for fresh in [None, Some(""), Some(" \r\n")] {
+            if let Some(raw) = fresh {
+                std::fs::write(&p, raw).unwrap();
+            }
+            assert!(
+                Settings::try_load(&p).is_some(),
+                "{fresh:?}: nothing was lost"
+            );
+            assert!(!bak.exists());
+        }
+        let utf16 = [0xFF, 0xFE, b'{', 0, b'}', 0];
+        for raw in [b"{\"gain\": 0.35, ".as_slice(), b"[1]", &utf16] {
+            std::fs::write(&p, raw).unwrap();
+            assert!(Settings::try_load(&p).is_none());
+            Settings::load(&p).save(&p).unwrap();
+            assert_eq!(std::fs::read(&bak).unwrap(), raw, "the only copy");
+            assert!(Settings::try_load(&p).is_some());
+        }
+        // It is there, but this is not a file that can be opened.
+        assert!(Settings::try_load(dir.path()).is_none());
+        assert!(p.exists(), "a folder stays where it is");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path, bits| {
+                std::fs::set_permissions(path, PermissionsExt::from_mode(bits)).unwrap()
+            };
+            std::fs::write(&p, "{\"gain\":0.35}").unwrap();
+            mode(&p, 0o000);
+            // Root reads it all the same.
+            if std::fs::read(&p).is_err() {
+                assert!(Settings::try_load(&p).is_none());
+                Settings::default().save(&p).unwrap();
+                mode(&bak, 0o600);
+                assert_eq!(std::fs::read(&bak).unwrap(), b"{\"gain\":0.35}");
+            }
+        }
     }
 
     #[test]

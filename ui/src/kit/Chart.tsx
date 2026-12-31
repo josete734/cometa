@@ -11,6 +11,8 @@ export interface Line {
   ink?: 'flare' | 'paper' | 'muted'
   /** Fills what is under it. */
   area?: boolean
+  /** Do not carry a cursor reading into an unobserved span. */
+  measuredOnly?: boolean
 }
 export interface Limit {
   at: number
@@ -67,7 +69,7 @@ export function stretches(points: Point[]): [number, number][][] {
 }
 
 /** The last reading at or before `x`: what the instrument was showing then. */
-export function reading(points: Point[], x: number): Point | undefined {
+export function reading(points: Point[], x: number, measuredOnly = false): Point | undefined {
   let low = 0
   let high = points.length
   while (low < high) {
@@ -75,7 +77,9 @@ export function reading(points: Point[], x: number): Point | undefined {
     if ((points[middle] as Point)[0] <= x) low = middle + 1
     else high = middle
   }
-  return points[low - 1]
+  const previous = points[low - 1]
+  if (measuredOnly && previous && previous[0] < x && points[low]?.[1] == null) return undefined
+  return previous
 }
 
 /**
@@ -137,7 +141,7 @@ export function Chart({
   const write = along ?? clock
   const base = height - 22
   // The player moves the ruler thirty times a second: only the ruler is drawn again.
-  const { across, gap, left, px, py, drawn } = useMemo(() => {
+  const { across, precision, left, px, py, drawn } = useMemo(() => {
     const values = lines.flatMap(({ points }) => points.flatMap(([, y]) => (y === null ? [] : [y])))
     const all = [...values, ...limits.map(({ at }) => at)]
     if (floor !== undefined) all.push(floor)
@@ -155,9 +159,10 @@ export function Chart({
     low = Math.floor(low / gap + 1e-9) * gap
     high = Math.ceil(high / gap - 1e-9) * gap
     const across = ticks(low, high, rows)
+    const precision = clamp(-Math.floor(Math.log10(gap) + 1e-8), 0, 4)
 
     // Charts on top of each other share their edges, so that one instant is one vertical line.
-    const left = Math.max(38, Math.max(...across.map((y) => figure(y, gap < 1 ? 1 : 0).length)) * 7 + 10)
+    const left = Math.max(38, Math.max(...across.map((y) => figure(y, precision).length)) * 7 + 10)
     const px = (x: number) => left + ((x - from) / (to - from || 1)) * (width - left - 6)
     const py = (y: number) => 6 + ((high - y) / (high - low)) * (base - 6)
     const run = (points: [number, number][]) =>
@@ -171,12 +176,12 @@ export function Chart({
         from: px(points[0]?.[0] ?? from).toFixed(1),
       })),
     )
-    return { across, gap, left, px, py, drawn }
+    return { across, precision, left, px, py, drawn }
   }, [lines, limits, from, to, floor, ceiling, width, height, base])
   const down = ticks(from, to, Math.max(1, Math.floor(width / 90)), along ? undefined : TIMES)
 
   const at = over ?? cursor ?? mine
-  const shown = lines.map((line) => reading(line.points, at ?? to))
+  const shown = lines.map((line) => reading(line.points, at ?? to, line.measuredOnly))
   const move = (x: number) => {
     setMine(x)
     onCursor?.(x)
@@ -211,7 +216,7 @@ export function Chart({
               <g key={y}>
                 <path d={`M${left} ${Math.round(py(y)) + 0.5}H${width}`} stroke="var(--color-line)" />
                 <text x={left - 8} y={py(y) + 4} text-anchor="end">
-                  {figure(y, gap < 1 ? 1 : 0)}
+                  {figure(y, precision)}
                 </text>
               </g>
             ))}

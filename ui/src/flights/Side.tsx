@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 import { ask } from '../bridge/client'
 import { Button, Segmented, Select } from '../kit/controls'
 import { Icon } from '../kit/Icon'
@@ -7,12 +7,19 @@ import { item, Rows } from '../kit/lists'
 import { Dialog } from '../kit/overlay'
 import { clock, cx, figure, meters } from '../lib/format'
 import { t } from '../lib/t'
-import { CAUSES, type Data, KINDS, type Kind, type Photo, seek } from './types'
+import { instruments } from './Charts'
+import { CAUSES, type Data, type Film, instant, KINDS, type Kind, type Photo, seek } from './types'
 
 type Tab = 'events' | 'photos' | 'facts'
 
-export function Side({ data, at }: { data: Data; at: number }) {
-  const [tab, setTab] = useState<Tab>(data.photos.length ? 'photos' : 'events')
+export function Side({ data, at, repeat }: { data: Data; at: number; repeat: Film['repeat'] }) {
+  const [tab, setTab] = useState<Tab>(
+    data.photos.length
+      ? 'photos'
+      : data.events.length || data.skipped || data.unreadable || data.truncated || data.dropped
+        ? 'events'
+        : 'facts',
+  )
   return (
     <aside class="flex w-90 shrink-0 flex-col gap-2 compact:w-64 tight:h-80 tight:w-full">
       <Segmented
@@ -28,9 +35,20 @@ export function Side({ data, at }: { data: Data; at: number }) {
       />
       {tab === 'events' && <Events data={data} at={at} />}
       {tab === 'photos' && <Photos photos={data.photos} />}
-      {tab === 'facts' && <Facts data={data} />}
+      {tab === 'facts' && <Facts data={data} repeat={repeat} />}
     </aside>
   )
+}
+
+export function activeEvent(event: Data['events'][number], at: number) {
+  return (
+    (at > event.from || (at === event.from && event.includeStart !== false)) &&
+    (at < event.to || (at === event.to && event.includeEnd !== false))
+  )
+}
+
+export function aroundEvent(at: number, length: number) {
+  return { from: Math.max(0, at - 2), to: Math.min(length, at + 2) }
 }
 
 function Events({ data, at }: { data: Data; at: number }) {
@@ -44,24 +62,34 @@ function Events({ data, at }: { data: Data; at: number }) {
     <>
       {data.events.length ? (
         <Rows items={data.events} height={56} label={t('Qué pasó')} class="min-h-0 flex-1">
-          {(event) => {
+          {(event, i) => {
             const cause = CAUSES[event.kind]
             return (
-              <button
-                type="button"
-                onClick={() => ask('film.event', { n: data.events.indexOf(event) })}
-                class={cx(
-                  item(at >= event.from && at <= event.to && event.to > event.from),
-                  'h-full gap-3! px-3!',
+              <div class="flex h-full items-center">
+                <button
+                  type="button"
+                  aria-current={activeEvent(event, at)}
+                  data-flight-event={i}
+                  onClick={() => ask('film.event', { n: i })}
+                  class={cx(item(activeEvent(event, at)), 'h-full min-w-0 flex-1 gap-2! px-2!')}
+                >
+                  <span class={cx('size-2 shrink-0 rotate-45', FILL[cause.tone])} />
+                  <span class="line-clamp-2 min-w-0 flex-1 text-sm">{t(cause.text)}</span>
+                  <span class="shrink-0 text-right text-sm tabular-nums">
+                    {clock(event.from)}
+                    {event.to - event.from >= 1 && <span class="block text-paper-3">{clock(event.to)}</span>}
+                  </span>
+                </button>
+                {data.length >= 1 && (
+                  <Button
+                    kind="quiet"
+                    icon="repeat"
+                    data-flight-around={i}
+                    label={t('Repetir alrededor de ~', instant(event.at))}
+                    onClick={() => ask('film.loop', aroundEvent(event.at, data.length))}
+                  />
                 )}
-              >
-                <span class={cx('size-2 shrink-0 rotate-45', FILL[cause.tone])} />
-                <span class="line-clamp-2 min-w-0 flex-1 text-sm">{t(cause.text)}</span>
-                <span class="shrink-0 text-right text-sm tabular-nums">
-                  {clock(event.from)}
-                  {event.to - event.from >= 1 && <span class="block text-paper-3">{clock(event.to)}</span>}
-                </span>
-              </button>
+              </div>
             )
           }}
         </Rows>
@@ -198,18 +226,36 @@ function Viewer({
   )
 }
 
-function Facts({ data }: { data: Data }) {
+function Facts({ data, repeat }: { data: Data; repeat: Film['repeat'] }) {
+  const from = repeat?.[0] ?? 0
+  const to = repeat?.[1] ?? Infinity
+  const local = useMemo(() => (Number.isFinite(to) ? instruments(data, from, to) : []), [data, from, to])
+  const peaks = useMemo(() => instruments(data), [data])
   return (
     <dl class="min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
+      {repeat && (
+        <>
+          <Fact label={t('Tramo A–B')}>{instant(to - from)}</Fact>
+          {local.length ? (
+            <Peaks peaks={local} local />
+          ) : (
+            <Fact label={t('Lecturas')}>{t('Sin lecturas')}</Fact>
+          )}
+          {data.every > 1 && (
+            <div>
+              <dt class="sr-only">{t('Lecturas')}</dt>
+              <dd class="py-2 text-sm text-amber">{t('El tramo solo incluye las lecturas visibles.')}</dd>
+            </div>
+          )}
+          <div>
+            <dt class="pt-4 font-medium">{t('Vuelo completo')}</dt>
+            <dd />
+          </div>
+        </>
+      )}
       <Fact label={t('Duración')}>{clock(data.length)}</Fact>
-      <Fact label={t('Distancia')}>{meters(data.distance)}</Fact>
-      <Fact label={t('Altura máx.')}>{meters(data.alt)}</Fact>
-      <Fact label={t('Velocidad máx.')}>
-        {data.speed == null ? figure(null) : `${figure(data.speed, 1)} m/s`}
-      </Fact>
-      <Fact label={t('Batería mínima')}>
-        {data.battery == null ? figure(null) : `${figure(data.battery)} %`}
-      </Fact>
+      {data.distance != null && <Fact label={t('Distancia')}>{meters(data.distance)}</Fact>}
+      <Peaks peaks={peaks} />
       <Fact label={t('Lecturas')}>{figure(data.samples)}</Fact>
       {data.clips.map((clip, i) => (
         <Fact key={clip.from} label={t('Vídeo ~', i + 1)}>
@@ -219,5 +265,32 @@ function Facts({ data }: { data: Data }) {
         </Fact>
       ))}
     </dl>
+  )
+}
+
+function Peaks({ peaks, local = false }: { peaks: ReturnType<typeof instruments>; local?: boolean }) {
+  return (
+    <>
+      {peaks.map((signal) => (
+        <Fact label={t(signal.peak)} key={signal.id}>
+          <button
+            type="button"
+            class="flex min-h-11 flex-col items-end justify-center whitespace-nowrap hover:text-flare"
+            data-flight-peak={local ? `ab-${signal.id}` : signal.id}
+            title={t('Ir a este momento')}
+            onClick={() => seek(signal.at)}
+          >
+            <span class="sr-only">{t(signal.peak)} </span>
+            <span>
+              {figure(signal.value, signal.digits)} {signal.unit}
+            </span>
+            <span class="flex items-center gap-1 text-flare text-sm">
+              <Icon name="play" size={12} />
+              {instant(signal.at)}
+            </span>
+          </button>
+        </Fact>
+      ))}
+    </>
   )
 }

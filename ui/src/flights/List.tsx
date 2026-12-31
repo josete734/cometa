@@ -54,7 +54,7 @@ const COLUMNS =
   'grid grid-cols-[minmax(0,15rem)_minmax(8rem,1fr)_5.5rem_5rem_5.5rem_9rem] items-center gap-5 compact:grid-cols-[minmax(0,12rem)_minmax(5rem,1fr)_4.5rem_4.5rem_10rem] compact:gap-3 tight:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]'
 
 export function List({ flights }: { flights: Flights }) {
-  const rows = useJson<Row[]>(flights.rows)
+  const { value: rows, failed, retry } = useJson<Row[]>(flights.rows)
   const [filter, setFilter] = useState(kept.filter)
   const [query, setQuery] = useState(kept.query)
   const [more, setMore] = useState(false)
@@ -123,7 +123,15 @@ export function List({ flights }: { flights: Flights }) {
             {t('Recuperando el vídeo…')}
           </p>
         )}
-        {!rows ? (
+        {failed ? (
+          <div role="alert" class="flex flex-wrap items-center gap-3 px-8 py-4 compact:px-5">
+            <Icon name="triangle-alert" class="text-amber" />
+            {t('No se pudo cargar la lista de vuelos.')}
+            <Button icon="rotate-ccw" data-flight-retry="" onClick={retry}>
+              {t('Reintentar')}
+            </Button>
+          </div>
+        ) : !rows ? (
           <p role="status" class="flex items-center gap-3 px-8 pt-6 text-paper-2 compact:px-5">
             <Icon name="loader-circle" class="animate-spin" />
             {t('Leyendo los vuelos guardados…')}

@@ -1,14 +1,16 @@
 import type { Connect, Family } from '../connect/types'
+import { t } from '../lib/t'
 import { act, has, query } from './words'
 
 const live = has('live')
 const connecting = has('connecting')
+export const failedLink = has('simerror') || has('simfailed')
 
 const NOTE: Record<Family, string> = {
   neo: 'Enciéndelo y ponlo en el suelo. Cometa se conecta sola.',
   fpv: 'Conecta la radio por USB y enciende el dron.',
   mav: 'Escucha a cualquier dron con ArduPilot o PX4.',
-  usb: 'Conecta la placa por USB, sin hélices. Solo lectura.',
+  usb: 'Conecta la placa por USB, sin hélices. La calibración requiere confirmación.',
   sim: 'Elige un dron y vuela con el mando o el teclado.',
 }
 
@@ -35,7 +37,7 @@ const PATH: Record<Family, [string, string, string][]> = {
 
 export function family(id: Family): Connect {
   const problem = has('problem')
-  return {
+  const page: Connect = {
     family: id,
     stage: connecting ? 'connecting' : live ? 'live' : problem ? 'error' : 'idle',
     note: live ? 'Conectado.' : NOTE[id],
@@ -81,6 +83,8 @@ export function family(id: Family): Connect {
         { value: '115200', label: '115k' },
       ],
       angle: live && id === 'fpv' ? false : null,
+      soft: live && id === 'fpv' ? true : null,
+      reach: live && id === 'fpv' ? [38.75, 50] : null,
       level: live && id === 'fpv' ? [0.3, -0.2] : null,
     },
     video: {
@@ -113,7 +117,8 @@ export function family(id: Family): Connect {
         {
           value: 'gas',
           label: 'Meteor75, gas manual',
-          detail: 'El gas se queda donde lo dejas, como en la radio.',
+          detail:
+            'Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe.',
         },
         {
           value: 'angle',
@@ -124,6 +129,25 @@ export function family(id: Family): Connect {
       ],
     },
   }
+  if (id === 'sim') {
+    if (has('simcut')) {
+      page.go = act(
+        t('Volar'),
+        false,
+        t(
+          'Simulador bloqueado tras un corte en vuelo. Falta confirmar que el dron está en tierra y desarmado.',
+        ),
+      )
+    } else if (has('simfailed')) {
+      page.go = act(t('Volar'), false, t('Desconecta el dron y la capturadora antes de abrir el simulador'))
+    }
+    if (has('simfailed')) {
+      page.offers = [{ does: 'connect.release', label: t('Cerrar la conexión fallida') }]
+    } else if (has('simerror') && !has('simcut')) {
+      page.offers = [{ does: 'connect.dismiss', label: t('Cerrar el aviso para practicar') }]
+    }
+  }
+  return page
 }
 
 export const connect = family((query.get('family') as Family | null) ?? 'neo')

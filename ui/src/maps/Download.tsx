@@ -4,12 +4,14 @@ import { ask, useSlice } from '../bridge/client'
 import { Button, Segmented, Select } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Progress } from '../kit/lists'
-import { bytes, cx, figure } from '../lib/format'
+import { bytes, cx, figure, meters } from '../lib/format'
 import { msg, t } from '../lib/t'
-import { type Place, useMapValue } from '../map/MapView'
+import { type Place, useMap, useMapValue } from '../map/MapView'
 import { around, route } from '../map/route'
 import type { Over } from '../map/style'
-import { goTo, type Mode } from './mode'
+import { Flyby } from './Flyby'
+import { scenery } from './flyby-camera'
+import { goTo, type Mode, mode } from './mode'
 import type { Choice, Download, Part } from './types'
 
 const PARTS: Record<Part, string> = {
@@ -17,6 +19,7 @@ const PARTS: Record<Part, string> = {
   aerial: msg('Foto aérea'),
   topo: msg('Topográfico'),
   relief: msg('Relieve'),
+  surface: msg('Alturas LiDAR'),
 }
 const SPAIN: [Place, Place] = [
   [-9.6, 35.9],
@@ -26,6 +29,7 @@ const SPAIN: [Place, Place] = [
 const FRAME = [0.14, 0.12, 0.86, 0.84] as const
 
 const over = signal<Over | undefined>(undefined)
+const middle = signal<Place | undefined>(undefined)
 
 const choose = (choice: Choice) => ask('maps.choose', { choice: { ...choice } })
 
@@ -36,6 +40,7 @@ function Wanted({ part, state, on }: { part: Part; state: Download; on: boolean 
   const nothing = size?.have && !size.bytes
   return (
     <label
+      data-map-part={part}
       class={cx(
         'relative flex min-h-13 items-center gap-3 border-line border-b py-1.5',
         'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-flare',
@@ -46,7 +51,7 @@ function Wanted({ part, state, on }: { part: Part; state: Download; on: boolean 
         type="checkbox"
         class="sr-only"
         checked={on && !why}
-        disabled={!!why}
+        disabled={!!why || (part === 'surface' && !!state.job && !on)}
         onChange={(event) => choose({ ...state.choice, [part]: event.currentTarget.checked })}
       />
       <span
@@ -59,6 +64,13 @@ function Wanted({ part, state, on }: { part: Part; state: Download; on: boolean 
       </span>
       <span class="min-w-0 flex-1">
         <span class="block font-medium">{t(PARTS[part])}</span>
+        {part === 'surface' && !why && (
+          <span class="block text-paper-2 text-sm">
+            {t(
+              'Edificios y vegetación. Los datos pueden estar desactualizados. El IGN recibe el recuadro elegido.',
+            )}
+          </span>
+        )}
         {why && <span class="block text-sm">{why}</span>}
       </span>
       {!why && (
@@ -265,24 +277,49 @@ function Panel() {
             },
             { value: 'spain', label: t('España') },
           ]}
-          onChange={(reach) => choose({ ...choice, reach })}
+          onChange={(reach) => choose({ ...choice, reach, center: undefined })}
           class="w-full auto-cols-auto! *:px-2!"
         />
       </div>
       <p class="pt-2 text-paper-2 text-sm">
-        {choice.reach === 'view'
-          ? t('Mueve el mapa: se guarda lo que quede dentro del marco.')
-          : choice.reach === 'route'
-            ? t('Un pasillo de 300 m a cada lado de la ruta del plan.')
-            : t('Todo el país, con calles y caminos. Las fotos y el relieve se guardan por zonas.')}
+        {state.centered
+          ? t('Zona de ~ de lado alrededor del punto elegido.', meters(state.centered.metres))
+          : choice.reach === 'view'
+            ? t('Mueve el mapa: se guarda lo que quede dentro del marco.')
+            : choice.reach === 'route'
+              ? t('Un pasillo de 300 m a cada lado de la ruta del plan.')
+              : t('Todo el país, con calles y caminos. Las fotos y el relieve se guardan por zonas.')}
       </p>
+      {!spain && !state.job && (
+        <div class="grid gap-2 pt-3">
+          <Button
+            icon={state.centered ? 'scan' : 'drone'}
+            class="px-2! text-sm"
+            disabled={!state.centered && !middle.value && choice.reach === 'view'}
+            onClick={() =>
+              choose(
+                state.centered
+                  ? { ...choice, center: undefined }
+                  : scenery(choice.reach === 'route' ? 'route' : 'view', middle.value),
+              )
+            }
+          >
+            {state.centered ? t('Usar el marco del mapa') : t('Preparar sobrevuelo 3D')}
+          </Button>
+          {!state.centered && (
+            <p class="text-paper-3 text-sm">
+              {t('Calles al nivel 15, foto aérea y relieve. Revisa el tamaño antes de descargar.')}
+            </p>
+          )}
+        </div>
+      )}
       <fieldset class="pt-4">
         <legend class="sr-only">{t('Qué guardar')}</legend>
         <Heading>{t('Qué guardar')}</Heading>
-        {(Object.keys(PARTS) as Part[])
-          .filter((part) => !spain || part === 'streets')
-          .map((part) => (
-            <Wanted key={part} part={part} state={state} on={choice[part]} />
+        {state.parts
+          .filter(({ part }) => !spain || part === 'streets')
+          .map(({ part }) => (
+            <Wanted key={part} part={part} state={state} on={!!choice[part]} />
           ))}
       </fieldset>
       <div class="grid gap-2 pt-5">
@@ -320,6 +357,8 @@ function Panel() {
 function OnMap() {
   const state = useSlice('download')
   const reach = state?.choice.reach
+  const map = useMap()
+  const fixed = state?.centered ? JSON.stringify(state.centered.bounds) : ''
   const corridor = state?.corridor
   const line = corridor?.length ? JSON.stringify(corridor) : ''
   const bounds = useMapValue(['moveend', 'resize'], (map) => {
@@ -338,8 +377,36 @@ function OnMap() {
       [Math.max(...lon), Math.max(...lat)],
     ])
   })
-  useEffect(() => ask('maps.frame', { bounds: JSON.parse(bounds) }), [bounds])
   useEffect(() => {
+    const { lng, lat } = map.getCenter()
+    middle.value = [lng, lat]
+    // Keep the movable frame ready when the pilot unpins the selection.
+    ask('maps.frame', { bounds: JSON.parse(bounds) })
+    return () => {
+      middle.value = undefined
+    }
+  }, [bounds, map])
+  useEffect(() => {
+    if (fixed) {
+      const bounds = JSON.parse(fixed) as [Place, Place]
+      const [[w, s], [e, n]] = bounds
+      over.value = route(
+        'scene-frame',
+        [
+          [w, s],
+          [w, n],
+          [e, n],
+          [e, s],
+          [w, s],
+        ],
+        '#f7f6f2',
+        true,
+      )
+      goTo({ bounds })
+      return () => {
+        over.value = undefined
+      }
+    }
     if (reach === 'spain') goTo({ bounds: SPAIN })
     if (reach !== 'route' || !line) return
     const places = JSON.parse(line) as Place[]
@@ -348,8 +415,33 @@ function OnMap() {
     return () => {
       over.value = undefined
     }
-  }, [reach, line])
-  if (reach !== 'view') return null
+  }, [reach, line, fixed])
+  const saved =
+    state &&
+    !state.job &&
+    state.ready &&
+    (state.parts.some((p) => (p.part === 'aerial' || p.part === 'streets') && p.have) ||
+      state.done?.some((p) => (p.part === 'aerial' || p.part === 'streets') && !p.why))
+  if (reach === 'route' && (state?.route ?? 0) >= 2 && saved)
+    return (
+      <div class="absolute top-4 left-4">
+        <Button
+          icon="map"
+          onClick={() => {
+            mode.value = 'plan'
+          }}
+        >
+          {t('Planificar')}
+        </Button>
+      </div>
+    )
+  if (fixed && saved)
+    return (
+      <div class="absolute top-4 left-4 flex flex-col items-start gap-2">
+        <Flyby mark={state?.choice.center} />
+      </div>
+    )
+  if (reach !== 'view' || fixed) return null
   const [l, top, r, bottom] = FRAME.map((share) => `${share * 100}%`)
   return (
     <div

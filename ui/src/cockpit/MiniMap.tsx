@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { slice } from '../bridge/client'
 import type { Around, MiniMap as Chart } from '../bridge/types'
 import { Icon } from '../kit/Icon'
@@ -12,7 +13,7 @@ const H = 132
 
 function Wind({ wind }: { wind: NonNullable<Around['wind']> }) {
   return (
-    <span class={cx('flex items-center gap-1 whitespace-nowrap', wind.tone !== 'ok' && TEXT[wind.tone])}>
+    <span class={cx('flex items-center gap-1', wind.tone !== 'ok' && TEXT[wind.tone])}>
       {wind.from != null && (
         // The arrow points where the wind goes, as it pushes the aircraft.
         <span style={{ transform: `rotate(${wind.from + 180}deg)` }} class="flex">
@@ -34,12 +35,17 @@ export function MiniMap() {
   if (!map && !wind && !zone) return null
   // Without signal, how old this is matters more than the airspace.
   const line = map?.lost ? { text: map.lost, tone: 'warn' as const } : zone
+  const air = wind && (
+    <p class={cx('bg-night pr-2.5 pl-1.5 font-medium text-xs', map ? 'ml-auto' : 'relative py-1.5')}>
+      <Wind wind={wind} />
+    </p>
+  )
   return (
     <figure
       aria-label={t('Mapa')}
       class={cx('cut edge bg-plate', map ? 'h-33 w-44 compact:h-30 compact:w-40' : 'w-max max-w-60')}
     >
-      {map && <Ground map={map} />}
+      {map && <Ground map={map}>{air}</Ground>}
       {line && (
         <p
           class={cx(
@@ -51,16 +57,7 @@ export function MiniMap() {
           {line.text}
         </p>
       )}
-      {wind && (
-        <p
-          class={cx(
-            'bg-night pr-2.5 pl-1.5 font-medium text-xs',
-            map ? 'absolute right-0 bottom-0' : 'relative py-1.5',
-          )}
-        >
-          <Wind wind={wind} />
-        </p>
-      )}
+      {!map && air}
     </figure>
   )
 }
@@ -113,7 +110,8 @@ function Workshop({ room }: { room: NonNullable<Chart['workshop']> }) {
 
 const line = (points: [number, number][]) => points.map(([x, y]) => `${x * W},${y * H}`).join(' ')
 
-export function Ground({ map }: { map: Chart }) {
+/** `children` share the last row with the scale, or go under it when both do not fit. */
+export function Ground({ map, children }: { map: Chart; children?: ComponentChildren }) {
   const { ground, marks } = map
   const pilot = marks.find((mark) => mark.kind === 'pilot')
   const drone = marks.find((mark) => mark.kind === 'drone' || mark.kind === 'last')
@@ -163,11 +161,14 @@ export function Ground({ map }: { map: Chart }) {
         ))}
       </svg>
       <span class="absolute top-0 right-0 bg-night px-1.5 font-semibold text-xs">{t('N')}</span>
-      {map.scale && (
-        <span class="absolute bottom-1.5 left-2 w-3/16 whitespace-nowrap border-paper border-b-2 text-xs [text-shadow:0_0_3px_#000,0_0_3px_#000]">
-          {map.scale}
-        </span>
-      )}
+      <div class="absolute inset-x-0 bottom-0 flex flex-wrap items-end">
+        {map.scale && (
+          <span class="mb-1.5 ml-2 w-3/16 whitespace-nowrap border-paper border-b-2 text-xs [text-shadow:0_0_3px_#000,0_0_3px_#000]">
+            {map.scale}
+          </span>
+        )}
+        {children}
+      </div>
       {map.note && (
         <p class="absolute inset-x-3 top-1/2 -translate-y-1/2 text-center text-paper-2 text-xs">{map.note}</p>
       )}

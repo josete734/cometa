@@ -320,6 +320,14 @@ fn state_label(state: WeatherState) -> &'static str {
     }
 }
 
+/// The air outside when it is cold enough to shorten a flight. It says nothing
+/// of the pack itself, that may come from a warm pocket, and it blocks nothing.
+fn cold(data: &WeatherData) -> Option<String> {
+    let degrees = (data.icon.temp_c).filter(|degrees| *degrees < weather::COLD_BATTERY_C)?;
+    // Without the minus of a rounded "-0".
+    Some(quantity(Some(degrees.round() + 0.), 0, "°C"))
+}
+
 /// The wind for the corner of the cockpit, or null when the pilot turned it off.
 /// The gust is only worth the room when it is close to what a Neo can take, and
 /// an old reading always says so.
@@ -348,6 +356,10 @@ pub(crate) fn wind(app: &CometaApp) -> serde_json::Value {
             Some(_) => fill("~, rachas ~", &[&mean, &quantity(gust, 1, "m/s")]),
             None => mean,
         };
+        let text = match cold(data) {
+            Some(degrees) => format!("{text} · {degrees}"),
+            None => text,
+        };
         match state {
             WeatherState::Fresh | WeatherState::Demo => text,
             _ => format!("{text} ({})", state_label(state).to_lowercase()),
@@ -356,7 +368,14 @@ pub(crate) fn wind(app: &CometaApp) -> serde_json::Value {
     let aloft = data.as_ref().map(|data| {
         let at = |wind: &weather::WindSample| quantity(Some(wind.speed_ms), 1, "m/s");
         let (low, high) = (at(&data.icon.wind_80m), at(&data.icon.wind_120m));
-        fill("A 80 m: ~ · a 120 m: ~", &[&low, &high])
+        let aloft = fill("A 80 m: ~ · a 120 m: ~", &[&low, &high]);
+        match cold(data) {
+            Some(degrees) => format!(
+                "{aloft} · {}",
+                fill("Hace ~: con frío la batería dura menos", &[&degrees])
+            ),
+            None => aloft,
+        }
     });
     serde_json::json!({
         "text": text.unwrap_or_else(|| fill("Viento: ~", &[&state_label(state).to_lowercase()])),
@@ -418,6 +437,7 @@ mod tests {
                     gust_ms: None,
                     direction_deg: None,
                 },
+                temp_c: None,
             },
             ifs: IfsSky {
                 at: now - age_s,
@@ -517,6 +537,41 @@ mod tests {
                 .speed_ms
                 > 0.
         );
+    }
+
+    #[test]
+    fn cold_air_is_told_beside_the_wind_and_holds_nothing() {
+        let mut app = crate::app::interaction::isolated_app();
+        app.settings.weather_enabled = true;
+        app.settings.weather_block_takeoff = true;
+        app.snapshot.method = "ble".into();
+        let now = now_secs();
+        let mut told = |degrees: Option<f64>| {
+            let mut data = sample(now, 2., 3., 0);
+            data.icon.temp_c = degrees;
+            app.weather.data = Some(data);
+            assert!(!app.weather.takeoff_blocked(&app.settings, false, true, now));
+            let wind = wind(&app);
+            assert_eq!(wind["tone"], "ok");
+            let words = |key: &str| wind[key].as_str().unwrap().to_string();
+            (words("text"), words("aloft"))
+        };
+        let aloft = "A 80 m: 2,0\u{a0}m/s · a 120 m: 2,0\u{a0}m/s";
+        for quiet in [None, Some(10.), Some(24.)] {
+            assert_eq!(told(quiet), ("2,0\u{a0}m/s".into(), aloft.into()));
+        }
+        for (degrees, words) in [
+            (3.6, "4\u{a0}°C"),
+            (-0.2, "0\u{a0}°C"),
+            (-7.5, "-8\u{a0}°C"),
+        ] {
+            let (text, more) = told(Some(degrees));
+            assert_eq!(text, format!("2,0\u{a0}m/s · {words}"));
+            assert_eq!(
+                more,
+                format!("{aloft} · Hace {words}: con frío la batería dura menos")
+            );
+        }
     }
 
     #[test]

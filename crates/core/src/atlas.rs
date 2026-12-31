@@ -1,8 +1,10 @@
 //! Explicit, bounded offline sheets. No online requests while browsing a map.
 pub mod cartography;
 pub mod dem;
+pub mod footprints;
 pub mod mosaic;
 pub mod packs;
+pub mod surfaces;
 pub mod vegetation;
 use futures::StreamExt as _;
 use serde::{Deserialize, Serialize};

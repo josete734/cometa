@@ -13,7 +13,7 @@ pub(crate) const ZONE: Zone = Zone {
 };
 
 /// The steps of the arrows, in seconds.
-const STEPS: [f64; 4] = [-10., -1., 1., 10.];
+const STEPS: [f64; 6] = [-10., -1., -0.1, 0.1, 1., 10.];
 
 /// Every turn. `watching`: the page shows the chosen flight.
 pub(super) fn tick(app: &mut CometaApp, watching: bool) {
@@ -62,6 +62,7 @@ fn film(app: &mut CometaApp) -> Value {
     let reading = player.reading(m, at).0.map(|s| {
         json!({
             "alt": s.altitude,
+            "datum": s.altitude.map(|_| crate::i18n::text(s.altitude_ref.label_es())),
             "speed": s.speed,
             "battery": s.battery,
             "sats": s.sats,
@@ -81,6 +82,7 @@ fn film(app: &mut CometaApp) -> Value {
         "length": review.duration_s,
         "playing": player.playing,
         "speed": player.speed(),
+        "repeat": player.repeat,
         "video": video,
         "why": player.error.as_deref().map(crate::i18n::t),
         "clip": track.map(|(n, _)| n),
@@ -115,6 +117,10 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             let to = args.num("to")?.clamp(0., length);
             player.seek(cursor, to);
         }
+        "film.loop" => {
+            player.repeat_range(cursor, length, args.num("from")?, args.num("to")?)?;
+        }
+        "film.unloop" => player.repeat = None,
         "film.step" => {
             let by = args.num("by")?;
             if !STEPS.contains(&by) {
@@ -131,7 +137,11 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             return Ok(Some(json!(to.is_some())));
         }
         "film.event" => {
-            let n = args.num("n")? as usize;
+            let index = args.num("n")?;
+            if index < 0. || index.fract() != 0. {
+                return Err("n".into());
+            }
+            let n = index as usize;
             let review = app.missions.review.as_ref();
             let at = review.and_then(|r| r.events().get(n)).ok_or("n")?.inspect();
             player.seek(cursor, at);
@@ -221,6 +231,32 @@ mod tests {
     }
 
     #[test]
+    fn playback_range_is_local_bounded_and_cancelled_when_seeking_outside() {
+        let mut app = isolated_app();
+        open(&mut app, flight(11));
+        tick(&mut app, true);
+        run(&mut app, "film.speed", json!({"x":0.25})).unwrap();
+        run(&mut app, "film.loop", json!({"from":2.25,"to":4.5})).unwrap();
+        for (from, to) in [(-1., 2.), (2., 2.8), (3., 1.), (3., 11.)] {
+            assert!(run(&mut app, "film.loop", json!({"from":from,"to":to})).is_err());
+        }
+        assert_eq!(film(&mut app)["repeat"], json!([2.25, 4.5]));
+        assert_eq!(app.missions.cursor_s, 2.25);
+        assert!(app.player.playing);
+        run(&mut app, "film.step", json!({"by":0.1})).unwrap();
+        assert_eq!(app.missions.cursor_s, 2.35);
+        assert!(!app.player.playing && app.player.repeat.is_some());
+        run(&mut app, "film.seek", json!({"to":4.5})).unwrap();
+        assert!(app.player.repeat.is_none());
+        run(&mut app, "film.loop", json!({"from":1.1,"to":2.1})).unwrap();
+        run(&mut app, "film.unloop", json!({})).unwrap();
+        assert!(app.player.playing && app.player.repeat.is_none());
+        run(&mut app, "film.loop", json!({"from":1.,"to":10.})).unwrap();
+        tick(&mut app, false);
+        assert!(app.player.repeat.is_none() && !app.player.playing);
+    }
+
+    #[test]
     fn playing_stops_at_the_end_starts_over_and_pauses_on_leaving_the_page() {
         let mut app = isolated_app();
         open(&mut app, flight(4));
@@ -279,6 +315,10 @@ mod tests {
         }
         open(&mut app, m);
         run(&mut app, "film.play", json!({"on": true})).unwrap();
+        for n in [-1., 0.5] {
+            assert!(run(&mut app, "film.event", json!({"n":n})).is_err());
+            assert!(app.player.playing);
+        }
         run(&mut app, "film.event", json!({"n": 0})).unwrap();
         assert!(!app.player.playing);
         assert_eq!(app.missions.cursor_s, 6.5);

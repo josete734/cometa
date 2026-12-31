@@ -8,7 +8,7 @@
 
 **Estació de terra de codi obert per a drons, a Windows i a Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -16,13 +16,13 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
-**2.3.1 per a Windows.** El comandament estàndard de la Legion Go utilitza XInput a la pantalla inicial i al simulador. Obre el Cometa amb les palanques centrades i prem **F5** per comprovar-ho. Les connexions de vol conserven el sistema de lectura anterior.
+**Cometa 2.3.2.** Practica el control del gas i la deriva del Meteor al simulador. A la Legion Go, comprova els controls amb **F5**. Amb ELRS, l’avís de moviment lateral és informatiu.
 
 **Novetats de la 2.3.0.** Un simulador amb pes, vent i xocs. Prem **F9** i ets a tres metres sobre un camp amb què pots xocar: el Neo s’inclina, deriva i necessita espai per frenar, el Meteor75 porta quatre motors propis, i hi ha reptes, un taller per volar sota sostre i una vista des de terra. [Tots els canvis](CHANGELOG.md#230--2026-12-26).
 
 ## Prova’l sense dron
 
-1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.3.1/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
+1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
 2. Obre el Cometa. A **Connexió**, tria **Simulador** i prem **Volar**. Funciona sense Internet.
 3. Pilota amb **WASD** i les fletxes, o amb un comandament. **F8** passa al visor a pantalla completa, **C** ensenya el dron des de terra, **Esc** posa la pausa i obre els reptes, i **F9** surt del simulador.
 
@@ -32,7 +32,7 @@ El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura
 - **Repassar vols.** Vídeo, mapa, gràfics, incidències i fotos van amb el mateix rellotge. [Revisar i exportar](docs/flight-review.md).
 - **Mapes.** Explorar, descarregar per fer-los servir sense connexió, planificar una ruta, comparar dues capes i mirar el bosc. [Guia de mapes](docs/mapas.md).
 - **Visió.** Models ONNX al teu equip per detectar fauna, persones o fum. És experimental. [Guia de visió](docs/vision.md).
-- **Entrenar.** Segueix-me, Vigilar, Cerca i Practica a mà funcionen només al simulador. [Guia d’Autopilot](docs/autopilot.md).
+- **Entrenar.** Practica Segueix-me, Vigilar, Cerca i el vol manual amb [Autopilot](docs/autopilot.md). La versió en desenvolupament afegeix òrbites i un laboratori per repetir ratxes, retards i pèrdues de referència. Practica amb el [Meteor75 simulat sobre carrers desats](docs/mapas.md#meteor75-en-una-calle-guardada) i [compara’n la resposta amb un registre Blackbox local](docs/banco-usb.md#comparar-registros-sin-placa).
 - **Preguntar, emetre i compartir.** Assistent, veu, emissió RTMP local i un tauler web de només lectura. [Emissió](docs/EMISION.md) · [Tauler web](docs/PANEL-WEB.md).
 
 ![Un vol obert per repassar-lo, amb el recorregut al mapa, les lectures i els gràfics al mateix instant](docs/img/app/flight-ca.webp)
@@ -56,9 +56,11 @@ La versió 2.3.0 no s’ha volat. S’ha provat en una Legion Go i en un Mac min
 | Equip o enllaç | Què s’ha provat |
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra: aparellament, Wi-Fi, vídeo, telemetria, fotos i enregistrament. Falta validar la resposta davant de fallades en vol. |
-| **Betaflight** (MSP), incloses les controladores BETAFPV compatibles | [Banc USB de només lectura](docs/banco-usb.md), amb dades enregistrades i una controladora simulada. No es pilota per MSP. |
+| **[Betaflight](https://betaflight.com/)** (MSP), incloses les controladores BETAFPV compatibles | Des de la 2.3.2, el [banc USB](docs/banco-usb.md) mesura el nivell en connectar la placa. Per calibrar calen dues confirmacions i una `BETAFPVG473` amb Betaflight 4.5.3 i MSP v2. Provat només en simulació. No es pilota per MSP. |
 | **MAVLink** (ArduPilot / PX4) i DroneBridge | Telemetria, control i pujada de missió per UDP, experimentals. Volat en simulació amb ArduCopter 4.7.3 i PX4 1.17 i 1.18. La tanca no es puja. Sense validar en vol. |
 | **ExpressLRS** (CRSF) | Enllaç sèrie experimental. Provat en banc sense hèlixs el 2026-12-18 amb un Micro TX 1 W de BetaFPV per USB i un Meteor75 Pro P1 (enllaç, telemetria i armat). Sense validar en vol. |
+
+Cometa és independent de Betaflight. [Avís de marca](THIRD-PARTY.md#betaflight).
 
 Abans de connectar un equip, llegeix l’[estat de cada connexió](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md) (en castellà).
 

@@ -28,6 +28,8 @@ const saved: Saved[] = [
     date: '2026-12-18',
     bytes: 38_400_000,
     bounds: box(0.02),
+    anchor: [HOME[0] + 0.001, HOME[1]],
+    near: has('long') ? 'Villanueva de la Sierra del Encinar' : 'El Encinar',
     away: '136 m',
   },
   {
@@ -40,7 +42,9 @@ const saved: Saved[] = [
     date: '2026-12-18',
     bytes: 4_100_000,
     bounds: box(0.1),
+    anchor: HOME,
     away: '1,2 km',
+    near: 'El Encinar',
   },
   {
     id: 'c',
@@ -52,11 +56,31 @@ const saved: Saved[] = [
     date: '2026-11-02',
     bytes: 213_000_000,
     bounds: box(4),
+    anchor: HOME,
     away: '60,4 km',
+    near: null,
   },
 ]
 
+if (has('lidar')) {
+  saved.unshift({
+    id: 'surface',
+    kind: 'surface',
+    layer: null,
+    zoom: null,
+    sheets: null,
+    metres: null,
+    date: '2026-12-18',
+    bytes: 190_000,
+    bounds: box(0.004),
+    anchor: HOME,
+    away: null,
+    near: 'El Encinar',
+  })
+}
+
 const library: Library = {
+  canRehearse: has('off'),
   places: [
     has('noplace')
       ? { id: 'drone', name: 'Dron', at: null, detail: 'Sin posición: conecta un dron con GPS' }
@@ -136,11 +160,12 @@ const here: Here | null = has('here')
 
 let choice: Choice = {
   reach: has('route') ? 'route' : has('spain') ? 'spain' : 'view',
+  center: has('centered') ? HOME : undefined,
   streets: true,
   aerial: true,
   topo: false,
   relief: true,
-  detail: 1,
+  detail: has('centered') ? 2 : 1,
   px: null,
   png: false,
   cell_m: null,
@@ -148,8 +173,13 @@ let choice: Choice = {
   street_zoom: null,
 }
 
+function sheet(choice: Choice) {
+  return choice.cell_m ?? [4000, 2000, 1000][choice.detail] ?? 2000
+}
+
 function download(): Download {
   const spain = choice.reach === 'spain'
+  const cell = sheet(choice)
   const whole = 'Para todo el país solo hay calles y caminos'
   const parts: Download['parts'] = [
     { part: 'streets', bytes: spain ? 213_000_000 : 3_200_000, have: false, why: null },
@@ -162,9 +192,14 @@ function download(): Download {
     },
     { part: 'relief', bytes: spain ? null : 0, have: !spain, why: spain ? whole : null },
   ]
+  if (choice.center && choice.reach === 'view' && cell >= 250 && cell <= 1000) {
+    const bytes = Math.round(1_200_000 * (cell / 1000) ** 2)
+    parts.push({ part: 'surface', bytes: has('lidar') ? 0 : bytes, have: has('lidar'), why: null })
+  }
   const total = parts.reduce((sum, p) => sum + (choice[p.part] ? (p.bytes ?? 0) : 0), 0)
   return {
     choice,
+    centered: choice.center ? { bounds: box(0.004 * (cell / 1000)), metres: Math.round(cell * 0.76) } : null,
     route: has('route') ? 12 : 0,
     corridor:
       choice.reach === 'route'
@@ -179,7 +214,7 @@ function download(): Download {
     total,
     free: has('nofit') ? 9_000_000 : 121_000_000_000,
     fits: !has('nofit'),
-    with: { streetZoom: spain ? 10 : 14, reliefZoom: 11, cell: 2000, px: 4096, metres: 0.37 },
+    with: { streetZoom: spain ? 10 : 14, reliefZoom: 11, cell, px: 4096, metres: 0.37 },
     job: has('downloading')
       ? { part: 'aerial', value: 0.43, bytes: 17_900_000, of: 41_600_000, stopping: false }
       : null,
@@ -280,6 +315,7 @@ const traffic: Traffic = has('traffic')
 /** What this page would receive from the core. */
 export const slices = {
   maps: library,
+  cameraPad: null,
   here,
   download: download(),
   airspace,
@@ -288,6 +324,28 @@ export const slices = {
 
 /** What a click would change in it. */
 export function answer(name: string, args: Record<string, unknown>): unknown {
+  if (name === 'maps.flyby') {
+    const zone = [...box(0.02).flat()]
+    const tiles = has('nodata')
+      ? []
+      : has('gaps')
+        ? [
+            [zone[0], zone[1], HOME[0] - 0.003, zone[3]],
+            [HOME[0] - 0.001, zone[1], zone[2], zone[3]],
+          ]
+        : [zone]
+    return {
+      revision: 1,
+      mode: has('mode1') ? 1 : 2,
+      streets: tiles,
+      buildings: tiles,
+      aerial: tiles,
+      canopy: tiles,
+      surfaces: has('lidar') ? tiles : [],
+      saver: has('saver'),
+      relief: tiles,
+    }
+  }
   if (name === 'maps.find')
     return String(args.q).toLowerCase().startsWith('mad')
       ? [
@@ -298,7 +356,19 @@ export function answer(name: string, args: Record<string, unknown>): unknown {
   if (name === 'maps.here')
     setSlice('here', args.at ? { ...(here as Here), at: args.at as [number, number] } : null)
   if (name === 'maps.choose') {
+    const old = choice
     choice = args.choice as Choice
+    const cell = sheet(choice)
+    if (
+      !choice.center ||
+      choice.reach !== 'view' ||
+      choice.center.some((n, i) => n !== old.center?.[i]) ||
+      cell !== sheet(old) ||
+      cell < 250 ||
+      cell > 1000 ||
+      (has('downloading') && !old.surface)
+    )
+      choice = { ...choice, surface: false }
     setSlice('download', download())
   }
   if (name === 'traffic.url' && !String(args.url).startsWith('http://') && args.url) return { refused: true }

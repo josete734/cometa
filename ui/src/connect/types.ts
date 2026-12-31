@@ -35,7 +35,7 @@ export interface Connect {
   steps: Step[]
   problem: Notice | null
   /** Other ways in when the usual one has failed. */
-  offers: { does: 'connect.repair' | 'connect.udp'; label: string }[]
+  offers: { does: 'connect.repair' | 'connect.udp' | 'connect.dismiss' | 'connect.release'; label: string }[]
   neo: { ssid: string; hasKey: boolean }
   fpv: {
     ports: Option<string>[]
@@ -47,6 +47,8 @@ export interface Connect {
     bauds: Option<string>[]
     /** The softer curve for ANGLE. Null while it cannot be chosen. */
     angle: boolean | null
+    soft: boolean | null
+    reach: [number, number] | null
     /** Roll and pitch at rest, to see that both sides agree on what is level. */
     level: [number, number] | null
   }

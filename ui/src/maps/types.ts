@@ -14,7 +14,7 @@ export interface Named {
 
 export interface Saved {
   id: string
-  kind: 'spain' | 'streets' | 'photo' | 'relief'
+  kind: 'spain' | 'streets' | 'photo' | 'relief' | 'surface'
   layer: 'aerial' | 'topo' | 'forest' | null
   zoom: number | null
   sheets: number | null
@@ -24,11 +24,16 @@ export interface Saved {
   date: string | null
   bytes: number
   bounds: [Place, Place]
-  /** From you to its middle, when your position is known. */
+  /** A point on a saved sheet, even in a ring-shaped collection. */
+  anchor: Place
+  /** Nearby town from the offline catalogue. The anchor stays authoritative. */
+  near: string | null
+  /** From you to the anchor, when your position is known. */
   away: string | null
 }
 
 export interface Library {
+  canRehearse: boolean
   places: Named[]
   /** `null` while the folder is being read. */
   saved: Saved[] | null
@@ -39,14 +44,17 @@ export interface Library {
 
 export type Found = { name: string } & ({ at: Place } | { bounds: [Place, Place] })
 
-export type Part = 'streets' | 'aerial' | 'topo' | 'relief'
+export type Part = 'streets' | 'aerial' | 'topo' | 'relief' | 'surface'
 
 export interface Choice {
   reach: 'view' | 'route' | 'spain'
+  center?: Place
   streets: boolean
   aerial: boolean
   topo: boolean
   relief: boolean
+  /** The 3D preset never opts in. Only offered for small pinned areas. */
+  surface?: boolean
   /** 0…2 */
   detail: number
   /** The rare ones: `null` is whatever the level of detail says. */
@@ -59,6 +67,7 @@ export interface Choice {
 
 export interface Download {
   choice: Choice
+  centered: { bounds: [Place, Place]; metres: number } | null
   /** Points of the route of the plan; under two there is no route. */
   route: number
   corridor: Place[]

@@ -1,7 +1,9 @@
-import { MEADOW_M, RELIEF_M } from './materials'
+import { BARK_M, MEADOW_M, RELIEF_M } from './materials'
 
 /** Half a portrait of a tree, in crown radii across and in heights up: a little air around it. */
 export const EDGE = [1.05, 0.53] as const
+/** Metres between the tufts of the tall grass. The short grass grows at 0.44 of that. */
+export const GRASS_STEP = 0.53
 
 /** The GLSL of El Encinar: a late afternoon over a holm oak wood. */
 
@@ -138,10 +140,10 @@ float canopy(vec2 en) {
 }
 `
 
-// In the pilot view project the four actual guards along the sun ray. Also
-// darken the surface nearest the aircraft, even when it is a wall in shadow.
+// Project the four actual guards along the sun ray. Also darken the surface
+// nearest the aircraft, even when it is a wall in shadow.
 export const AIRFRAME_SHADOW = `
-uniform vec4 u_aircraft; // centre, guard radius in metres. Zero radius in FPV.
+uniform vec4 u_aircraft; // centre, guard radius in metres
 uniform mat3 u_body;
 float aircraftShadow(vec3 p, vec3 n, float direct) {
   vec3 delta = u_aircraft.xyz - p;
@@ -151,21 +153,23 @@ float aircraftShadow(vec3 p, vec3 n, float direct) {
   float contact = exp(-above * 9.0) * (1.0 - smoothstep(radius, 3.2 * radius + 0.33 * above, length(delta - n * above)));
   float along = dot(delta, u_sun);
   vec3 ray = delta - u_sun * along;
-  float soft = 0.0018 + 0.009 * max(0.0, along);
+  // The sun is half a degree wide: 9 mm of penumbra for each metre of the way,
+  // and what is narrower than its penumbra never hides the whole sun.
+  float soft = 0.0018 + 0.0093 * max(0.0, along);
   float primary = 1.0;
   if (direct > 0.001 && along > 0.0 && length(ray) < 3.1 * radius + soft) {
     vec2 axle = radius < 0.025 ? vec2(0.0265) : vec2(0.0335, 0.033);
-    float hull = 1.0 - smoothstep(0.55 * radius, 1.35 * radius + soft, length(ray));
+    float hull = (1.0 - smoothstep(0.55 * radius, 1.35 * radius + soft, length(ray))) * min(1.0, pow(2.2 * radius / soft, 2.0));
     float duct = 0.0;
     for (int i = 0; i < 4; i++) {
       vec2 side = vec2(i < 2 ? 1.0 : -1.0, (i & 1) == 1 ? 1.0 : -1.0);
       vec3 rotor = delta + u_body * vec3(axle * side, 0.0);
       float d = length(rotor - u_sun * dot(rotor, u_sun));
-      float guard = 1.0 - smoothstep(0.002, 0.003 + soft, abs(d - radius * 0.88));
-      float disk = 1.0 - smoothstep(radius * 0.15, radius + soft, d);
+      float guard = (1.0 - smoothstep(0.002, 0.003 + soft, abs(d - radius * 0.88))) * min(1.0, 0.012 / soft);
+      float disk = (1.0 - smoothstep(radius * 0.15, radius + soft, d)) * min(1.0, 2.0 * radius / soft);
       duct = max(duct, 0.58 * disk + 0.61 * guard);
     }
-    primary -= min(1.0, 1.6 * direct) * exp(-along / 2.45) * min(0.78, max(hull, duct));
+    primary -= min(1.0, 1.6 * direct) * (1.0 - smoothstep(7.0, 14.0, above)) * min(0.78, max(hull, duct));
   }
   return primary * (1.0 - 0.63 * contact);
 }
@@ -206,14 +210,49 @@ void main() {
   color = vec4(screen(scene(dome(at))), 1.0);
 }`
 
-// Line surveyed on the bundled ortho through the first two oaks.
+// Line surveyed on the bundled ortho through the first two oaks: metres to its middle.
 // On both sides the tyre ruts fade into the original path.
 const TRACK = `
-float track(vec2 p) {
+// Low grass holds on between the wheels, and then beyond the edge.
+float verge(float road) {
+  return max(smoothstep(1.18, 2.1, road), 0.42 * (1.0 - smoothstep(0.22, 0.46, road)));
+}
+float lane(vec2 p) {
   float n = p.y;
-  float x = -15.1 - 0.279 * n + 2.27 * smoothstep(10.0, 35.0, n) - 4.3 * smoothstep(48.0, 68.0, n)
-    + 0.42 * sin(0.29 * n + 0.42);
-  return abs(p.x - x) + 8.0 * smoothstep(47.0, 60.0, abs(n - 19.0));
+  return p.x + 15.1 + 0.279 * n - 2.27 * smoothstep(10.0, 35.0, n) + 4.3 * smoothstep(48.0, 68.0, n)
+    - 0.42 * sin(0.29 * n + 0.42);
+}
+float track(vec2 p) {
+  return abs(lane(p)) + 8.0 * smoothstep(47.0, 60.0, abs(p.y - 19.0));
+}`
+
+// Where the grass of a grid grows and how tall, for the blades and for the shade at
+// their feet. It comes up in patches of a stride or two, and none on the mat.
+const TUFTS = `
+const float TALL = ${GRASS_STEP.toFixed(4)};
+// What is dark on the photo is a bush and its shadow: under the ones that stand here it
+// is shade, and without one, low growth. Never a hole.
+vec3 soil(vec3 mosaic) {
+  return linear(mix(mosaic, vec3(0.45, 0.46, 0.38), 0.62 * (1.0 - smoothstep(0.30, 0.47, mosaic.g))));
+}
+// How grass does at a point: how tall in that patch, a stride or two across, how likely to
+// take, and none on the mat or under the wheels.
+vec3 turf(vec2 en, float green, float road) {
+  float clump = vnoise(en * 0.62);
+  return vec3(0.54 + 0.83 * clump, 1.5 * clump + 0.64 * (1.0 - smoothstep(0.53, 0.75, green)) - 0.92,
+    smoothstep(2.31, 2.7, length(en)) * verge(road));
+}
+float cover(vec3 turf, float luck) {
+  float c = smoothstep(0.08, 0.48, 0.6 * luck + turf.y);
+  return c * step(0.3, c) * turf.z;
+}
+// The tuft of a cell: where it stands and its dice. Then, how tall it is.
+vec4 tuft(vec2 cell, float pace) {
+  vec2 dice = vec2(hash21(cell), hash21(cell + 17.0));
+  return vec4((cell + (dice - 0.5) * 0.76) * pace, dice);
+}
+float grown(vec2 cell, float pace, float dice, vec3 turf) {
+  return pace * (0.24 + 0.40 * dice * dice) * turf.x * cover(turf, hash21(cell + 8.0));
 }`
 
 const TERRAIN_VERT = `${HEAD}${GROUND}
@@ -232,19 +271,36 @@ void main() {
   gl_Position = u_vp * vec4(v_world, 1.0);
 }`
 
-const TERRAIN_FRAG = `${HEAD}${AIR}${WIND}${GROUND}${SUNLIGHT}${TRACK}${AIRFRAME_SHADOW}
+const TERRAIN_FRAG = `${HEAD}${AIR}${WIND}${GROUND}${SUNLIGHT}${TRACK}${TUFTS}${AIRFRAME_SHADOW}
 uniform sampler2D u_detail;
 uniform sampler2D u_meadow;
 uniform sampler2D u_relief;
-uniform vec3 u_straw; // mean of the meadow
+uniform vec4 u_straw; // mean of the meadow
 const float MEADOW_M = ${MEADOW_M.toFixed(2)};
 const float RELIEF_M = ${RELIEF_M.toFixed(2)};
 in vec3 v_world;
 in vec3 v_normal;
 out vec4 color;
 uniform vec3 u_eye;
-uniform vec3 u_drone;
 uniform vec3 u_walker; // east, north, present
+// What the hiker takes from the sun and from the sky. The outline is that of anybody
+// with a pack and a hat: which way they face and which foot goes ahead is not known here.
+vec2 walkerShadow(vec3 p) {
+  vec2 to = u_walker.xy - p.xy;
+  if (dot(to, to) > 16.0) return vec2(0.0);
+  float along = dot(to, u_sun.xy) / dot(u_sun.xy, u_sun.xy);
+  float up = p.z + along * u_sun.z - height(u_walker.xy);
+  float aside = length(to - along * u_sun.xy);
+  float edge = max(aside - 0.15 - 0.11 * smoothstep(0.70, 0.95, up) + 0.20 * smoothstep(1.36, 1.54, up), up - 1.6);
+  // The brim lies flat: along the ray of the sun it reaches as far up and down as this.
+  float brim = 0.16 * u_sun.z / length(u_sun.xy);
+  edge = min(edge, 0.16 * length(vec2(aside / 0.16, (up - 1.66) / brim)) - 0.16);
+  // The sun is half a degree wide, and the legs let part of it through as they swing.
+  float soft = 0.025 + 0.0047 * max(along, 0.0);
+  float body = (1.0 - smoothstep(-soft, soft, edge)) * smoothstep(-0.12, 0.03, up)
+    * mix(0.72, 1.0, smoothstep(0.35, 0.85, up));
+  return vec2(body, exp(-9.0 * dot(to, to)));
+}
 // Averaged over the pixel. At a grazing angle it is metres long, and a single
 // lookup would draw the gaps between the leaves as a comb.
 float sunlight(vec3 p) {
@@ -269,53 +325,71 @@ void main() {
   float dry = lie.a + roll.a - 1.0;
   float tussock = lie.b + 0.7 * (roll.b - 0.5);
   float which = smoothstep(0.42, 0.58, lie.a);
-  vec3 straw = mix(texture(u_meadow, en / MEADOW_M).rgb,
-    texture(u_meadow, mat2(0.47, -0.62, 0.62, 0.47) * en / MEADOW_M).rgb, which);
-  straw /= u_straw;
+  vec4 lying = mix(texture(u_meadow, en / MEADOW_M), texture(u_meadow, mat2(0.47, -0.62, 0.62, 0.47) * en / MEADOW_M), which);
+  vec3 straw = lying.rgb / u_straw.rgb;
   vec4 detail = texture(u_detail, en * vec2(0.185, -0.185)) - 0.5;
   vec4 fleck = texture(u_detail, mat2(0.52, 0.22, 0.22, -0.52) * en) - 0.5;
   float grit = detail.r * 0.61 + fleck.a * 0.47;
   float gravel = grit + detail.g * 1.48 + fleck.g * 1.16;
+  // Sand and chaff, for a lens at the height of a hand.
+  float near = 1.0 - smoothstep(0.0011, 0.0042, footprint);
+  if (near > 0.0) {
+    vec4 sand = textureLod(u_detail, en * vec2(2.9, -2.9), log2(max(1.0, footprint * 1485.0))) - 0.5;
+    grit += near * (0.50 * sand.r + 0.34 * sand.b);
+    gravel += near * (0.72 * sand.r + 1.5 * sand.g);
+  }
 
   // The photo says what grows where; the materials, what it looks like up close.
   // Beaten earth is the only thing on it brighter than straw.
   float bare = smoothstep(0.535, 0.70, mosaic.g + 0.10 * dry);
   float worn = smoothstep(0.52, 0.80, 0.5 + 0.55 * dry + 0.42 * (0.5 - tussock)) * (1.0 - bare);
   float road = track(en);
-  float rutDist = abs(road - 0.89 + 0.10 * (tussock - 0.5) + 0.12 * dry);
+  float wheel = road - 0.89 + 0.10 * (tussock - 0.5) + 0.12 * dry;
   float path = (1.0 - smoothstep(1.14, 2.20, road + 0.35 * lie.a)) * smoothstep(0.48, 0.71, mosaic.g);
-  float fine = 1.0 - smoothstep(0.06, 0.29, footprint);
-  float rut = (1.0 - smoothstep(0.07, 0.31 + footprint * 0.24, rutDist)) * (0.62 + 0.38 * fine);
-  float ridge = (1.0 - smoothstep(0.0, 0.06 + footprint, abs(rutDist - 0.21))) * fine;
-  float berm = 1.0 - smoothstep(0.12, 0.68, road);
+  // Tyres leave two shallow troughs of fine dust, with the gravel pushed to their
+  // sides. Between them the track keeps its stones and a little grass.
+  float rut = exp(-wheel * wheel * 34.0) * path;
+  float kerb = exp(-pow(abs(wheel) - 0.27, 2.0) * 160.0) * path;
+  float crest = (1.0 - smoothstep(0.10, 0.56, road)) * path;
 
-  // What is dark on the photo is a bush and its shadow: under the ones that
-  // stand here it is shade, and without one, low growth. Never a hole.
-  float scrub = 1.0 - smoothstep(0.30, 0.47, mosaic.g);
-  vec3 ground = linear(mix(mosaic, vec3(0.45, 0.46, 0.38), 0.62 * scrub));
-  vec3 pasture = ground * mix(vec3(1.24, 1.05, 0.70), vec3(1.02, 1.06, 0.62), smoothstep(0.02, 0.34, -dry));
+  vec3 ground = soil(mosaic);
+  vec3 pasture = ground * mix(vec3(1.14, 1.03, 0.83), vec3(1.03, 1.03, 0.76), smoothstep(0.02, 0.34, -dry));
   pasture *= mix(vec3(1.0), straw, 0.86) * (1.0 + 0.30 * dry + 0.62 * (tussock - 0.5)) * (1.0 + 0.55 * grit);
-  vec3 earth = ground * vec3(1.16, 0.99, 0.78) * max(0.2, 1.0 + 0.72 * gravel) * (1.0 + 0.16 * dry);
-  vec3 albedo = mix(pasture, earth, max(bare, 0.62 * worn));
-  albedo *= 1.0 + path * (0.062 - 0.47 * rut + 0.14 * ridge - 0.18 * berm);
+  gravel *= 1.0 - 0.62 * rut + 0.55 * kerb;
+  vec3 earth = ground * vec3(1.10, 0.99, 0.86) * max(0.2, 1.0 + 0.72 * gravel) * (1.0 + 0.16 * dry);
+  // Straw lies on the earth, so where both meet the earth shows through its gaps (Andersson, 2007).
+  float open = max(bare, 0.62 * worn) * (1.0 - 0.34 * crest);
+  open = clamp(open - 3.2 * open * (1.0 - open) * (lying.a - u_straw.a), 0.0, 1.0);
+  vec3 albedo = mix(pasture, earth, open);
+  albedo *= 1.0 - 0.17 * rut - 0.07 * kerb - 0.10 * crest;
   vec3 bumps = vec3((lie.xy - 0.5) * 2.1 + mat2(0.93, -0.37, 0.37, 0.93) * (roll.xy - 0.5) * 1.1, 0.0)
     * (1.0 - 0.72 * max(bare, path));
-  // Clumps cast a short, diffuse contact. Use exactly the same jittered cells
-  // as the tall grass and taper their contribution away with the mesh.
-  if (dist < 23.0 && length(en) > 2.3) {
-    vec2 cell = floor(en / 0.53 + 0.5);
-    vec2 jitter = vec2(hash21(cell), hash21(cell + 17.0)) - 0.5;
-    vec2 centre = (cell + jitter * 0.76) * 0.53;
-    vec2 q = en - centre + u_sun.xy * 0.055;
-    float coverAtRoot = smoothstep(0.08, 0.48, hash21(cell + 8.0) + vnoise(centre * 0.62) * 0.96 +
-          (1.0 - smoothstep(0.53, 0.75, mosaic.g)) * 0.64 - 0.69);
-    float shadow = exp(-dot(q, q) * 93.0) * coverAtRoot * (1.0 - smoothstep(15., 23., dist));
-    albedo *= 1.0 - 0.44 * shadow * smoothstep(1.18, 2.1, road);
+  // The walls of the troughs, 4 cm deep. The track runs a little west of north.
+  bumps.xy -= vec2(0.963, 0.269) * sign(lane(en)) * wheel * rut * 2.7;
+  // The low grass shades the ground it stands on, and every tuft its foot and, away
+  // from the sun, as far as it is tall.
+  float shaded = 0.0;
+  if (dist < 22.0) {
+    vec3 grass = turf(en, mosaic.g, road);
+    vec2 away = normalize(-u_sun.xy);
+    vec2 at = en / TALL - 0.17 * away;
+    vec2 cell = floor(at + 0.5);
+    vec4 root = tuft(cell, TALL);
+    float tall = grown(cell, TALL, root.w, grass);
+    vec2 q = en - root.xy;
+    q -= away * clamp(dot(q, away), 0.0, 0.8 * tall);
+    vec2 inside = abs(at - cell);
+    shaded = (1.0 - smoothstep(0.08, 0.42, length(q) / max(tall, 0.01)))
+      * step(0.01, tall) * (1.0 - smoothstep(0.40, 0.5, max(inside.x, inside.y)))
+      * (1.0 - smoothstep(14.0, 22.0, dist)) * (1.0 - smoothstep(0.62, 0.90, -ray.z / dist));
+    shaded = max(shaded, 0.45 * cover(grass, 0.5) * (1.0 - smoothstep(5.0, 9.0, dist)));
   }
 
   // The take-off pad, 2.3 m, as the core draws it.
   float home = length(en);
-  if (home < 2.3) {
+  // The wind has blown straw over its hem, which stands a finger off the ground.
+  float hem = home - 2.27 + 0.09 * max(0.0, lying.a - 0.5);
+  if (hem < 0.12) {
     vec2 a = abs(en);
     float h = min(max(abs(a.x - 0.675) - 0.125, a.y - 1.0), max(a.x - 0.8, a.y - 0.12));
     float edge = min(abs(home - 1.95) - 0.1, h);
@@ -343,7 +417,8 @@ void main() {
       float d = length(vec2(home - 2.19, fold));
       if (d < 0.027) pad = d < 0.014 ? vec3(0.028) : vec3(0.53, 0.36, 0.16);
     }
-    albedo = mix(albedo, pad, 1.0 - smoothstep(2.22, 2.30, home));
+    albedo *= 1.0 - 0.55 * exp(-34.0 * max(hem, 0.0));
+    albedo = mix(albedo, pad, 1.0 - smoothstep(-0.6 * footprint - 0.001, 0.6 * footprint + 0.001, hem));
   }
 
   // On the mat there are no tussocks.
@@ -356,6 +431,10 @@ void main() {
     vec2 gaps = en + breeze(en) * (0.016 * sin(u_time * 2.23 - en.x * 1.4));
     sun += (1.0 - sun) * shade * 0.51 * smoothstep(0.52, 0.92, vnoise(gaps * 3.8));
   }
+  vec2 hiker = u_walker.z > 0.5 ? walkerShadow(v_world) : vec2(0.0);
+  // The blades of the fringe do not know about it and stay sunlit: under them, a lighter shadow.
+  hiker.x *= 1.0 - 0.3 * (1.0 - smoothstep(6.9, 10.3, dist)) * (1.0 - smoothstep(0.32, 0.64, -ray.z / dist));
+  sun *= 1.0 - hiker.x;
   // Straight down the sun every blade hides its own shadow: the bright patch
   // that follows the shadow of a drone.
   float behind = max(dot(ray / dist, -u_sun), 0.0);
@@ -363,29 +442,7 @@ void main() {
       + SUNSHINE * sun * (1.0 - 0.23 * shade) * (0.94 + 0.30 * pow(behind, 14.0)))
     * (1.0 - 0.94 * contact);
 
-  // The drone's shadow along the sun's ray: the higher, the wider and fainter.
-  float agl = max(u_drone.z - v_world.z, 0.0);
-  if (u_aircraft.w > 0.0) {
-    light *= aircraftShadow(v_world, n, sun);
-  } else if (agl < 24.0) {
-    vec2 under = u_drone.xy - u_sun.xy * (agl / max(u_sun.z, 0.25));
-    vec2 delta = abs(en - under);
-    float soft = 0.009 + 0.041 * agl;
-    float hull = length(delta * vec2(0.94, 1.21));
-    float rotors = length(delta - 0.052);
-    float body = 1.0 - smoothstep(0.028, 0.045 + soft, hull);
-    float props = 1.0 - smoothstep(0.022, 0.038 + soft, rotors);
-    float dark = (0.1 + 0.75 * sun) * exp(-agl / 4.5) * max(body, 0.85 * props);
-    light *= 1.0 - dark;
-  }
-  if (u_walker.z > 0.5) {
-    vec2 away = normalize(-u_sun.xy);
-    vec2 to = en - u_walker.xy;
-    float along = dot(to, away);
-    float across = dot(to, vec2(-away.y, away.x));
-    float d = length(vec2((along - 0.55) / 0.95, across / 0.30));
-    light *= 1.0 - 0.5 * (1.0 - smoothstep(0.55, 1.15, d));
-  }
+  light *= aircraftShadow(v_world, n, sun) * (1.0 - 0.42 * shaded) * (1.0 - 0.3 * hiker.y);
   color = vec4(screen(fogged(albedo * light, v_world - u_eye)), 1.0);
 }`
 
@@ -437,7 +494,7 @@ out vec3 v_grown;
 out vec2 v_leaf;
 flat out float v_part;
 out float v_open;
-flat out float v_tone;
+flat out vec3 v_tone;
 void main() {
   mat2 turn;
   v_world = place(turn);
@@ -457,8 +514,9 @@ void main() {
   int spray = gl_VertexID >> 2;
   int quarter = u_sheet.x + (spray + int(i_shape.w * 47.0)) % u_sheet.y;
   v_leaf = (vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1) + vec2(quarter & 1, quarter >> 1)) * 0.5;
-  // No two trees are the same green, and no two sprays catch the same light.
-  v_tone = (0.84 + 0.32 * fract(i_shape.w * 25.71)) * (0.84 + 0.32 * fract(float(spray) * 0.618));
+  // No two trees are the same green, and in each the young sprays are paler and yellower.
+  v_tone = (0.84 + 0.32 * fract(i_shape.w * 25.71))
+    * mix(vec3(0.82, 0.86, 0.92), vec3(1.22, 1.14, 0.90), fract(float(spray) * 0.618));
   gl_Position = u_vp * vec4(v_world, 1.0);
 }`
 
@@ -470,30 +528,23 @@ in vec3 v_grown;
 in vec2 v_leaf;
 flat in float v_part;
 in float v_open;
-flat in float v_tone;
+flat in vec3 v_tone;
 uniform vec3 u_heart;
-uniform sampler2D u_detail;
+uniform sampler2D u_bark;
 uniform sampler2D u_leaves;
+const float BARK_M = ${BARK_M.toFixed(2)};
 // Reflectance of bark, of a leaf or of the shade between two, and the relief of
 // the bark. The gaps between leaves come out of the coverage.
 vec4 surface(vec3 eye, inout float coverage) {
   float footprint = max(length(dFdx(v_world)), length(dFdy(v_world)));
   if (v_part < 0.5) {
-    // Grey bark with split ridges, light lichen and darker, twisted fissures.
-    float ring = dot(v_world.xy, vec2(0.68, 0.81));
-    vec2 uv = vec2(ring + vnoise(v_world.xy * 5.0 + v_world.z * 0.58) * 0.072, v_world.z);
-    float furrow = vnoise(uv * vec2(19.0, 3.7));
-    float crack = vnoise(vec2(dot(v_world.xy, vec2(51.0, -41.0)) + furrow, v_world.z * 6.0));
-    float lichen = smoothstep(0.72, 0.96, vnoise(uv * vec2(4.5, 3.1)) + crack * 0.11);
-    float hair = vnoise(v_world.xy * vec2(117.0, 73.0) + v_world.z * 11.0 + crack) - 0.5;
-    float grit = texture(u_detail, vec2(uv.x * 0.35, uv.y * 0.094)).a - 0.5;
-    grit += 0.82 * hair * (1.0 - smoothstep(0.005, 0.028, footprint));
-    float ridges = smoothstep(0.11, 0.37, furrow * 0.6 + crack * 0.4);
-    // Small plates with a dark crack around each, until they are finer than a pixel.
-    float plate = abs(vnoise(uv * vec2(41.0, 13.0) + 1.3 * crack) - 0.5) + abs(vnoise(uv.yx * vec2(17.0, 29.0) + 1.9 * furrow) - 0.5);
-    float split = mix(0.80, 0.30 + 0.70 * smoothstep(0.03, 0.26, plate), 1.0 - smoothstep(0.006, 0.030, footprint));
-    vec3 wood = mix(vec3(0.355, 0.315, 0.268), vec3(0.45, 0.445, 0.40), lichen);
-    return vec4(linear(wood) * mix(0.2, 1.0, ridges) * split * (0.56 + 0.5 * furrow + 0.5 * crack + 0.68 * grit), crack - 0.5 + 0.8 * (split - 0.8));
+    // Bark from the two sides that face each stretch of trunk, with paler lichen in patches.
+    vec2 side = abs(v_normal.xy);
+    float wood = mix(texture(u_bark, v_world.xz / BARK_M).r, texture(u_bark, v_world.yz / BARK_M + 0.37).r,
+      smoothstep(0.4, 0.6, side.x / (side.x + side.y + 1e-4)));
+    float patches = vnoise(vec2(dot(v_world.xy, vec2(2.3, 2.7)), v_world.z * 2.4));
+    vec3 tint = mix(vec3(0.395, 0.355, 0.31), vec3(0.47, 0.465, 0.42), smoothstep(0.5, 0.85, patches));
+    return vec4(linear(tint) * wood * 1.6, 1.5 * (wood - 0.6));
   }
   if (v_part > 1.5) {
     vec4 spray = texture(u_leaves, v_leaf);
@@ -515,7 +566,8 @@ vec4 surface(vec3 eye, inout float coverage) {
 const SHINE = `
 float facing(vec3 n) { return clamp(0.22 + 0.78 * dot(n, u_sun), 0.0, 1.0); }
 vec3 shine(vec3 n, float direct, float open) {
-  vec3 ambient = mix(vec3(0.185, 0.165, 0.125), vec3(0.36, 0.45, 0.60), 0.5 + 0.5 * n.z);
+  // What reaches the inside of a crown has been through other leaves: it is no longer blue.
+  vec3 ambient = mix(vec3(0.185, 0.165, 0.125), vec3(0.36, 0.45, 0.60) * mix(vec3(1.06, 1.0, 0.70), vec3(1.0), open), 0.5 + 0.5 * n.z);
   return ambient * open + SUNSHINE * 1.42 * direct * (0.35 + 0.65 * open);
 }
 `
@@ -633,86 +685,159 @@ void main() {
   if (v_part > 1.5 && (length(v_corner) > 0.73 || vnoise(v_world.xy * 2.5 + v_world.z) < 0.32)) discard;
 }`
 
-// Two intersecting sprays per tuft, plus a denser, shorter layer near the pilot.
-const GRASS_VERT = `${HEAD}${AIR}${WIND}${GROUND}${SUNLIGHT}${TRACK}
+// Three sprays around each tuft, plus a denser, shorter layer near the pilot.
+const GRASS_VERT = `${HEAD}${AIR}${WIND}${GROUND}${SUNLIGHT}${TRACK}${TUFTS}
 uniform mat4 u_vp;
 uniform vec3 u_eye;
 uniform vec3 u_drone;
 uniform vec2 u_origin;
 uniform float u_step;
 uniform int u_side;
-out vec3 v_col;
+out vec3 v_light;
+out vec3 v_soil;
 out vec2 v_uv;
 void main() {
   vec2 cell = u_origin + (vec2(gl_InstanceID % u_side, gl_InstanceID / u_side) - float(u_side) * 0.5) * u_step;
   vec2 seed = floor(cell / u_step + 0.5);
-  float a = hash21(seed);
-  float b = hash21(seed + 17.0);
-  vec2 en = cell + (vec2(a, b) - 0.5) * u_step * 0.76;
+  vec4 root = tuft(seed, u_step);
+  vec2 en = root.xy;
+  float a = root.z;
   float z = height(en);
-  vec3 ground = photo(en);
   float dist = length(vec3(en, z) - u_eye);
   float reach = float(u_side) * 0.49 * u_step;
-  float clump = vnoise(en * 0.62);
-  float density = 1.0 - smoothstep(0.53, 0.75, ground.g);
-  float grow = (1.0 - smoothstep(reach * 0.67, reach, dist))
-    * smoothstep(2.31, 2.7, length(en))
-    * smoothstep(1.18, 2.1, track(en))
-    * smoothstep(0.08, 0.48, hash21(seed + 8.0) + clump * 0.96 + density * 0.64 - 0.69);
-  int blade = gl_VertexID / 6;
-  int corner = int[6](0, 1, 2, 2, 1, 3)[gl_VertexID % 6];
-  vec2 q = vec2(corner & 1, (corner >> 1) & 1);
-  float turn = a * 6.28 + float(blade) * 1.57;
+  // Most of them are behind the lens, too far or have not come up: leave those out early.
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (dist > reach || (u_vp * vec4(en, z, 1.0)).w < -1.0) return;
+  vec3 ground = photo(en);
+  float full = grown(seed, u_step, root.w, turf(en, ground.g, track(en)));
+  if (full <= 0.0) return;
+  int blade = gl_VertexID >> 2;
+  vec2 q = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1);
+  float turn = a * 6.28 + float(blade) * 2.094;
   vec2 side = vec2(cos(turn), sin(turn));
-  float kind = floor(hash21(seed + 2.53) * 4.0);
-  // From straight above two crossed sheets are a cross, and the ground already shows the grass.
-  grow *= 1.0 - smoothstep(0.80, 0.97, (u_eye.z - z) / dist);
-  float tall = u_step * (0.24 + 0.40 * b * b) * grow * (0.54 + 0.83 * clump) * (kind == 2.0 ? 1.35 : 1.0);
-  vec3 p = vec3(en + side * (q.x - 0.5) * tall * 2.1, z + tall * (q.y - 0.05));
+  // The short layer is a fringe: its sheets are wider than their cell and stand around
+  // it, so they join up in a carpet instead of showing one by one.
+  bool low = u_step < 0.4;
+  float kind = low ? 0.0 : 1.0 + floor(hash21(seed + 2.53) * 3.0);
+  if (low && fract(a * 7.0 + float(blade) * 0.37) < 0.5) q.x = 1.0 - q.x;
+  // From straight above upright sheets are a star, and on edge a stroke. The ground already
+  // shows the grass.
+  vec3 look = (vec3(en, z) - u_eye) / dist;
+  float tall = full * (1.0 - smoothstep(reach * 0.67, reach, dist))
+    * (1.0 - (low ? smoothstep(0.32, 0.64, -look.z) : smoothstep(0.62, 0.90, -look.z)))
+    * smoothstep(0.06, 0.26, abs(dot(look.xy, vec2(-side.y, side.x))))
+    * (kind == 2.0 ? 1.35 : 1.0);
+  float wide = low ? min(1.55 * u_step, 4.5 * tall) : (1.5 + 0.7 * a) * tall;
+  float apart = low ? 0.27 * u_step : 0.10 * tall;
+  vec3 p = vec3(en + side * (q.x - 0.5) * wide + vec2(-side.y, side.x) * apart, z + tall * (q.y - 0.05));
   // Match the simulated WSW gusts. Local wind also bends the tallest stems.
-  float wave = sin(3.13 * u_time - dot(en, vec2(1.12, 0.43)) + clump);
+  // It has laid them down for months, each in its own way.
+  vec2 lean = vec2(0.13, 0.05) + 0.45 * (vec2(hash21(seed + 3.1), hash21(seed + 5.7)) - 0.5);
+  float wave = sin(3.13 * u_time - dot(en, vec2(1.12, 0.43)) + a);
   vec2 gust = breeze(en) * (0.067 + 0.041 * wave);
   vec2 delta = en - u_drone.xy;
   float wash = 1.0 - smoothstep(0.07, 0.72, length(vec3(delta, 0.72 * (u_drone.z - z))));
-  p.xy += q.y * tall * (gust + wash * delta * 2.6);
+  p.xy += q.y * tall * (lean + gust + wash * delta * 2.6);
   p.z -= q.y * tall * wash * 0.45;
   v_uv = (vec2(q.x, 1.0 - q.y) * 0.98 + vec2(kind + 0.01, 0.01)) * vec2(0.25, 1.0);
-  float sun = u_sun.z * lit(vec3(en, z + 0.12), 0.0014);
-  float shade = canopy(en);
-  vec3 light = SKYLIGHT * (1.0 - 0.56 * shade) + SUNSHINE * 0.92 * sun;
-  // The foot of a tuft takes the light of the ground it grows from.
-  v_col = light * (0.62 + 0.62 * q.y) * (0.82 + 0.38 * a);
+  // Upright blades take the sun from the side, and glow against it (Sousa, 2007).
+  float through = pow(max(dot(look, u_sun), 0.0), 4.0);
+  // They also get back what the sunlit ground around them returns.
+  v_light = (SKYLIGHT + vec3(0.13, 0.10, 0.06)) * (1.0 - 0.5 * canopy(en))
+    + SUNSHINE * (0.70 + 0.85 * through) * lit(p + vec3(0.0, 0.0, 0.04), 0.0014);
+  // The foot of a tuft is in the shade of its own blades.
+  v_light *= (0.82 + 0.36 * a) * mix(low ? 0.74 : 0.46, 1.16, q.y);
+  v_soil = soil(ground) * vec3(1.13, 1.04, 0.80);
   gl_Position = u_vp * vec4(p, 1.0);
 }`
 const GRASS_FRAG = `${HEAD}${AIR}
 uniform sampler2D u_sprays;
-in vec3 v_col;
+in vec3 v_light;
+in vec3 v_soil;
 in vec2 v_uv;
 out vec4 color;
 void main() {
   vec4 blade = texture(u_sprays, v_uv);
   if (blade.a < 0.08) discard;
-  vec3 rgb = linear(blade.rgb / blade.a) * v_col;
-  color = vec4(screen(rgb), smoothstep(0.08, 0.84, blade.a));
+  // As dry as the pasture around it: the sheet only says how each blade differs from the rest.
+  vec3 rgb = v_soil * (0.12 + 0.88 * linear(blade.rgb / blade.a) / vec3(0.42, 0.32, 0.15));
+  color = vec4(screen(rgb * v_light), smoothstep(0.08, 0.76, blade.a));
 }`
 
-const WALKER_VERT = `${HEAD}
+// The hiker. What walker.ts packs in three numbers comes apart here.
+const WALKER_VERT = `${HEAD}${AIR}
 layout(location = 0) in vec3 a_pos;
-layout(location = 1) in vec3 a_col;
+layout(location = 1) in vec3 a_look; // tint and open sky; normal and sun; place on the body and stuff
 uniform mat4 u_vp;
-out vec3 v_col;
 out vec3 v_world;
+out vec3 v_normal;
+out vec3 v_tint;
+out vec3 v_cloth;
+out vec2 v_open; // to the sky and to the sun, past the rest of the body
+flat out vec2 v_feel; // how deep it creases and how much it shines
+vec4 digits(float n, float base) {
+  vec4 d = floor(n / vec4(1.0, base, base * base, base * base * base));
+  return d - base * floor(d / base);
+}
+const vec2 FEEL[6] = vec2[](vec2(1.0, 0.03), vec2(1.0, 0.09), vec2(0.4, 0.07), vec2(0.0, 0.12), vec2(0.25, 0.09), vec2(0.0, 0.9));
 void main() {
-  v_col = a_col;
+  vec4 tint = digits(a_look.x, 64.0) / 63.0;
+  vec4 facing = digits(a_look.y, 512.0);
+  vec4 cloth = digits(a_look.z, 128.0);
+  vec2 e = facing.xy / 255.5 - 1.0;
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  float under = max(-n.z, 0.0);
+  n.xy -= vec2(n.x < 0.0 ? -under : under, n.y < 0.0 ? -under : under);
+  v_normal = n;
+  v_tint = linear(tint.rgb);
+  v_open = vec2(tint.a, facing.z / 63.0);
+  v_cloth = cloth.xyz / vec3(127.0, 127.0, 63.5);
+  v_feel = FEEL[int(cloth.w)];
   v_world = a_pos;
   gl_Position = u_vp * vec4(a_pos, 1.0);
 }`
-const WALKER_FRAG = `${HEAD}${AIR}
-in vec3 v_col;
+const WALKER_FRAG = `${HEAD}${AIR}${SUNLIGHT}
 in vec3 v_world;
+in vec3 v_normal;
+in vec3 v_tint;
+in vec3 v_cloth;
+in vec2 v_open;
+flat in vec2 v_feel;
 uniform vec3 u_eye;
 out vec4 color;
-void main() { color = vec4(screen(fogged(linear(v_col) * 1.15, v_world - u_eye)), 1.0); }`
+void main() {
+  vec3 n = normalize(v_normal);
+  vec3 eye = normalize(u_eye - v_world);
+  vec3 dx = dFdx(v_world);
+  vec3 dy = dFdy(v_world);
+  float footprint = max(length(dx), length(dy));
+  // Cloth hangs in long folds and bunches up at the ankles, the knees, and the waist and
+  // elbows. The folds fade before they get thinner than a pixel.
+  vec3 p = v_cloth;
+  vec3 joint = exp(vec3(-200.0, -140.0, -90.0) * pow(p.z - vec3(0.17, 0.52, 1.10), vec3(2.0)));
+  vec2 folds = vec2(vnoise(vec2(p.x + 0.7 * p.y, p.z * 0.45 + p.y * 0.3) * 17.0),
+    vnoise(vec2((p.y - 0.6 * p.x) * 12.0, p.z * 31.0 + p.x * 17.0)));
+  folds = 1.08 - sqrt(pow(2.0 * folds - 1.0, vec2(2.0)) + 0.03);
+  float crumpled = v_feel.x * (1.0 - smoothstep(0.007, 0.03, footprint));
+  float bunched = 0.25 + joint.x + joint.y + joint.z;
+  float crease = crumpled * dot(folds, vec2(0.0065, 0.0045 * bunched));
+  vec3 rx = cross(dy, n);
+  vec3 ry = cross(n, dx);
+  float area = dot(dx, rx);
+  n = normalize(abs(area) * n - sign(area) * (dFdx(crease) * rx + dFdy(crease) * ry));
+  float sun = max(dot(n, u_sun), 0.0) * v_open.y * lit(v_world + 0.03 * n, 0.002);
+  // Half of what is around is sky and the other half, straw in the same light.
+  float shade = canopy(v_world.xy);
+  vec3 sky = SKYLIGHT * (1.0 - 0.48 * shade);
+  vec3 straw = vec3(0.36, 0.28, 0.16) * (sky + 0.72 * SUNSHINE * (1.0 - 0.8 * shade));
+  // Less of both gets to the bottom of a fold.
+  float open = v_open.x * (1.0 - crumpled * (0.34 - 0.26 * folds.x - 0.26 * min(bunched, 1.0) * (folds.y - 0.3)));
+  vec3 light = mix(straw, 1.25 * sky, 0.5 + 0.5 * n.z) * open + SUNSHINE * sun * mix(1.0, open / v_open.x, 0.5);
+  float glint = pow(max(dot(reflect(-eye, n), u_sun), 0.0), 18.0) * sun;
+  float rim = pow(1.0 - max(dot(n, eye), 0.0), 4.0) * v_open.x;
+  vec3 col = v_tint * light + v_feel.y * (SUNSHINE * glint + 0.8 * sky * rim);
+  color = vec4(screen(fogged(col, v_world - u_eye)), 1.0);
+}`
 
 // What the glass and the chip of a small camera do to the light. Positions are in
 // halves of the width of the picture, from its centre.

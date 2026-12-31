@@ -391,11 +391,41 @@ impl Sim {
         self.rest_on_guards(h);
     }
 
+    /// Near level, a quad resting on its guards cannot bank freely. Model
+    /// small deflections as damped springs. These effective stiffnesses are
+    /// rough fits from quiet, low-power differential RPM and accelerometer
+    /// changes. They are not measurements of frame or motor stiffness.
+    pub(super) fn supported_rates(&mut self, h: f64, lift: f64) {
+        let load = (1. - lift).max(0.);
+        if load <= 0. || self.pitch.abs().max(self.roll.abs()) > 10. {
+            return;
+        }
+        // The support can only push upwards. Limit its moment to the
+        // normal load acting at one arm. No reaction once airborne.
+        for (i, (angle, k)) in [(self.pitch, 3500.0_f64), (self.roll, 11500.)]
+            .into_iter()
+            .enumerate()
+        {
+            let rate = self.omega[i].to_degrees();
+            let reaction = -k * angle - 2. * k.sqrt() * rate;
+            let limit = load * super::motors::moment_per_g(i);
+            self.omega[i] += (h * reaction.clamp(-limit, limit)).to_radians();
+        }
+    }
+
     /// Without the thrust to carry it, a whoop tips back onto its four guards.
     fn rest_on_guards(&mut self, dt: f64) {
         if !self.profile.is_whoop()
             || self.motors.lift() >= 1.0
             || quat_rot(self.quat, [0., 0., 1.])[2] <= 0.4
+        {
+            return;
+        }
+        // The receiver model already integrates the restoring moment
+        // through its measured rates. Do not silently rotate it again.
+        if self.profile == super::SimProfile::MeteorElrs
+            && !self.workshop
+            && self.pitch.abs().max(self.roll.abs()) <= 10.
         {
             return;
         }

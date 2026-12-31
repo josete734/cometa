@@ -108,13 +108,27 @@ Cerrar o desconectar Cometa con el dron en vuelo también pide confirmación. **
 
 Se vuela con mando. No hay despegue, aterrizaje ni vuelta automáticos, ni actúan la geocerca, el aterrizaje por batería o la comprobación de GPS.
 
+**Comprobación sin radio en la Legion Go original con Windows.** Usa solo el mando integrado con la configuración estándar. Quita la batería del dron, desconecta la radio y abre **Ajustes › Mando › Comprobar › Probar alabeo** desde Inicio. Deja las palancas quietas 3 segundos. En modo 2 baja la izquierda del todo y suéltala sin tocar la derecha. Después sigue las indicaciones para soltar la derecha desde ambos lados y dejar que vuelva sola.
+
+La [prueba de alabeo](uso.md#mando) avisa si el mando supera la zona muerta configurada en reposo, al bajar el gas o al rebotar al otro lado del centro. Si aparece un aviso, repite la prueba y aclara el origen antes de continuar. La prueba no aprende correcciones ni comprueba el enlace, el failsafe o la aptitud para volar.
+
+**Antes de activar el control en ANGLE**, deja el dron quieto y nivelado. El lector estándar de la Legion añade una comprobación solo para nuevas solicitudes de armado si la controladora indica `STAB*` o `ANGL*`. Cometa exige al menos 8 observaciones de actitud durante 2 segundos o más, sin pausas superiores a 400 ms. Tanto el alabeo como el cabeceo deben estar a menos de 1° de la horizontal. En cada eje la diferencia entre el máximo y el mínimo no puede superar 0,5°.
+
+Son límites conservadores de Cometa. Una lectura estable no verifica la horizontalidad física del plano de los motores. Si la inclinación llega a 1°, revisa el apoyo y el nivel en el [banco USB](banco-usb.md) sin hélices ni batería. Esta comprobación no corta el control activo ni vuelve a solicitar el armado automáticamente.
+
 1. Gas abajo del todo, resto centrado y botones sueltos. Pulsa **Activar control** y confirma. Puede arrancar los motores.
 2. Cuando la controladora confirme el armado, en modo Acro, Angle, Horizon o Air (solo Angle si activaste **Respuesta progresiva en ANGLE**), centra las dos palancas y pulsa **Iniciar subida**. El gas sigue al mínimo.
 3. Palanca de gas arriba: sube hasta 20 puntos por segundo. Abajo: baja hasta 35. En el centro conserva el gas, **no la altura**.
-4. Palanca abajo del todo: gas al mínimo, bloqueado hasta que centres y pulses **Iniciar subida**. El botón **Gas mínimo** (**L** o mantener **F**) solo actúa con la palanca ya abajo, lo demás centrado y sin botones pulsados. **El gas mínimo no desarma.**
+4. En la Legion Go original con mando estándar y lector XInput, la bajada es progresiva incluso a fondo. Si sueltas antes de llegar al mínimo, se conserva el gas que queda. Si mantienes la palanca a fondo hasta cero, el gas se bloquea hasta que centres y pulses **Iniciar subida**. Con otros lectores, bajar a fondo sigue cortando de inmediato. El diálogo de activación identifica la bajada progresiva. El botón **Gas mínimo** (**L** o mantener **F**) solo actúa con la palanca ya abajo, lo demás centrado y sin botones pulsados. **El gas mínimo no desarma.**
 5. **LB + RB durante 0,3 s desarma, también en vuelo: el dron cae.** El botón **Desarmar** pide confirmación.
 
-Si se pierde el mando, Cometa desarma sin preguntar: en vuelo, el dron cae. Si se pierde el enlace, avisa de que no llega telemetría: actúa el failsafe de tu receptor y controladora, que se configura en Betaflight. Los botones **B**, **Y** y **Vista** del mando no hacen nada con ELRS ni con MAVLink.
+**Desarma en cuanto aterrices.** Con AIRMODE la placa sigue corrigiendo con el gas al mínimo: los motores pueden empujar contra el suelo y gastar mucho. Si Cometa mide ahí 10 A o más en una batería 1S, rechaza el siguiente armado hasta que [revises los motores](uso.md#batería-consumo-y-temperatura).
+
+**El gas no mide la altura.** En la Legion, mantener la palanca abajo a fondo puede llevar el gas del 35 % a cero en un segundo. El dron puede caer. Al soltar la palanca derecha en modo 2, ANGLE intenta nivelar el dron. No mantiene la posición y puede seguir desplazándose por inercia. **Respuesta progresiva en ANGLE** puede aumentar la respuesta cerca del tope de la palanca. No activa el autonivel.
+
+Si se desvía solo, interrumpe las pruebas de vuelo. Con el dron desarmado y sin hélices, verifica en Betaflight los canales centrados de alabeo y cabeceo, el modo activo y la actitud en una superficie nivelada. Comprueba también el montaje de la controladora, los motores y las hélices antes de plantear otra prueba. No apliques compensación lateral sin medir el origen.
+
+Si se pierde el mando, Cometa desarma sin preguntar: en vuelo, el dron cae. Si se pierde el enlace, avisa de que no llega telemetría: actúa el failsafe de tu receptor y controladora, que se configura en Betaflight. Si se cuelga Cometa entera con el dron armado, el corte tarda. Con los valores de fábrica de ExpressLRS 4 y Betaflight 4.5, el dron repite la última orden, gas incluido, algo más de 1 s. Después centra los ejes y baja el gas al mínimo, y a unos 2,5 s desarma y cae. Son tiempos sacados de su código, sin medir. Si solo se congela la ventana, el mando sigue llevando el dron y **LB + RB** desarma. Los botones **B**, **Y** y **Vista** del mando no hacen nada con ELRS ni con MAVLink.
 
 ## MAVLink: quién lleva el dron
 

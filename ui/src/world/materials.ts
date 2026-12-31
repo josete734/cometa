@@ -68,102 +68,260 @@ export function groundDetail(side = 512) {
 /** Metres covered by one tile of each ground texture. The shader divides by them. */
 export const MEADOW_M = 2.9
 export const RELIEF_M = 11.7
+export const BARK_M = 0.8
 
 /**
- * Dry pasture seen from above: tussocks that lie over each other, darker between
- * them, on sandy soil full of broken straw. Drawn from dark underneath to light on
- * top, it needs no lamp of its own, and its smaller copies average to plain straw.
+ * Dry pasture seen from above, a millimetre and a half to the texel: sandy soil, broken
+ * straw and swaths that the wind has laid down. Alpha is how high each thing lies, and
+ * whatever is higher towards the sun shades it. Its smaller copies average to plain straw.
  */
 export function meadow(side = 2048) {
   const rand = dice(5021)
-  const [sheet, ctx] = canvas(side, side)
-  const k = side / 1024
-  ctx.fillStyle = 'hsl(33,25%,37%)'
-  ctx.fillRect(0, 0, side, side)
-  /** Whatever crosses an edge comes in through the opposite one. */
-  const tiled = (x: number, y: number, r: number, paint: (x: number, y: number) => void) => {
-    for (const dx of [-side, 0, side]) {
-      for (const dy of [-side, 0, side]) {
-        const [u, v] = [x + dx, y + dy]
-        if (u > -r && u < side + r && v > -r && v < side + r) paint(u, v)
+  const data = new Uint8Array(side * side * 4)
+  // Whatever crosses an edge comes in through the opposite one: the side is a power of two.
+  const wrap = side - 1
+  for (let i = 0, bits = 1; i < data.length; i += 4) {
+    // The same dice in whole numbers: four million throws.
+    bits = (Math.imul(bits, 1664525) + 1013904223) | 0
+    const grain = bits >>> 24
+    data[i] = 108 + 0.155 * grain
+    data[i + 1] = 93 + 0.134 * grain
+    data[i + 2] = 75 + 0.107 * grain
+    data[i + 3] = 0.12 * grain
+  }
+  /** Covers part of a texel, unless something higher is already there. */
+  const paint = (at: number, cover: number, r: number, g: number, b: number, high: number) => {
+    if ((data[at + 3] as number) > high) return
+    const rest = 1 - cover
+    data[at] = (data[at] as number) * rest + r * cover
+    data[at + 1] = (data[at + 1] as number) * rest + g * cover
+    data[at + 2] = (data[at + 2] as number) * rest + b * cover
+    if (cover > 0.5) data[at + 3] = high
+  }
+  /** A shallow bow that thins out towards the tip. `low` is the height of its ends and `high` that of its middle. */
+  const straw = (
+    turn: number,
+    long: number,
+    wide: number,
+    low: number,
+    high: number,
+    light: number,
+    warm: number,
+  ) => {
+    const x = rand() * side
+    const y = rand() * side
+    lay(x, y, turn, long, wide, low, high, light, warm)
+  }
+  const lay = (
+    x: number,
+    y: number,
+    turn: number,
+    long: number,
+    wide: number,
+    low: number,
+    high: number,
+    light: number,
+    warm: number,
+  ) => {
+    const dx = Math.cos(turn) * long
+    const dy = Math.sin(turn) * long
+    const lying = Math.abs(dx) > Math.abs(dy)
+    const run = lying ? dx : dy
+    const rise = lying ? dy : dx
+    const bow = (rand() - 0.5) * 0.3 * long
+    const [r, g, b] = [200 * light, (188 - 12 * warm) * light, (160 - 42 * warm) * light]
+    const n = Math.ceil(Math.abs(run)) || 1
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      const arch = 4 * t * (1 - t)
+      const middle = (lying ? y : x) + rise * t + bow * arch
+      const along = Math.floor((lying ? x : y) + run * t) & wrap
+      const half = 0.5 * wide * (1 - 0.6 * t)
+      const top = low + (high - low) * arch
+      const end = middle + half + 0.5
+      for (let p = Math.ceil(middle - half - 0.5); p < end; p++) {
+        const at = 4 * (lying ? (p & wrap) * side + along : along * side + (p & wrap))
+        paint(at, Math.min(1, half + 0.5 - Math.abs(p - middle)), r, g, b, top)
       }
     }
   }
-  for (let i = 0; i < 2600; i++) {
-    const r = (0.8 + 4.4 * rand() ** 4) * k
-    const tint = `hsl(${28 + 14 * rand()},${10 + 16 * rand()}%,${30 + 36 * rand()}%)`
-    const turn = rand() * 3.14
-    tiled(rand() * side, rand() * side, r + 2, (x, y) => {
-      ctx.fillStyle = 'hsla(28,30%,14%,0.5)'
-      ctx.beginPath()
-      ctx.ellipse(x - 0.2 * r, y + 0.5 * r, r, r * 0.8, turn, 0, 7)
-      ctx.fill()
-      ctx.fillStyle = tint
-      ctx.beginPath()
-      ctx.ellipse(x, y, r, r * 0.72, turn, 0, 7)
-      ctx.fill()
-    })
-  }
-  // Strokes of one colour go to the canvas together: thousands of them, one call.
-  const pens = new Map<string, Path2D>()
-  const stroke = (x: number, y: number, turn: number, n: number, bow: number, pen: string) => {
-    const [c, s] = [Math.cos(turn), Math.sin(turn)]
-    const path = pens.get(pen) ?? new Path2D()
-    pens.set(pen, path)
-    path.moveTo(x, y)
-    path.quadraticCurveTo(x + c * n * 0.55 - s * bow, y + s * n * 0.55 + c * bow, x + c * n, y + s * n)
-  }
-  const ink = () => {
-    for (const [pen, path] of pens) {
-      const [width, tint] = pen.split('|') as [string, string]
-      ctx.lineWidth = Number(width) * k
-      ctx.strokeStyle = tint
-      ctx.stroke(path)
+  const many = (side / 2048) ** 2
+  for (let i = 0; i < 4200 * many; i++) {
+    // Pebbles, brighter on the side of the sun.
+    const [x, y, r, flat, tone] = [
+      rand() * side,
+      rand() * side,
+      1 + 7 * rand() ** 5,
+      0.55 + 0.4 * rand(),
+      0.8 + 0.4 * rand(),
+    ]
+    for (let j = Math.floor(-r); j <= r; j++) {
+      for (let k = Math.floor(-r); k <= r; k++) {
+        const d = Math.sqrt((k / r) ** 2 + (j / (r * flat)) ** 2)
+        const light = tone * (1 - (0.28 * j) / r)
+        if (d < 1)
+          paint(
+            4 * (((y + j) & wrap) * side + ((x + k) & wrap)),
+            Math.min(1, (1 - d) * r),
+            146 * light,
+            136 * light,
+            121 * light,
+            60 - 28 * d,
+          )
+      }
     }
-    pens.clear()
   }
-  for (let i = 0; i < 9000; i++) {
-    const n = (3 + 17 * rand() ** 2) * k
-    const light = 22 + 6 * Math.floor(8 * rand())
-    const [turn, bow] = [rand() * 6.28, (rand() - 0.5) * 0.3 * n]
-    tiled(rand() * side, rand() * side, n, (x, y) => stroke(x, y, turn, n, bow, `0.9|hsl(38,24%,${light}%)`))
+  // Broken straw all over, then swaths and clumps, then what the wind left on top.
+  for (let i = 0; i < 52000 * many; i++) {
+    straw(
+      6.28 * rand(),
+      6 + 40 * rand() ** 2,
+      0.7 + 0.8 * rand(),
+      24,
+      34 + 60 * rand(),
+      0.55 + 0.5 * rand(),
+      rand(),
+    )
   }
-  ink()
-  for (let i = 0; i < 980; i++) {
-    // The wind has laid most of the pasture down the same way.
-    const lean = 0.35 + (rand() - 0.5) * 1.5
-    const size = (0.5 + 0.85 * rand()) * k
-    const fresh = rand() < 0.11
-    const pale = rand()
-    const blades: [number, number, number, number, string][] = []
-    for (let j = 0; j < 36; j++) {
-      const layer = j / 36
-      const turn = lean + (rand() + rand() + rand() - 1.5) * 1.9 * (1 - 0.35 * layer)
-      const light = 19 + 34 * layer ** 0.8 + 11 * pale + 12 * rand()
-      const tint = fresh
-        ? `hsl(${62 + 18 * rand()},${18 + 14 * rand()}%,${light * 0.68}%)`
-        : `hsl(${35 + 11 * rand()},${26 + 18 * rand()}%,${light}%)`
-      blades.push([
+  for (let i = 0; i < 960 * many; i++) {
+    const [x, y, age, size] = [rand() * side, rand() * side, rand(), 0.55 + 0.65 * rand()]
+    const [lean, clump, green] = [0.4 + (rand() + rand() - 1) * 1.7, i % 4 === 0, rand() < 0.05]
+    const tuft = rand() < (clump ? 0.15 : 0.3)
+    // A clump is a hand or two across, and shades the ground north of it.
+    const r = clump ? Math.round(80 * size) : -1
+    for (let j = -r; j <= r; j++) {
+      const row = ((y + j + 0.6 * r) & wrap) * side
+      for (let k = -r; k <= r; k++) {
+        const left = 1 - 0.29 * (1 - (j * j + k * k) / (r * r))
+        if (left >= 1) continue
+        const at = 4 * (row + ((x + k - 0.2 * r) & wrap))
+        data[at] = (data[at] as number) * left
+        data[at + 1] = (data[at + 1] as number) * left
+        data[at + 2] = (data[at + 2] as number) * left
+      }
+    }
+    for (let j = clump ? 84 : 26; j > 0; j--) {
+      const off = 6.28 * rand()
+      const out = (clump ? 58 : tuft ? 12 : 46) * size * Math.sqrt(rand())
+      const turn = tuft ? off + 0.5 * Math.sin(lean - off) : lean + (rand() + rand() + rand() - 1.5) * 1.6
+      const light = 0.6 + 0.28 * age + 0.3 * rand()
+      lay(
+        x + out * Math.cos(off),
+        y + out * Math.sin(off),
         turn,
-        (22 + 46 * rand()) * size,
-        (rand() - 0.5) * 20 * size,
-        rand(),
-        `${0.7 + 0.8 * rand()}|${tint}`,
-      ])
+        (22 + 80 * rand()) * size,
+        0.8 + 1.1 * rand(),
+        40 + 50 * rand(),
+        80 + 120 * rand(),
+        green ? 0.7 * light : light,
+        green ? 1.4 : 0.3 + 0.7 * rand(),
+      )
     }
-    tiled(rand() * side, rand() * side, 80 * size, (x, y) => {
-      ctx.fillStyle = 'hsla(30,32%,12%,0.3)'
-      ctx.beginPath()
-      ctx.arc(x, y, 17 * size, 0, 7)
-      ctx.fill()
-      for (const [turn, n, bow, off, pen] of blades) {
-        const from = 9 * size * off
-        stroke(x + from * Math.cos(turn * 3), y + from * Math.sin(turn * 3), turn, n, bow, pen)
-      }
-      ink()
-    })
   }
-  return sheet
+  for (let i = 0; i < 3000 * many; i++) {
+    straw(
+      6.28 * rand(),
+      26 + 90 * rand(),
+      0.8 + 0.9 * rand(),
+      110,
+      150 + 105 * rand(),
+      0.86 + 0.2 * rand(),
+      0.7 * rand(),
+    )
+  }
+  // Rows go north, and the sun is in the south, a little to the east.
+  for (let y = 0; y < side; y++) {
+    const near = ((y - 3) & wrap) * side
+    const far = ((y - 7) & wrap) * side
+    for (let x = 0; x < side; x++) {
+      const at = 4 * (y * side + x)
+      const own = data[at + 3] as number
+      const close = (data[4 * (near + ((x + 1) & wrap)) + 3] as number) - own - 16
+      const away = (data[4 * (far + ((x + 3) & wrap)) + 3] as number) - own - 40
+      const light = 1 - 0.0024 * (Math.max(close, 0) + Math.max(away, 0))
+      if (light === 1) continue
+      const left = Math.max(light, 0.5)
+      data[at] = (data[at] as number) * left
+      data[at + 1] = (data[at + 1] as number) * left
+      data[at + 2] = (data[at + 2] as number) * left
+    }
+  }
+  return data
+}
+
+/** Seamless noise around zero: as many cells to a side as it is told, and then octaves twice as fine. */
+function fractal(rand: () => number, side: number, cells: number, octaves: number, fall: number) {
+  const sum = new Float32Array(side * side)
+  for (let o = 0, n = cells, a = 1; o < octaves; o++, n *= 2, a *= fall) {
+    const grid = Float32Array.from({ length: n * n }, rand)
+    const at = (i: number, j: number) => grid[(j % n) * n + (i % n)] as number
+    for (let y = 0; y < side; y++) {
+      const v = (y * n) / side
+      const j = Math.floor(v)
+      const fy = v - j
+      const sy = fy * fy * (3 - 2 * fy)
+      for (let x = 0; x < side; x++) {
+        const u = (x * n) / side
+        const i = Math.floor(u)
+        const fx = u - i
+        const sx = fx * fx * (3 - 2 * fx)
+        const top = at(i, j) + (at(i + 1, j) - at(i, j)) * sx
+        const low = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * sx
+        sum[y * side + x] = (sum[y * side + x] as number) + a * (top + (low - top) * sy - 0.5)
+      }
+    }
+  }
+  return sum
+}
+
+/**
+ * Holm oak bark: rough plates a finger wide and longer than that up the trunk, with dark
+ * cracks between them and their upper edges in the light. Rows go up. One channel, seamless.
+ */
+export function bark(side = 512) {
+  const rand = dice(417)
+  const [across, up] = [54, 17]
+  // Where each plate is, and how light.
+  const plates = Float32Array.from({ length: 3 * across * up }, rand)
+  const rough = fractal(rand, side, 6, 7, 0.72)
+  const high = new Float32Array(side * side)
+  const tone = new Float32Array(side * side)
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const bent = rough[y * side + x] as number
+      const u = (across * x) / side + 0.95 * bent
+      const v = (up * y) / side - 0.45 * bent
+      const i = Math.floor(u)
+      const j = Math.floor(v)
+      let first = 9
+      let second = 9
+      for (let b = j - 1; b <= j + 1; b++) {
+        for (let a = i - 1; a <= i + 1; a++) {
+          const k = 3 * (((b + up) % up) * across + ((a + across) % across))
+          const d = (a + (plates[k] as number) - u) ** 2 + (b + (plates[k + 1] as number) - v) ** 2
+          if (d < first) {
+            second = first
+            first = d
+            tone[y * side + x] = 0.78 + 0.34 * (plates[k + 2] as number)
+          } else if (d < second) second = d
+        }
+      }
+      const edge = Math.min(1, (Math.sqrt(second) - Math.sqrt(first)) / 0.34)
+      high[y * side + x] = edge * (2 - edge) + 0.95 * bent
+    }
+  }
+  const data = new Uint8Array(side * side)
+  for (let y = 0; y < side; y++) {
+    const above = ((y + 1) % side) * side
+    const below = ((y - 1 + side) % side) * side
+    for (let x = 0; x < side; x++) {
+      const at = y * side + x
+      const lit = 1 + 0.9 * ((high[below + x] as number) - (high[above + x] as number))
+      const light = (tone[at] as number) * lit * (0.2 + 0.55 * (high[at] as number))
+      data[at] = 255 * Math.max(0.04, Math.min(1, light))
+    }
+  }
+  return data
 }
 
 /**
@@ -172,31 +330,8 @@ export function meadow(side = 2048) {
  */
 export function relief(side = 512) {
   const rand = dice(88)
-  const fractal = (cells: number, octaves: number, fall: number) => {
-    const sum = new Float32Array(side * side)
-    for (let o = 0, n = cells, a = 1; o < octaves; o++, n *= 2, a *= fall) {
-      const grid = Float32Array.from({ length: n * n }, rand)
-      const at = (i: number, j: number) => grid[(j % n) * n + (i % n)] as number
-      for (let y = 0; y < side; y++) {
-        const v = (y * n) / side
-        const j = Math.floor(v)
-        const fy = v - j
-        const sy = fy * fy * (3 - 2 * fy)
-        for (let x = 0; x < side; x++) {
-          const u = (x * n) / side
-          const i = Math.floor(u)
-          const fx = u - i
-          const sx = fx * fx * (3 - 2 * fx)
-          const top = at(i, j) + (at(i + 1, j) - at(i, j)) * sx
-          const low = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * sx
-          sum[y * side + x] = (sum[y * side + x] as number) + a * (top + (low - top) * sy - 0.5)
-        }
-      }
-    }
-    return sum
-  }
-  const height = fractal(5, 6, 0.62)
-  const dry = fractal(2, 5, 0.6)
+  const height = fractal(rand, side, 5, 6, 0.62)
+  const dry = fractal(rand, side, 2, 5, 0.6)
   const data = new Uint8Array(side * side * 4)
   const byte = (v: number) => Math.max(0, Math.min(255, Math.round(127.5 + 127.5 * v)))
   const h = (x: number, y: number) => height[((y + side) % side) * side + ((x + side) % side)] as number
@@ -213,40 +348,61 @@ export function relief(side = 512) {
 }
 
 /**
- * Four tufts seen from the side: two of laid straw, one of thin wild oats and one
- * still green at the foot. The same small sheet serves every blade on screen,
- * with no files and no work per frame.
+ * Dry grass seen from the side: a low fringe as wide as its quarter, a tuft of fescue, one
+ * of thin wild oats and one still green at the foot. The same small sheet serves every
+ * blade on screen, with no files and no work per frame.
  */
 export function grassAtlas() {
   const rand = dice(703)
-  const size = 256
+  const size = 512
+  const straw = (light: number, warm: number) =>
+    `rgb(${206 * light},${(192 - 14 * warm) * light},${(150 - 34 * warm) * light})`
   const [sheet, ctx] = canvas(size * 4, size)
-  ctx.lineCap = 'round'
   for (let kind = 0; kind < 4; kind++) {
+    const low = kind === 0
     const oats = kind === 2
     ctx.setTransform(1, 0, 0, 1, kind * size, 0)
-    // The stalks meet below ground so there is no straight edge above it.
-    const many = oats ? 46 : 120
+    const many = low ? 116 : oats ? 46 : 130
     for (let i = 0; i < many; i++) {
       const front = i / many
-      const start = 128 + (rand() + rand() - 1) * 84
-      const lean = (rand() + rand() - 1) * 92 + 10
-      const x = Math.max(6, Math.min(250, start + lean))
-      const y = oats ? 14 + 110 * rand() : 40 + Math.abs(x - 128) * 0.62 + 120 * rand() ** 1.4
-      const green = kind === 3 ? rand() < 0.55 : rand() < 0.08
-      const light = 30 + 30 * front + 13 * rand()
-      ctx.strokeStyle = green
-        ? `hsl(${64 + rand() * 20},${17 + rand() * 13}%,${light * 0.7}%)`
-        : `hsl(${36 + rand() * 10},${25 + rand() * 18}%,${light}%)`
-      ctx.lineWidth = oats ? 1 + 0.7 * rand() : 1.1 + 1.7 * rand()
+      // They fan out from a round foot: seen from above, the blades behind start higher.
+      const foot = low ? 20 + 472 * rand() : 256 + (rand() + rand() - 1) * (oats ? 90 : 84)
+      const ground = size - (1 - front) * (low ? 90 : 34) * rand()
+      const lean = (rand() + rand() - 1) * (low ? 95 : oats ? 150 : 260) + (low ? 0 : 0.9 * (foot - 256))
+      const x = Math.max(10, Math.min(size - 10, foot + lean))
+      const tall = oats ? 260 + 220 * rand() : low ? 90 + 400 * rand() ** 2.2 : 120 + 370 * rand() ** 1.5
+      // A long blade bends over under its own weight.
+      const droop = oats ? 0 : rand() ** 2 * Math.abs(lean) * 0.7
+      const wide = oats ? 2.2 : 2.6 + 2.8 * rand()
+      const fresh = rand() < (kind === 3 ? 0.4 : 0.03)
+      // Scaled, not whitened: a lighter blade keeps the colour of straw.
+      const light = 0.62 + 0.24 * front + 0.24 * rand()
+      const warm = rand()
+      const dead = straw(light, warm)
+      const tint = ctx.createLinearGradient(0, ground, 0, size - tall)
+      tint.addColorStop(0, fresh ? `rgb(${124 * light},${132 * light},${82 * light})` : dead)
+      tint.addColorStop(fresh ? 0.75 : 0, dead)
+      ctx.fillStyle = tint
       ctx.beginPath()
-      ctx.moveTo(start, 256)
-      ctx.quadraticCurveTo(start + lean * 0.22, y + (256 - y) * 0.34, x, y)
-      ctx.stroke()
-      if (oats || rand() < 0.07) {
-        for (let j = 0; j < 5; j++) {
-          const drop = 6 + 6 * j
-          leaf(ctx, x - lean * 0.05 * j, y + drop, 1.1 + (j % 2 ? 1.1 : 0) + 0.3 * rand(), 7, 0.24, '#cdb98a')
+      ctx.moveTo(foot - wide / 2, ground)
+      const [bx, by] = [foot + lean * 0.3, size - tall - droop]
+      ctx.quadraticCurveTo(bx - wide * 0.4, by, x, size - tall + droop)
+      ctx.quadraticCurveTo(bx + wide * 0.4, by, foot + wide / 2, ground)
+      ctx.fill()
+      if (oats) {
+        // Husks hang from the last hand of the stem.
+        for (let j = 0; j < 6; j++) {
+          const down = (0.05 + 0.055 * j) * tall
+          const side = j % 2 ? 1 : -1
+          leaf(
+            ctx,
+            x - (lean * 1.4 * down) / tall + side * (3 + 5 * rand()),
+            size - tall + down,
+            1.57 - side * 0.35,
+            9 + 5 * rand(),
+            0.17,
+            straw(0.92 + 0.14 * rand(), 0.4),
+          )
         }
       }
     }
@@ -303,8 +459,8 @@ export function crownSprays() {
       // The leaves of a holm oak are glossy above and grey felt underneath.
       const glint = layer === 2 && roll() < 0.2
       const tint = glint
-        ? hsl(84, 10, 40 + 14 * roll())
-        : hsl((shrub ? 66 : 80) + 26 * roll(), (shrub ? 22 : 17) + 10 * roll(), light)
+        ? hsl(82, 8, 40 + 14 * roll())
+        : hsl((shrub ? 62 : 72) + 26 * roll(), (shrub ? 17 : 12) + 9 * roll(), light)
       leaf(ctx, x0 + x, y0 + y, turn, n, shrub ? 0.2 : 0.29, tint)
     }
     // Shaded leaves behind, sunlit ones in front: the depth of a spray is painted in.
@@ -333,7 +489,7 @@ export function crownSprays() {
                 ctx.moveTo(cx, cy)
                 ctx.lineTo(cx + Math.cos(turn) * n, cy + Math.sin(turn) * n)
                 ctx.lineWidth = 1.5
-                ctx.strokeStyle = hsl(74 + 22 * rand(), 21 + 12 * rand(), 12 + 8 * layer + 11 * rand())
+                ctx.strokeStyle = hsl(72 + 22 * rand(), 17 + 11 * rand(), 12 + 8 * layer + 11 * rand())
                 ctx.stroke()
               }
             }

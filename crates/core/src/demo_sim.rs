@@ -20,8 +20,11 @@ use crate::flight::{GimbalPos, CH_CENTER, CH_MAX, NEUTRAL_STICKS};
 use crate::session::Snapshot;
 use crate::video::{RgbFrame, VideoWorker};
 
+mod brake;
 mod contact;
+pub mod hover;
 mod motors;
+pub mod urban;
 use contact::Contacts;
 use motors::Motors;
 
@@ -32,7 +35,7 @@ pub(crate) const M_PER_DEG: f64 = 111_320.0;
 const MAX_SPEED: f64 = 6.0;
 const MAX_CLIMB: f64 = 2.0;
 const MAX_SINK: f64 = 2.0;
-const SPORT_SPEED: f64 = 8.0;
+pub(crate) const SPORT_SPEED: f64 = 8.0;
 pub(crate) const SPEED_PER_CHANNEL: f64 = MAX_SPEED / 0.6;
 pub(crate) const CLIMB_PER_CHANNEL: f64 = MAX_CLIMB / 0.7;
 const MAX_YAW: f64 = 130.0;
@@ -48,6 +51,9 @@ const ENDURANCE_S: f64 = 18.0 * 60.0;
 const G: f64 = 9.81;
 /// Mean wind from the WSW (blowing towards the ENE) at ~3 m/s.
 const WIND: [f64; 2] = [2.82, 1.03];
+const DOWNWIND: (f64, f64) = (0.940, 0.342);
+/// The strongest gust a rehearsal may add to it, in m/s.
+pub const GUST_MAX: f64 = 10.0;
 /// Rotor guards represented by a sphere for contacts with obstacles.
 pub const DRONE_R: f64 = 0.08;
 const WHOOP_R: f64 = 0.064;
@@ -150,7 +156,37 @@ pub fn lookup_throttle_rc(u: f64, thr_mid: f64, thr_expo: f64) -> f64 {
     curved.clamp(0.0, 1.0)
 }
 
-fn throttle_stick_for(throttle: f64) -> f64 {
+// Betaflight 4.5.3, legacy CRSF, min_check 1050, thr_mid 45, thr_expo 50.
+// Match fc/rc.c integer truncation, including the negative half of the curve.
+// These constants only describe the practice aircraft.
+fn meteor_command(channel: u16) -> f64 {
+    fn point(i: i32) -> i32 {
+        let d = 10 * i - 45;
+        let side = if d < 0 { 45 } else { 55 };
+        450 + d * (50 + 50 * d * d / (side * side)) / 10
+    }
+    let us = (f32::from(channel) * 0.624_771_2 + 881.) as i32;
+    let t = (us.clamp(1050, 2000) - 1050) * 1000 / 950;
+    let i = t / 100;
+    let base = point(i);
+    f64::from(base + t % 100 * (point(i + 1) - base) / 100) / 1000.
+}
+
+fn processed_gas(level: f64) -> f64 {
+    meteor_command(crate::crsf::axis_to_channel(2. * level - 1.))
+}
+
+// Recorded post-curve values can fall between attainable CRSF steps. Only
+// the offline instrument rig interpolates, never the pilot's controls.
+fn recorded_gas(level: f64) -> f64 {
+    let ch = 172. + level * 1640.;
+    let lo = ch.floor() as u16;
+    let a = meteor_command(lo);
+    a + ch.fract() * (meteor_command(lo + 1) - a)
+}
+
+// Scored workshop exercises are tuned for continuous input, without a receiver.
+fn workshop_stick_for(throttle: f64) -> f64 {
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..28 {
         let mid = (lo + hi) / 2.;
@@ -161,6 +197,23 @@ fn throttle_stick_for(throttle: f64) -> f64 {
         }
     }
     (lo + hi) / 2.
+}
+
+fn throttle_stick_for(throttle: f64) -> f64 {
+    if !(throttle > 0. && throttle < 1.) {
+        return throttle;
+    }
+    let (mut lo, mut hi) = (172, 1812);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if meteor_command(mid) < throttle {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let a = meteor_command(lo);
+    (f64::from(lo - 172) + (throttle - a) / (meteor_command(hi) - a)) / 1640.
 }
 
 /// Unit wander of a hover (east, north, up; yaw), a pure function of time.
@@ -280,6 +333,8 @@ pub struct SimInput {
     pub channels: [u16; 4],
     /// Gain already applied to the pilot's channels. Scripted inputs keep the default.
     gain: f64,
+    /// Oriented gas before the deadzone. None rejects an invalid raw sample.
+    meteor_stick: Option<f64>,
 }
 
 impl SimInput {
@@ -296,6 +351,7 @@ impl SimInput {
             gimbal: gimbal.clamp(-1.0, 1.0),
             channels,
             gain: 0.6,
+            meteor_stick: Some(n(channels[2])),
         }
     }
 
@@ -317,6 +373,7 @@ impl SimInput {
             gimbal: gimbal.clamp(-1.0, 1.0),
             channels,
             gain: 0.6,
+            meteor_stick: valid_axes(axes).then_some(axes[2]),
         }
     }
 
@@ -329,6 +386,10 @@ impl SimInput {
             .iter()
             .any(|v| v.abs() > 0.05)
     }
+}
+
+fn valid_axes(axes: [f64; 4]) -> bool {
+    axes.into_iter().all(|v| (-1.0..=1.0).contains(&v))
 }
 
 /// More than half of pitch or roll takes the aircraft back from «return home».
@@ -393,24 +454,22 @@ pub fn meteor_input(
 ) -> SimInput {
     use crate::drivers::crsf::{pilot_axes, throttle_input};
     let [roll, pitch, gas, yaw] = pilot_axes(raw, mode, invert, deadzone, gain, expo, angle_curve);
-    let throttle = if gas <= -0.95 || !gas.is_finite() {
-        -1.
-    } else {
-        throttle_input(gas, deadzone)
-    };
-    SimInput::from_axes(
-        [
-            meteor_axis(roll),
-            meteor_axis(pitch),
-            throttle,
-            meteor_axis(yaw),
-        ],
-        0.,
-    )
+    SimInput {
+        meteor_stick: valid_axes(raw).then_some(gas),
+        ..SimInput::from_axes(
+            [
+                meteor_axis(roll),
+                meteor_axis(pitch),
+                throttle_input(gas, deadzone),
+                meteor_axis(yaw),
+            ],
+            0.,
+        )
+    }
 }
 
 /// The pilot's settings that shape the flight (same clamps as the engine).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimConfig {
     pub gain: f64,
     pub batt_land_soc: u8,
@@ -542,6 +601,8 @@ pub struct Sim {
     /// Start the HUD at the same place as the camera, even before the first input.
     at_start: bool,
     outdoor_wind: bool,
+    /// Extra wind of a rehearsal copy, in m/s along the mean wind.
+    gust: f64,
     wind_estimate: Option<[f64; 2]>,
     /// Time and fraction of the breeze screened by the local trees.
     wind_shadow: Option<(f64, f64)>,
@@ -560,10 +621,16 @@ pub struct Sim {
     /// Body angular velocity `[wx_pitch, wy_roll, wz_yaw]` in rad/s (whoop).
     omega: [f64; 3],
     motors: Motors,
+    /// End of a single simulator-only braking pulse, in simulation time.
+    brake_until: f64,
+    hover: Option<hover::Hover>,
     meteor_level: f64,
+    /// Post-curve demand in the map and instrument rig (both Angle and Acro).
+    map_gas: Option<f64>,
     meteor_locked: bool,
     pub meteor_wind: bool,
     pub meteor_angle_curve: bool,
+    pub meteor_soft_gas: bool,
     /// Fixed upward camera tilt in degrees for whoop profiles (default 25°).
     whoop_cam_tilt_deg: f64,
     /// Horizontal FOV in degrees for whoop profiles (default 115°).
@@ -629,6 +696,7 @@ impl Sim {
             contacts: Contacts::default(),
             at_start: false,
             outdoor_wind: true,
+            gust: 0.0,
             wind_estimate: None,
             wind_shadow: None,
             hold: None,
@@ -642,11 +710,15 @@ impl Sim {
                 osd.map_or(0.0, |o| o.roll),
             ),
             omega: [0.0; 3],
-            motors: Motors::new(100., false),
+            motors: Motors::new(100., false, motors::Drive::Trainer),
+            brake_until: 0.,
+            hover: None,
             meteor_level: 0.,
+            map_gas: None,
             meteor_locked: true,
             meteor_wind: false,
             meteor_angle_curve: false,
+            meteor_soft_gas: false,
             whoop_cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
             whoop_fov_deg: WHOOP_DEFAULT_FOV_DEG,
         }
@@ -669,6 +741,10 @@ impl Sim {
     /// Keep the pilot's choice of aircraft and controls. The original snapshot is
     /// only a source of telemetry defaults, never the start of a new route.
     pub fn reset_at_home(&mut self, landed: bool, workshop: bool) {
+        self.reset_with_pack(landed, workshop, 100);
+    }
+
+    fn reset_with_pack(&mut self, landed: bool, workshop: bool, charge: u8) {
         let mut next = Self::new(&self.base);
         next.world = self.world;
         next.workshop = workshop;
@@ -676,10 +752,15 @@ impl Sim {
         next.outdoor_wind = self.outdoor_wind;
         next.meteor_wind = self.meteor_wind;
         next.meteor_angle_curve = self.meteor_angle_curve;
+        next.meteor_soft_gas = self.meteor_soft_gas;
         next.whoop_cam_tilt_deg = self.whoop_cam_tilt_deg;
         next.whoop_fov_deg = self.whoop_fov_deg;
         next.sport = self.sport;
-        next.soc = 100.0;
+        next.soc = if !workshop && self.profile == SimProfile::MeteorElrs {
+            f64::from(charge.clamp(50, 100))
+        } else {
+            100.
+        };
         next.session_s = 0.0;
         next.flight_s = 0.0;
         next.flew = !landed;
@@ -690,7 +771,13 @@ impl Sim {
     /// Keep the far edge of the clearing (or the top of the doorway) in view.
     /// Guided camera exercises have their own prescribed starting composition.
     pub fn reset_free_flight(&mut self, landed: bool, workshop: bool) {
-        self.reset_at_home(landed, workshop);
+        self.reset_free_flight_with_pack(landed, workshop, 100);
+    }
+
+    /// The selected charge only applies to manual outdoor practice. A retry
+    /// on the same pack uses return_to_clearing instead.
+    pub fn reset_free_flight_with_pack(&mut self, landed: bool, workshop: bool, charge: u8) {
+        self.reset_with_pack(landed, workshop, charge);
         if !self.profile.is_whoop() {
             self.gimbal = if landed {
                 0.0
@@ -750,7 +837,32 @@ impl Sim {
     }
 
     pub fn meteor_throttle(&self) -> Option<u8> {
-        (self.profile == SimProfile::MeteorElrs).then(|| (self.meteor_level * 100.).round() as u8)
+        (self.profile == SimProfile::MeteorElrs)
+            .then(|| crate::drivers::crsf::throttle_percent(self.meteor_level))
+    }
+
+    /// Loaded voltage and stick percentage at the level, still-air start.
+    /// No feedback to the controller: a given gas level stays fixed on release.
+    pub fn meteor_hover(charge: u8) -> (f64, f64) {
+        let motors = Motors::new(
+            f64::from(charge.clamp(50, 100)),
+            true,
+            motors::Drive::Receiver,
+        );
+        let level = throttle_stick_for(motors.throttle_for_lift(1.));
+        (motors.volts, Self::stick_percent(level))
+    }
+
+    /// The practice strip can show individual receiver steps even when a
+    /// short correction would be invisible in the rounded whole percent.
+    pub fn meteor_stick_percent(&self) -> Option<f64> {
+        (self.profile == SimProfile::MeteorElrs && !self.workshop)
+            .then(|| Self::stick_percent(self.meteor_level))
+    }
+
+    fn stick_percent(level: f64) -> f64 {
+        let channel = crate::crsf::axis_to_channel(2. * level - 1.);
+        ((crate::crsf::channel_to_axis(channel) + 1.) * 500.).round() / 10.
     }
 
     /// Only prompt for power when the motors can actually respond. A workbench
@@ -763,17 +875,31 @@ impl Sim {
     }
 
     fn reset_meteor(&mut self, airborne: bool) {
-        self.motors = Motors::new(self.soc, airborne);
+        self.cancel_brake();
+        let receiver =
+            self.map_gas.is_some() || (self.profile == SimProfile::MeteorElrs && !self.workshop);
+        let drive = if receiver {
+            motors::Drive::Receiver
+        } else {
+            motors::Drive::Trainer
+        };
+        self.motors = Motors::new(self.soc, airborne, drive);
         self.wind_shadow = None;
         self.meteor_locked = !airborne;
         self.meteor_level = if airborne {
-            throttle_stick_for(self.motors.throttle_for_lift(1.0))
+            let hover = self.motors.throttle_for_lift(1.0);
+            if self.workshop {
+                workshop_stick_for(hover)
+            } else {
+                throttle_stick_for(hover)
+            }
         } else {
             0.
         };
     }
 
     pub fn set_profile(&mut self, profile: SimProfile) {
+        self.end_hover();
         self.profile = profile;
         self.hold = None;
         self.reset_meteor(self.airborne());
@@ -800,6 +926,7 @@ impl Sim {
     /// Recover at the local start without refilling the battery or rewinding time.
     pub fn return_to_clearing(&mut self) {
         self.place_at_home(false);
+        self.recenter_hover();
     }
 
     fn ground(&self) -> f64 {
@@ -826,6 +953,7 @@ impl Sim {
     /// A practice checkpoint keeps its velocities, rotor speeds and gust phase.
     /// Do not integrate any of them until the pilot takes control again.
     pub fn wait_for_input(&mut self) {
+        self.cancel_brake();
         self.engaged = false;
         self.at_start = true;
         self.channels = NEUTRAL_STICKS;
@@ -838,6 +966,18 @@ impl Sim {
             Phase::Landed => self.automatic_touchdown,
             _ => false,
         }
+    }
+
+    /// Two otherwise identical forecasts may start with a different charge
+    /// or after the pilot cancelled a battery descent.
+    pub fn battery_state(&self) -> (f64, Option<f64>) {
+        (self.soc, self.batt_cancel_soc)
+    }
+
+    /// Read the cause of an actual simulated descent, not a rounded percentage.
+    pub fn battery_landing(&self) -> bool {
+        (self.phase == Phase::Landing && self.reason == Reason::Battery)
+            || (self.phase == Phase::ForceLanding && self.soc <= 3.)
     }
 
     pub fn airborne(&self) -> bool {
@@ -919,6 +1059,7 @@ impl Sim {
         }
         // Solo un comando que actuó suelta el simulador: un rechazo no debe
         // arrastrar la velocidad de partida.
+        self.cancel_brake();
         self.engaged = true;
         None
     }
@@ -956,14 +1097,37 @@ impl Sim {
         self.idle_t = next;
     }
 
+    /// Its clock starts with the first input that moves anything. A rehearsal with a
+    /// delay calls this as that input is sent: the air does not wait for it to arrive.
+    pub fn wake(&mut self, input: &SimInput) {
+        self.engaged |= input.moving();
+    }
+
     /// Advances `dt` seconds (capped at 0.1 s: a stalled window must not teleport it).
     pub fn step(&mut self, dt: f64, input: &SimInput, cfg: &SimConfig) -> Vec<Note> {
         let mut notes = Vec::new();
-        if !self.engaged {
-            if !input.moving() {
-                return notes;
+        // A bad sample must cut even before the first movement or during auto-land.
+        let manual = self.profile == SimProfile::MeteorElrs;
+        let input = if (manual || self.braking())
+            && (input.meteor_stick.is_none()
+                || !valid_axes([input.roll, input.pitch, input.throttle, input.yaw]))
+        {
+            self.cancel_brake();
+            if manual {
+                self.meteor_level = 0.;
+                self.meteor_locked = true;
+                self.engaged = true;
             }
-            self.engaged = true;
+            &SimInput::neutral()
+        } else {
+            if self.braking() && (input.roll != 0. || input.pitch != 0.) {
+                self.cancel_brake();
+            }
+            input
+        };
+        self.wake(input);
+        if !self.engaged {
+            return notes;
         }
         self.channels = input.channels;
         let mut left = dt.clamp(0.0, 0.1);
@@ -974,6 +1138,10 @@ impl Sim {
                 self.fall(h);
             } else if self.profile.is_whoop() {
                 self.substep_whoop(h, input, cfg, &mut notes);
+                self.score_hover(h);
+                if self.braking() && !self.brake_available() {
+                    self.cancel_brake();
+                }
             } else {
                 self.substep(h, input, cfg, &mut notes);
             }
@@ -1003,30 +1171,34 @@ impl Sim {
         let agl = self.pos[2] - self.landing_surface();
         self.update_wind_shadow();
         let manual = self.profile == SimProfile::MeteorElrs;
-        // The cut comes first: it has to work during an automatic landing too.
-        if manual && (i.throttle <= -1. || !i.throttle.is_finite()) {
-            self.meteor_level = 0.;
-            self.meteor_locked = true;
+        let automatic = matches!(
+            self.phase,
+            Phase::TakingOff | Phase::Landing | Phase::ForceLanding | Phase::GoingHome
+        );
+        if manual {
+            // Full down uses the same ramp through zero, including during landing.
+            let bottom = i.meteor_stick.is_some_and(|gas| gas <= -0.95);
+            if !self.meteor_locked && (!automatic || bottom) {
+                self.meteor_level = crate::drivers::crsf::progressive_level(
+                    self.meteor_level,
+                    i.throttle,
+                    h,
+                    self.meteor_soft_gas && !self.workshop,
+                );
+                if bottom && crate::drivers::crsf::throttle_at_minimum(self.meteor_level) {
+                    self.meteor_level = 0.;
+                    self.meteor_locked = true;
+                }
+            }
+            self.channels[2] = crate::flight::axis(2. * self.meteor_level - 1.);
         }
         // Auto-land / ForceLand / TakingOff reuse clean vertical guidance while upright.
         // Cut motors stay cut: the guidance would spin them up again.
-        if !(manual && self.meteor_locked)
-            && matches!(
-                self.phase,
-                Phase::TakingOff | Phase::Landing | Phase::ForceLanding | Phase::GoingHome
-            )
-        {
+        if automatic && !(manual && self.meteor_locked) {
             self.substep_whoop_auto(h, agl, i, cfg, notes);
             return;
         }
 
-        if manual {
-            if !self.meteor_locked {
-                self.meteor_level =
-                    crate::drivers::crsf::progressive_level(self.meteor_level, i.throttle, h);
-            }
-            self.channels[2] = crate::flight::axis(2. * self.meteor_level - 1.);
-        }
         // A locked minimum must survive spring return until a fresh start.
         if agl <= 0.002
             && self.vel[2].abs() < 0.10
@@ -1048,10 +1220,11 @@ impl Sim {
         let sp_roll = actual_rate_deg_s(i.roll, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
         let sp_pitch = actual_rate_deg_s(i.pitch, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
         let sp_yaw = actual_rate_deg_s(i.yaw, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_YAW);
+        let wind = self.wind();
 
         let target_omega = match self.profile {
             SimProfile::WhoopAngle | SimProfile::MeteorElrs => {
-                let (_, pitch, roll) = euler_from_quat(self.quat);
+                let (yaw, pitch, roll) = euler_from_quat(self.quat);
                 // Betaflight Angle converts the rate setpoint to a target angle.
                 let limit = if self.workshop {
                     18.
@@ -1061,8 +1234,13 @@ impl Sim {
                 let rate = WHOOP_SRATE_RP * 10.;
                 let scale = limit / rate.max(sp_roll.hypot(sp_pitch));
                 let gain = WHOOP_ANGLE_P_GAIN / 10.;
-                let roll_rate = ((sp_roll * scale - roll) * gain).clamp(-rate, rate);
-                let pitch_rate = ((-sp_pitch * scale - pitch) * gain).clamp(-rate, rate);
+                let [target_roll, target_pitch] = if self.braking() {
+                    self.brake_angles(yaw, wind)
+                } else {
+                    self.practice_angles(sp_roll * scale, -sp_pitch * scale, limit)
+                };
+                let roll_rate = ((target_roll - roll) * gain).clamp(-rate, rate);
+                let pitch_rate = ((target_pitch - pitch) * gain).clamp(-rate, rate);
                 [
                     pitch_rate,
                     roll_rate,
@@ -1077,27 +1255,35 @@ impl Sim {
             SimProfile::Assisted => unreachable!(),
         }
         .map(f64::to_radians);
-        let throttle = match self.profile {
-            SimProfile::WhoopAngle => {
-                let target_vz = i.throttle * if self.workshop { 1.2 } else { 4.0 };
-                let az = (target_vz - self.vel[2]) * 3.5;
-                let vertical = quat_rot(self.quat, [0., 0., 1.])[2];
-                self.motors
-                    .throttle_for_lift((1.0 + az / G) / vertical.max(0.45))
+        let throttle = if let Some(gas) = self.map_gas {
+            gas
+        } else {
+            match self.profile {
+                SimProfile::WhoopAngle => {
+                    let target_vz = i.throttle * if self.workshop { 1.2 } else { 4.0 };
+                    let az = (target_vz - self.vel[2]) * 3.5;
+                    let vertical = quat_rot(self.quat, [0., 0., 1.])[2];
+                    self.motors
+                        .throttle_for_lift((1.0 + az / G) / vertical.max(0.45))
+                }
+                SimProfile::MeteorElrs => {
+                    if self.workshop {
+                        lookup_throttle_rc(self.meteor_level, WHOOP_THR_MID, WHOOP_THR_EXPO)
+                    } else {
+                        processed_gas(self.meteor_level)
+                    }
+                }
+                SimProfile::WhoopAcro => {
+                    // Spring-centred controller, no altitude feedback or tilt
+                    // compensation. Centre is the fresh-pack hover setting,
+                    // with a continuous slope and full authority at both ends.
+                    let stick = i.throttle.clamp(-1., 1.);
+                    WHOOP_HOVER_THR * (1. + stick)
+                        + (1. - 2. * WHOOP_HOVER_THR) * stick.max(0.).powi(2)
+                }
+                SimProfile::Assisted => unreachable!(),
             }
-            SimProfile::MeteorElrs => {
-                lookup_throttle_rc(self.meteor_level, WHOOP_THR_MID, WHOOP_THR_EXPO)
-            }
-            SimProfile::WhoopAcro => {
-                // Spring-centred controller, no altitude feedback or tilt
-                // compensation. Centre is the fresh-pack hover setting,
-                // with a continuous slope and full authority at both ends.
-                let stick = i.throttle.clamp(-1., 1.);
-                WHOOP_HOVER_THR * (1. + stick) + (1. - 2. * WHOOP_HOVER_THR) * stick.max(0.).powi(2)
-            }
-            SimProfile::Assisted => unreachable!(),
         };
-        let wind = self.wind();
         let air = [self.vel[0] - wind[0], self.vel[1] - wind[1], self.vel[2]];
         let gaps = self.rotor_clearances(agl);
         self.motors
@@ -1115,6 +1301,9 @@ impl Sim {
             self.motors
                 .step(h, throttle, target, &mut self.omega, &mut self.soc, notes)
         };
+        if manual && !self.workshop && agl <= 1e-8 && self.vel[2].abs() < 0.10 {
+            self.supported_rates(h, lift);
+        }
         // Quaternion integration: dq = 0.5 * q * [0, wx, wy, wz] * h.
         let dq = quat_mul(
             self.quat,
@@ -1520,7 +1709,8 @@ impl Sim {
         } else {
             WIND_LAG_S
         };
-        let estimate = self.wind_estimate.get_or_insert(wind);
+        let breeze = self.breeze();
+        let estimate = self.wind_estimate.get_or_insert(breeze);
         for (estimated, actual) in estimate.iter_mut().zip(wind) {
             *estimated += (actual - *estimated) * (1.0 - (-h / lag).exp());
         }
@@ -1630,6 +1820,16 @@ impl Sim {
         }
     }
 
+    /// Blow harder from now on, in m/s, or stop at zero. Unlike `set_wind`, nobody
+    /// tells the controller: it finds out as late as with any other change of the air.
+    pub fn set_gust(&mut self, speed: f64) {
+        self.gust = if speed.is_finite() {
+            speed.clamp(0.0, GUST_MAX)
+        } else {
+            0.0
+        };
+    }
+
     pub fn wind_enabled(&self) -> bool {
         !self.workshop
             && if self.profile == SimProfile::MeteorElrs {
@@ -1688,8 +1888,14 @@ impl Sim {
         ));
     }
 
-    /// The mean wind plus slow gusts, along and across it.
+    /// The breeze and, on top of it, the gust of a rehearsal.
     fn wind(&self) -> [f64; 2] {
+        let [e, n] = self.breeze();
+        [e + self.gust * DOWNWIND.0, n + self.gust * DOWNWIND.1]
+    }
+
+    /// The mean wind plus slow gusts, along and across it.
+    fn breeze(&self) -> [f64; 2] {
         if self.still_air() {
             return [0.; 2];
         }
@@ -1698,7 +1904,7 @@ impl Sim {
         let t = self.time + 0.022 * self.pos[0] + 0.013 * self.pos[1];
         let along = 1.2 * (0.37 * t).sin() + 0.6 * (1.13 * t + 1.0).sin();
         let across = 0.5 * (0.71 * t + 2.0).sin();
-        let (de, dn) = (0.940, 0.342);
+        let (de, dn) = DOWNWIND;
         let scale = if self.profile.is_whoop() {
             let agl = (self.pos[2] - self.ground()).max(0.0);
             let shelter = self.wind_shadow.map_or(0., |(_, value)| value);
@@ -1813,6 +2019,12 @@ impl Sim {
 
     pub(crate) fn horizontal_velocity(&self) -> [f64; 2] {
         [self.vel[0], self.vel[1]]
+    }
+
+    /// Simulated ground velocity projected onto the aircraft's right axis.
+    pub fn lateral_ground_speed(&self) -> f64 {
+        let (sin, cos) = self.yaw.to_radians().sin_cos();
+        cos * self.vel[0] - sin * self.vel[1]
     }
 
     pub fn pose(&self) -> Pose {
@@ -3218,6 +3430,9 @@ impl Drop for Feed {
 mod handling;
 
 #[cfg(test)]
+mod visual_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::demo::demo_snapshot;
@@ -3314,6 +3529,64 @@ mod tests {
         // It leans into the wind (from the WSW) to hold still.
         let lean = sim.pitch.abs() + sim.roll.abs();
         assert!(lean > 0.2, "lean {lean}");
+    }
+
+    /// The gust of a rehearsal: the air changes at once and the controller is not told.
+    /// At zero the flight is the one it was, to the last bit.
+    #[test]
+    fn a_gust_surprises_the_controller_and_zero_changes_nothing() {
+        for on in [true, false] {
+            let mut sim = Sim::new(&demo_snapshot());
+            sim.set_wind(on);
+            fly(&mut sim, 5.0, &sticks(0.0, 0.0, 0.0, 0.1), &cfg());
+            let mut untouched = sim.clone();
+            let (air, believed) = (sim.wind(), sim.wind_estimate);
+            assert!(believed.is_some());
+            for (asked, speed) in [
+                (6.0, 6.0),
+                (99.0, GUST_MAX),
+                (-1.0, 0.0),
+                (f64::NAN, 0.0),
+                (f64::INFINITY, 0.0),
+                (8.0, 8.0),
+                (0.0, 0.0),
+            ] {
+                sim.set_gust(asked);
+                let now = sim.wind();
+                let extra = (now[0] - air[0]).hypot(now[1] - air[1]);
+                assert!((extra - speed).abs() < 0.01, "{asked}: {extra}");
+                assert_eq!(sim.wind_estimate, believed, "{asked}");
+            }
+            for copy in [&mut sim, &mut untouched] {
+                fly(copy, 10.0, &SimInput::neutral(), &cfg());
+            }
+            assert_eq!(sim.pose(), untouched.pose());
+            let from = sim.pos;
+            sim.set_gust(8.0);
+            let most = (0..80).fold(0.0, |most: f64, _| {
+                sim.step(0.05, &SimInput::neutral(), &cfg());
+                most.max((sim.pos[0] - from[0]).hypot(sim.pos[1] - from[1]))
+            });
+            assert!(most > 0.4, "{most}");
+            assert_eq!(sim.wind_enabled(), on);
+        }
+    }
+
+    /// One that is already blowing as the flight starts is news to it too.
+    #[test]
+    fn a_gust_from_the_first_step_is_not_in_the_first_estimate() {
+        for on in [true, false] {
+            let mut calm = Sim::new(&demo_snapshot());
+            calm.set_wind(on);
+            let mut blown = calm.clone();
+            blown.set_gust(8.0);
+            for sim in [&mut calm, &mut blown] {
+                sim.step(0.01, &sticks(0.0, 0.0, 0.0, 0.1), &cfg());
+            }
+            let [a, b] = [calm, blown].map(|sim| sim.wind_estimate.unwrap());
+            let told = (b[0] - a[0]).hypot(b[1] - a[1]);
+            assert!(told < 0.5, "{told}");
+        }
     }
 
     #[test]
@@ -4060,7 +4333,7 @@ mod tests {
     }
 
     #[test]
-    fn meteor_manual_start_hold_cut_and_rearm_are_independent_of_refresh() {
+    fn meteor_manual_start_hold_ramp_and_rearm_are_independent_of_refresh() {
         for hz in [30, 60, 120] {
             let mut sim = Sim::new(&landed());
             sim.set_profile(SimProfile::MeteorElrs);
@@ -4076,13 +4349,20 @@ mod tests {
             assert_eq!(sim.meteor_throttle(), Some(20));
             fly(&mut sim, 0.5, &neutral, &cfg());
             assert_eq!(sim.meteor_throttle(), Some(20));
-            fly(&mut sim, 1., &up, &cfg());
+            fly(&mut sim, 0.5, &up, &cfg());
             let height = sim.pos[2];
             fly(&mut sim, 0.25, &neutral, &cfg());
-            assert_eq!(sim.meteor_throttle(), Some(40));
+            assert_eq!(sim.meteor_throttle(), Some(30));
             assert!(sim.pos[2] > height);
-            let down = meteor_input([0., -0.95, 0., 0.], 0.2, 2, [false; 4], 0.3, 0.5, false);
-            sim.step(0.01, &down, &cfg());
+            let down = meteor_input([0., -1., 0., 0.], 0.2, 2, [false; 4], 0.3, 0.5, false);
+            for _ in 0..hz / 5 {
+                sim.step(1. / f64::from(hz), &down, &cfg());
+            }
+            assert!((sim.meteor_level - 0.23).abs() < 1e-9);
+            fly(&mut sim, 0.1, &neutral, &cfg());
+            assert!((sim.meteor_level - 0.23).abs() < 1e-9);
+            fly(&mut sim, 0.7, &down, &cfg());
+            assert!(sim.meteor_locked);
             fly(&mut sim, 0.2, &up, &cfg());
             assert_eq!(sim.meteor_throttle(), Some(0));
             fly(&mut sim, 3., &neutral, &cfg());

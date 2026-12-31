@@ -21,6 +21,9 @@ pnpm --dir ui test
 pnpm --dir ui build
 git diff --exit-code --stat -- crates/cometa/assets/ui
 pnpm --dir ui screens
+(cd ui && node scripts/rehearsal.mjs)
+(cd ui && node scripts/bench-test.mjs)
+(cd ui && node scripts/lab-test.mjs)
 echo "== Pruebas =="
 cargo test --locked -p cometa-core --no-default-features
 cargo test --locked --workspace

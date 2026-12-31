@@ -8,6 +8,7 @@ import { Icon } from '../kit/Icon'
 import { Empty } from '../kit/layout'
 import { cx } from '../lib/format'
 import { lang, t } from '../lib/t'
+import { registerFacades } from './facades'
 import { scaleBar } from './scale'
 import { credits, freshData, type Look, mapStyle, type Over } from './style'
 
@@ -53,12 +54,18 @@ export function MapView({
   look,
   over,
   start,
+  onUnavailable,
+  smooth = false,
   children,
   class: cls,
 }: {
   label: string
   look: Look
   over?: Over
+  /** A moving viewer can stop its clock and offer a fresh WebGL context. */
+  onUnavailable?: () => void
+  /** Smooth edges on the 3D tour when the renderer has the budget for it. */
+  smooth?: boolean
   /** Where the camera starts. Later moves go through `useMap`. */
   start:
     | { bounds: [Place, Place]; padding?: { top: number; bottom: number; left: number; right: number } }
@@ -70,17 +77,18 @@ export function MapView({
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibre.Map | null>(null)
   const [broken, setBroken] = useState(false)
-  const { base, relief, raised } = look
+  const { base, relief, raised, flyby, overhead, lidar } = look
   const names = lang.value
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new language renames the places.
   const style = useMemo(
-    () => has && mapStyle(has, { base, relief, raised }, names, over),
-    [has, base, relief, raised, names, over],
+    () => has && mapStyle(has, { base, relief, raised, flyby, overhead, lidar }, names, over),
+    [has, base, relief, raised, flyby, overhead, lidar, names, over],
   )
-  const latest = useRef({ style, start, label })
-  latest.current = { style, start, label }
+  const latest = useRef({ style, start, label, onUnavailable })
+  latest.current = { style, start, label, onUnavailable }
   const drawn = useRef(style)
   const ready = !!style
+  const touring = !!flyby
   useEffect(() => {
     const { style, start, label } = latest.current
     if (!ready || !style || !box.current) return
@@ -92,19 +100,27 @@ export function MapView({
         ...start,
         ...('bounds' in start && { fitBoundsOptions: { padding: start.padding ?? 56, maxZoom: 17 } }),
         minZoom: 1.5,
-        maxZoom: 21,
-        maxPitch: LEAN,
+        maxZoom: touring ? 24 : 21,
+        maxPitch: touring ? 85 : LEAN,
+        interactive: !touring,
+        canvasContextAttributes: { antialias: touring && smooth },
         renderWorldCopies: false,
         attributionControl: false,
         fadeDuration: 120,
         reduceMotion: slice('view').value.still || undefined,
         locale: { 'Map.Title': label },
       })
+      if (touring) registerFacades(made)
     } catch (error) {
       console.error('map', error)
-      setBroken(true)
+      if (latest.current.onUnavailable) latest.current.onUnavailable()
+      else setBroken(true)
       return
     }
+    // Restoring just the style can leave gaps in the imagery and omit
+    // custom layers. The tour can rebuild the whole view at its last pose.
+    const lost = () => latest.current.onUnavailable?.()
+    if (touring) made.on('webglcontextlost', lost)
     drawn.current = style
     // A square without data is normal: most of the world is not on this computer.
     made.on(
@@ -118,10 +134,11 @@ export function MapView({
     // For the pictures of `scripts/`: nothing is left to load or to draw.
     made.once('idle', () => box.current?.setAttribute('data-idle', ''))
     return () => {
+      if (touring) made.off('webglcontextlost', lost)
       setMap(null)
       made.remove()
     }
-  }, [ready])
+  }, [ready, touring, smooth])
   useEffect(() => {
     if (!map || !style || drawn.current === style) return
     const fresh = drawn.current && freshData(drawn.current, style)
@@ -132,7 +149,7 @@ export function MapView({
   }, [map, style])
   // A flat map is seen from above; heights, from the side.
   useEffect(() => {
-    if (!map) return
+    if (!map || flyby) return
     if (raised) {
       map.setMaxPitch(LEAN)
       if (!map.getPitch()) map.easeTo({ pitch: 60 })
@@ -142,7 +159,7 @@ export function MapView({
     map.once('moveend', flat)
     map.easeTo({ pitch: 0 })
     return () => void map.off('moveend', flat)
-  }, [map, raised])
+  }, [map, raised, flyby])
   if (broken)
     return (
       <Empty icon="map" title={t('No se puede dibujar el mapa')}>
@@ -155,9 +172,9 @@ export function MapView({
       <div ref={box} class="absolute inset-0 isolate" />
       {map && has && (
         <Here.Provider value={map}>
-          <Grab />
+          {!flyby && <Grab />}
           {children}
-          <Legend credit={credits(has, look)} />
+          {!flyby && <Legend credit={credits(has, look)} />}
         </Here.Provider>
       )}
     </div>

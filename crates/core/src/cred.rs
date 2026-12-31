@@ -36,11 +36,14 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// Keep `<file>.bak` with the bytes of a file that exists but cannot be parsed,
-/// so the next save of an empty store does not destroy the only copy.
+/// so the next save of an empty store does not destroy the only copy. One that
+/// cannot be copied, for lack of permission or of space, is moved there.
 pub fn keep_unreadable_copy(path: &Path) {
     let mut bak = path.as_os_str().to_owned();
     bak.push(".bak");
-    let _ = std::fs::copy(path, bak);
+    if std::fs::copy(path, &bak).is_err() && path.is_file() {
+        let _ = std::fs::rename(path, bak);
+    }
 }
 
 /// Publish a new export in the chosen directory. Never replace a file or

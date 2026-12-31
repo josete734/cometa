@@ -3,9 +3,7 @@
 //! Only used with no flight session, and while its page is on screen (or it is
 //! connected) the flight buttons of the pad do not fly.
 use crate::{app::CometaApp, i18n::fill, i18n::t, i18n::text, theme::Tone};
-use cometa_core::bench::{
-    self, failsafe::FailsafeWizard, firmware::FirmwareChecker, Bench, BenchPort, BenchState, Phase,
-};
+use cometa_core::bench::{self, firmware::FirmwareChecker, Bench, BenchPort, BenchState, Phase};
 use cometa_core::sticks::{XINPUT_A, XINPUT_B, XINPUT_START, XINPUT_X, XINPUT_Y};
 use std::{
     thread::JoinHandle,
@@ -21,11 +19,7 @@ pub struct Banco {
     listing: Option<JoinHandle<Vec<BenchPort>>>,
     pub(crate) selected: usize,
     pub(crate) firmware: FirmwareChecker,
-    /// The guided failsafe check: it only watches what is read.
-    pub(crate) failsafe: FailsafeWizard,
-    /// The step of the check reached last: where it stopped if it failed.
-    pub(crate) failsafe_at: usize,
-    /// The board that the check and the heading below belong to.
+    /// The board that the heading below belongs to.
     pub(crate) board: Option<String>,
     /// Heading when it was plugged in: the drawing starts facing forward.
     pub(crate) yaw0: Option<f32>,
@@ -143,7 +137,7 @@ pub(crate) fn phase_text(s: &BenchState) -> (String, Tone) {
     match &s.phase {
         Phase::Idle => (t("Sin conectar").into(), Tone::Quiet),
         Phase::Connecting => (t("Conectando").into(), Tone::Info),
-        Phase::Live => (t("En vivo, solo lectura").into(), Tone::Ok),
+        Phase::Live => (t("En vivo por USB").into(), Tone::Ok),
         Phase::Waiting => (
             fill(
                 "Desenchufado: esperando a que vuelva (~ de 8 s)",

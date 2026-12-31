@@ -8,11 +8,14 @@ import { MapTools, MapView, type Place, useMap } from '../map/MapView'
 import { Mark, Pin } from '../map/Pin'
 import { around, together } from '../map/route'
 import type { Over } from '../map/style'
-import type { Draft, Plan, Playhead, Review, Scene } from './types'
+import { type Stage, stage } from './replay'
+import type { Draft, Pass, Plan, Playhead, Review, Scene } from './types'
 
 const PAPER = '#f7f6f2'
 const FLARE = '#ff5a2a'
 const RED = '#ff6b5e'
+const MINT = '#8fe3b0'
+const ICE = '#9ccbff'
 
 /** Some lines over the photo, with a dark edge so that they read on any ground. */
 function lines(
@@ -43,6 +46,42 @@ function lines(
         'line-width': width,
         'line-opacity': opacity,
         ...(dashed && { 'line-dasharray': [2, 1.6] }),
+      }),
+    ],
+  }
+}
+
+/**
+ * The passes, as the replay goes by them: a band under those flown and the one
+ * under way, dashes for the rest. The state is data, never a layer that comes
+ * and goes: the map is not styled again half way through a replay.
+ */
+function strips(passes: Pass[], stages: Stage[]): Over {
+  if (!passes.length) return {}
+  const id = 'pilot-passes'
+  const features = passes.map((pass, i) => ({
+    type: 'Feature' as const,
+    properties: { stage: stages[i] },
+    geometry: { type: 'LineString' as const, coordinates: pass.line },
+  }))
+  const layer = (suffix: string, compare: '==' | '!=', paint: object) =>
+    ({
+      id: id + suffix,
+      type: 'line',
+      source: id,
+      filter: [compare, ['get', 'stage'], 'next'],
+      layout: { 'line-join': 'round' },
+      paint,
+    }) as LayerSpecification
+  return {
+    sources: { [id]: { type: 'geojson', data: { type: 'FeatureCollection', features } } },
+    layers: [
+      layer('-edge', '==', { 'line-color': '#000', 'line-width': 5, 'line-opacity': 0.5 }),
+      layer('-next', '==', { 'line-color': PAPER, 'line-width': 2, 'line-dasharray': [2, 1.6] }),
+      layer('-flown', '!=', {
+        'line-color': ['match', ['get', 'stage'], 'done', MINT, ICE],
+        'line-width': 11,
+        'line-opacity': 0.75,
       }),
     ],
   }
@@ -231,13 +270,14 @@ export function Field({
 }) {
   const scene: Scene | null = review ?? plan
   const draw = review ? null : (plan?.draw ?? null)
+  const stages = review?.passes.map((pass) => stage(pass, playhead?.at ?? review.length)) ?? []
   // The identity of `over` is what decides whether the map is drawn again.
   const what = JSON.stringify(
     review
-      ? [review.path, review.reference, review.strips, review.outline, review.ring]
+      ? [review.path, review.reference, review.passes, stages, review.outline, review.ring]
       : draw
         ? [draw.grid, draw.vertices, draw.strips, draw.badEdges]
-        : plan && [plan.path, plan.reference, plan.outline, plan.ring],
+        : plan && [plan.path, plan.reference, plan.outline, plan.ring, plan.arrows],
   )
   // biome-ignore lint/correctness/useExhaustiveDependencies: `what` stands for all of them.
   const over = useMemo(() => {
@@ -245,7 +285,7 @@ export function Field({
       return together(
         lines('outline', one(review.outline), PAPER, { width: 1.5, opacity: 0.8 }),
         lines('ring', one(review.ring), PAPER, { width: 2, dashed: true }),
-        lines('strips', review.strips, PAPER, { width: 2, dashed: true }),
+        strips(review.passes, stages),
         lines('flown', one(review.path), FLARE),
         lines('reference', one(review.reference), PAPER, { width: 2.5, dashed: true, edge: false }),
       )
@@ -263,11 +303,14 @@ export function Field({
       lines('outline', one(plan.outline), PAPER, { width: 1.5, opacity: 0.8 }),
       lines('ring', one(plan.ring), PAPER, { width: 2, dashed: true }),
       lines('path', one(plan.path), FLARE),
+      lines('arrows', plan.arrows, PAPER),
       lines('reference', one(plan.reference), PAPER, { width: 2.5, dashed: true, edge: false }),
     )
   }, [what])
   if (!scene) return null
   const start = review ? review.path[0] : plan?.start
+  const heading = (review ? playhead?.heading : plan?.heading) ?? scene.bearing
+  const point = review ? playhead?.reference : plan?.centre
   return (
     <MapView
       label={t('El Encinar, el campo del simulador')}
@@ -276,9 +319,9 @@ export function Field({
       start={{ center: scene.extent[0] ?? [0, 0], zoom: 19, bearing: scene.bearing }}
     >
       <Keep scene={scene} />
-      {!draw && start && <Mark kind="drone" at={playhead?.drone ?? start} turn={scene.bearing} />}
-      {review && playhead?.reference && (
-        <Pin at={playhead.reference}>
+      {!draw && start && <Mark kind="drone" at={playhead?.drone ?? start} turn={heading} />}
+      {point && (
+        <Pin at={point}>
           <span class="pointer-events-none block size-3.5 rounded-full border-2 border-ink bg-paper" />
         </Pin>
       )}

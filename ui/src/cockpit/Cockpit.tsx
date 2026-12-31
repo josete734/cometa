@@ -54,26 +54,29 @@ function Ground({ bare }: { bare: boolean }) {
 }
 
 /** What fills the window: the picture or, on a link without a camera, the map. */
-function Scene({ horizon, bare = false }: { horizon: boolean /** Without controls. */; bare?: boolean }) {
-  const { map, live, title, detail, credit } = slice('picture').value
+function Scene({
+  horizon,
+  bare = false,
+  mini = false,
+}: {
+  horizon: boolean
+  bare?: boolean
+  mini?: boolean
+}) {
+  const { map, live, title, detail } = slice('picture').value
   if (map) return <Ground bare={bare} />
   return (
     <>
-      <Stage>
+      <Stage
+        creditClass={cx(
+          bare ? 'right-8 bottom-1' : 'right-3.5 bottom-10 compact:bottom-8',
+          mini && 'tight:max-w-[52%]',
+        )}
+      >
         {horizon && !slice('practice').value?.observer && <Horizon />}
         <ChallengeTarget />
       </Stage>
       {!live && <NoPicture title={title} detail={detail} />}
-      {credit && (
-        <span
-          class={cx(
-            'on-video absolute text-xs',
-            bare ? 'right-8 bottom-1' : 'right-3.5 bottom-10 compact:bottom-8',
-          )}
-        >
-          {credit}
-        </span>
-      )}
     </>
   )
 }
@@ -106,10 +109,11 @@ function Viewer({ parts }: { parts: Part[] }) {
   const motion = slice('motion').value
   const flight = slice('flight').value
   const { record } = slice('deck').value
-  const challenge = slice('practice').value?.challenge
+  const practice = slice('practice').value
+  const challenge = practice?.challenge || practice?.crossing || practice?.hover
   const awake = useAwake()
   const has = (part: Part) => parts.includes(part)
-  const { battery, link } = flight
+  const { battery, link, power } = flight
   const low =
     battery && (battery.tone === 'warn' || battery.tone === 'danger' || (battery.percent ?? 100) <= 30)
   // The names on a map would cross the figures.
@@ -157,11 +161,16 @@ function Viewer({ parts }: { parts: Part[] }) {
         {has('summary') && flight.airborne != null && (
           <span class="font-medium tabular-nums">{clock(flight.airborne)}</span>
         )}
+        {power?.seconds != null && (has('battery') || low) && (
+          <span class="font-medium tabular-nums" title={t('Hasta la reserva del 20 %')}>
+            ≈ {clock(power.seconds)}
+          </span>
+        )}
         {battery && (has('battery') || low) && (
           <Num
             value={
               battery.percent != null && !battery.byVolts
-                ? `${figure(battery.percent)} %`
+                ? `${battery.estimated ? '≈ ' : ''}${figure(battery.percent)} %`
                 : `${figure(battery.volts, 2)} V`
             }
             class={cx('text-d2', low && TEXT[battery.tone === 'ok' ? 'warn' : battery.tone])}
@@ -209,7 +218,14 @@ export function Cockpit() {
   const practice = slice('practice').value
   // The bar of the simulator and the corner of the map, which do not fit side by side.
   const crowded =
-    practice && (practice.clip || practice.lesson || practice.drill || practice.crashed || practice.challenge)
+    practice &&
+    (practice.clip ||
+      practice.hover ||
+      practice.lesson ||
+      practice.drill ||
+      practice.crashed ||
+      practice.challenge ||
+      practice.crossing)
   const lane = 'top-19 left-1/2 w-max max-w-[min(720px,calc(100vw-250px))] -translate-x-1/2'
   if (view.viewer)
     return (
@@ -217,7 +233,9 @@ export function Cockpit() {
         <Scene bare horizon={view.hud && view.parts.includes('horizon')} />
         <Viewer parts={view.hud ? view.parts : []} />
         <Landing />
-        {(practice?.challenge || practice?.crashed) && <PracticeBar viewer />}
+        {(practice?.challenge || practice?.crossing || practice?.crashed || practice?.hover) && (
+          <PracticeBar viewer />
+        )}
         <AlertLane class={lane} />
         <Pause />
       </main>
@@ -225,7 +243,7 @@ export function Cockpit() {
   return (
     <main class="flex h-full flex-col bg-night">
       <div class="relative min-h-0 flex-1 overflow-hidden">
-        <Scene horizon={view.hud} />
+        <Scene horizon={view.hud} mini={view.hud && !crowded} />
         <Topbar />
         <LeftRail />
         <RightRail />

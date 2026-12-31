@@ -77,7 +77,9 @@ pub fn battery_state(soc: Option<u8>) -> &'static str {
 /// A recent video packet does not refresh the aircraft's motion sensors.
 /// CRSF attitude, GPS and battery each have their own clock.
 pub fn recording_age_s(s: &crate::session::Snapshot) -> Option<f64> {
-    let osd = (s.method != "crsf").then_some(s.osd_age_s).flatten();
+    let osd = (!matches!(s.method.as_str(), "crsf" | "mavlink"))
+        .then_some(s.osd_age_s)
+        .flatten();
     [s.link_age_s, osd].into_iter().flatten().reduce(f64::max)
 }
 
@@ -194,9 +196,9 @@ impl TelemetryCsv {
             num(osd.map(|o| o.roll)),
             num(osd.map(|o| o.yaw)),
             num(osd.map(|o| o.sats)),
-            i32::from(osd.map(|o| o.motor_on).unwrap_or(false)).to_string(),
-            num(batt.map(|b| b.soc)),
-            num(batt.map(|b| b.voltage_mv)),
+            num(osd.map(|o| i32::from(o.motor_on))),
+            num(batt.and_then(|b| b.percent())),
+            num(batt.and_then(|b| b.measured_voltage_mv())),
             num(osd.filter(|o| o.gps_used && o.sats > 0).map(|o| o.lat)),
             num(osd.filter(|o| o.gps_used && o.sats > 0).map(|o| o.lon)),
             num(snap.speed_ms.filter(|_| current)),
@@ -210,7 +212,7 @@ impl TelemetryCsv {
             snap.last_sticks[3].to_string(),
             osd.map(|o| o.flyc_state_name()).unwrap_or_default(),
             num(snap.vspeed_ms.filter(|_| current)),
-            num(batt.map(|b| b.current_ma)),
+            num(batt.and_then(|b| b.measured_current_ma())),
             num(snap.gimbal.map(|g| g.pitch)),
             num(osd.map(|o| o.gohome_state)),
         ];
@@ -237,23 +239,39 @@ mod tests {
         let mut s = crate::demo::demo_snapshot();
         s.osd_age_s = Some(5.);
         s.link_age_s = Some(0.020);
-        for legacy in [false, true] {
-            let path = dir.path().join(format!("legacy-{legacy}.csv"));
-            if legacy {
-                std::fs::write(&path, LEGACY_OSD_CLOCK_HEADER.replace(",osd_age_ms", "")).unwrap();
-            }
+        let legacy = LEGACY_OSD_CLOCK_HEADER.replace(",osd_age_ms", "");
+        for header in [CSV_HEADER, LEGACY_OSD_CLOCK_HEADER, &legacy] {
+            let path = dir.path().join("flight.csv");
+            std::fs::write(&path, header).unwrap();
             let mut writer = TelemetryCsv::new(&path).unwrap();
             writer.write(&s).unwrap();
+            let mut fresh = s.clone();
+            fresh.osd_age_s = Some(0.02);
+            for running in [false, true] {
+                fresh.osd.as_mut().unwrap().motor_on = running;
+                writer.write(&fresh).unwrap();
+            }
             drop(writer);
             let text = std::fs::read_to_string(&path).unwrap();
             let mut lines = text.lines();
             let header = lines.next().unwrap();
             let fields: Vec<_> = lines.next().unwrap().split(',').collect();
             assert_eq!(header.split(',').count(), fields.len());
+            assert_eq!(fields[9], "");
             assert_eq!(fields[16], "20");
+            for expected in ["0", "1"] {
+                assert_eq!(lines.next().unwrap().split(',').nth(9), Some(expected));
+            }
             let row = crate::replay::load_csv(&path).samples[0];
             assert!(row.altitude.is_none() && row.speed.is_none() && row.gps.is_none());
-            assert_eq!(row.link_age_ms, Some(if legacy { 20. } else { 5000. }));
+            assert_eq!(
+                row.link_age_ms,
+                Some(if header.contains("osd_age_ms") {
+                    5000.
+                } else {
+                    20.
+                })
+            );
             assert_eq!(row.altitude_ref, crate::flight::AltitudeReference::Unknown);
         }
     }

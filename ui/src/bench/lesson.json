@@ -1,0 +1,6 @@
+[
+  { "id": "fall", "before": 988, "lost": 885, "back": 988, "verdict": "passed" },
+  { "id": "small", "before": 1000, "lost": 960, "back": 1000, "verdict": "inconclusive" },
+  { "id": "high", "before": 988, "lost": 1500, "back": null, "verdict": "failed" },
+  { "id": "absent", "before": 988, "lost": 885, "back": null, "verdict": "inconclusive" }
+]

@@ -8,8 +8,12 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Attribution of the terrain, shown next to the aerial photo's credit.
-pub const CREDIT: &str = "MDT · IGN · CC BY 4.0 scne.es";
+/// The SCNE catalogue range for the first coverage. The orthophoto mosaics
+/// retain no acquisition dates, so label their service access year explicitly.
+pub const CREDIT: &str = "Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es";
+pub const PHOTO_CREDIT: &str = "Obra derivada de PNOA (consulta 2026) CC-BY 4.0 scne.es";
+pub const SCENE_CREDIT: &str =
+    "Obra derivada de PNOA (consulta 2026) y MDT05-cob1 2008-2015 CC-BY 4.0 scne.es";
 
 /// Direction towards the sun: south-south-east, 50° up, as the shadows on the photo fall.
 pub const SUN: [f64; 3] = [0.220, -0.604, 0.766];

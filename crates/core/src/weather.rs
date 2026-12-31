@@ -58,6 +58,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 const MAX_WIND_SPEED_MS: f64 = 120.0;
 const MAX_GUST_MS: f64 = 150.0;
 const MAX_VISIBILITY_M: f64 = 1_000_000.0;
+const AIR_C: std::ops::RangeInclusive<f64> = -60.0..=60.0;
+/// Below this the air is worth a note: a cold pack sags and lasts less. Cometa's own mark, not a maker's limit.
+pub const COLD_BATTERY_C: f64 = 10.0;
 const USER_AGENT: &str = concat!("Cometa/", env!("CARGO_PKG_VERSION"), " (weather)");
 
 /// Estado de la meteorología en la UI (códigos estables para i18n/diagnóstico).
@@ -112,6 +115,9 @@ pub struct IconWind {
     pub wind_10m: WindSample,
     pub wind_80m: WindSample,
     pub wind_120m: WindSample,
+    /// Air at 2 m. `None` without it, as in a `weather.json` saved by an older version.
+    #[serde(default)]
+    pub temp_c: Option<f64>,
 }
 
 /// Visibilidad/código de cielo ECMWF IFS con su hora y su `fetched_at`.
@@ -279,6 +285,7 @@ pub fn demo_data(now: i64) -> WeatherData {
                 gust_ms: None,
                 direction_deg: None,
             },
+            temp_c: Some(18.0),
         },
         ifs: IfsSky {
             at: now,
@@ -472,6 +479,10 @@ pub fn parse_icon(body: &str, now: i64, fetched_at: i64) -> Result<IconWind, Str
                 wind_10m,
                 wind_80m,
                 wind_120m,
+                // Only a note: a bad temperature must not cost the pilot the wind.
+                temp_c: (table.cols.get("temperature_2m"))
+                    .and_then(|column| column[i])
+                    .filter(|degrees| AIR_C.contains(degrees)),
             },
         );
     }
@@ -560,6 +571,10 @@ fn is_valid(data: &WeatherData) -> bool {
         && wind_ok(&data.icon.wind_10m, true)
         && wind_ok(&data.icon.wind_80m, false)
         && wind_ok(&data.icon.wind_120m, false)
+        && data
+            .icon
+            .temp_c
+            .is_none_or(|degrees| AIR_C.contains(&degrees))
         && sky_ok
         && data.icon.at > 0
         && data.ifs.at > 0
@@ -588,7 +603,7 @@ fn key_param(key: Option<&str>) -> Result<String, String> {
 fn icon_url(base: &str, lat: f64, lon: f64, key: &str) -> String {
     format!(
         "{base}?latitude={lat:.2}&longitude={lon:.2}&hourly=wind_speed_10m,wind_speed_80m,\
-wind_speed_120m,wind_direction_10m,wind_gusts_10m&models={ICON_MODEL}&wind_speed_unit=ms&\
+wind_speed_120m,wind_direction_10m,wind_gusts_10m,temperature_2m&models={ICON_MODEL}&wind_speed_unit=ms&\
 timezone=auto&forecast_hours=24{key}"
     )
 }
@@ -1024,6 +1039,33 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
     }
 
     #[test]
+    fn the_air_temperature_is_an_extra_that_never_costs_the_wind() {
+        let icon = fixture("madrid", "icon_eu");
+        let now = first_hour(icon);
+        let hours = parse_table(icon).unwrap().times.len();
+        let with = |first: serde_json::Value| {
+            let mut v: serde_json::Value = serde_json::from_str(icon).unwrap();
+            let mut column = vec![serde_json::json!(21.0); hours];
+            column[0] = first;
+            v["hourly"]["temperature_2m"] = serde_json::json!(column);
+            parse_icon(&v.to_string(), now, now).unwrap()
+        };
+        let plain = parse_icon(icon, now, now).unwrap();
+        assert_eq!(plain.temp_c, None);
+        assert_eq!(with(serde_json::json!(-3.6)).temp_c, Some(-3.6));
+        for bad in [serde_json::Value::Null, serde_json::json!(999.0)] {
+            assert_eq!(with(bad), plain);
+        }
+        // A file saved before the temperature existed is still good.
+        let mut saved = serde_json::to_value(sample_data()).unwrap();
+        saved["icon"].as_object_mut().unwrap().remove("temp_c");
+        assert_eq!(
+            serde_json::from_value::<WeatherData>(saved).unwrap(),
+            sample_data()
+        );
+    }
+
+    #[test]
     fn hostile_json_never_panics_and_rejects_bad_numbers() {
         let icon = fixture("madrid", "icon_eu");
         let ifs = fixture("madrid", "ecmwf_ifs");
@@ -1326,6 +1368,7 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
         assert!(icon_req.contains("wind_speed_10m"));
         assert!(icon_req.contains("wind_speed_80m"));
         assert!(icon_req.contains("wind_speed_120m"));
+        assert!(icon_req.contains("temperature_2m"));
         assert!(!icon_req.contains("best_match"));
         assert!(ifs_req.contains("latitude=40.42"));
         assert!(ifs_req.contains("longitude=-3.70"));

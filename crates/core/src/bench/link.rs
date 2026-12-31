@@ -1,7 +1,8 @@
-//! Enlace MSP de solo lectura con la FC por USB.
+//! Read-only MSP requests. A separate, typed path accepts just a single
+//! confirmed accelerometer calibration. It never accepts a caller's opcode.
 //!
 //! Tres garantías, todas comprobadas por tests:
-//! 1. Solo salen peticiones cuyo código está en [`ALLOWED`] (lecturas). Todo lo
+//! 1. [`FcLink::request`] solo admite códigos de [`ALLOWED`] (lecturas). Todo lo
 //!    demás se rechaza antes de tocar el puerto.
 //! 2. [`FcLink::request`] nunca lleva payload. El único comando con argumentos
 //!    de lectura permitido es `MSP_DATAFLASH_READ` (71) por [`FcLink::read_dataflash_chunk`],
@@ -16,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::io::{ErrorKind, Read, Write};
 use std::time::{Duration, Instant};
 
-/// Comandos que el banco puede enviar: solo peticiones de lectura
+/// Generic request allowlist. Only read requests
 /// («out message» en `msp_protocol.h` 4.5.3). Ningún `MSP_SET_*`, ni
 /// `MSP_REBOOT` (68), `MSP_DATAFLASH_ERASE` (72), `MSP_SET_ARMING_DISABLED`
 /// (99), `MSP_SET_RAW_RC` (200), `MSP_ACC_CALIBRATION` (205),
@@ -94,6 +95,9 @@ pub const REPLY_TIMEOUT: Duration = Duration::from_millis(250);
 pub struct FcLink {
     io: Box<dyn Transport>,
     parser: MspParser,
+    // STATUS_EX has no transaction ID. At most one unanswered request may
+    // exist on this link. If its reply never arrives, only reopening recovers.
+    status_pending: bool,
     pub v2: bool,
     /// Peticiones enviadas y rechazadas por la lista blanca.
     pub sent: u64,
@@ -105,6 +109,7 @@ impl FcLink {
         Self {
             io,
             parser: MspParser::from_fc(),
+            status_pending: false,
             v2: true,
             sent: 0,
             refused: 0,
@@ -118,7 +123,7 @@ impl FcLink {
             self.refused += 1;
             return Err(LinkError::Refused(code));
         }
-        self.exchange(code, &[], timeout)
+        self.exchange(code, &[], timeout, |_| true)
     }
 
     /// Lee un bloque de la flash de Blackbox (`MSP_DATAFLASH_READ = 71`, `compress = 0`).
@@ -134,7 +139,10 @@ impl FcLink {
             return Err(LinkError::Refused(cmd::DATAFLASH_READ));
         }
         let req = super::proto::dataflash_read_request(address, size);
-        let raw = self.exchange(cmd::DATAFLASH_READ, &req, timeout)?;
+        // A late block of an earlier request is not this one: skip it.
+        let mine =
+            |d: &[u8]| super::proto::dataflash_read_reply(d).is_none_or(|c| c.address == address);
+        let raw = self.exchange(cmd::DATAFLASH_READ, &req, timeout, mine)?;
         super::proto::dataflash_read_reply(&raw).ok_or(LinkError::Unsupported(cmd::DATAFLASH_READ))
     }
 
@@ -143,50 +151,105 @@ impl FcLink {
         code: u16,
         payload: &[u8],
         timeout: Duration,
+        accept: impl Fn(&[u8]) -> bool,
     ) -> Result<Vec<u8>, LinkError> {
         // En v1 el código ocupa un byte: el crate truncaría 0x1009 a 0x09.
         if !is_allowed(code) || (!self.v2 && code > 0xFF) {
             self.refused += 1;
             return Err(LinkError::Refused(code));
         }
-        // Parser limpio: una respuesta atrasada del MISMO comando (sonda anterior,
-        // OSD que repite) no debe darse por la de esta petición.
-        self.parser = MspParser::from_fc();
+        self.transfer(code, payload, timeout, accept)
+    }
+
+    // Neither 240 nor 205 is available through the generic request API.
+    // A nonzero trim must be reviewed before a command that clears both.
+    pub(super) fn zero_trims(&mut self) -> bool {
+        self.v2
+            && self
+                .transfer(240, &[], REPLY_TIMEOUT, |_| true)
+                .is_ok_and(|v| v == [0; 4])
+    }
+
+    pub(super) fn calibrate(&mut self, _: super::calibration::Permit) -> bool {
+        self.v2
+            && self
+                .transfer(205, &[], REPLY_TIMEOUT, |_| true)
+                .is_ok_and(|v| v.is_empty())
+    }
+
+    fn transfer(
+        &mut self,
+        code: u16,
+        payload: &[u8],
+        timeout: Duration,
+        accept: impl Fn(&[u8]) -> bool,
+    ) -> Result<Vec<u8>, LinkError> {
         let frame = match self.v2 {
             true => encode_v2(code, payload),
             false => encode_v1(code, payload),
         }
         .map_err(|_| LinkError::Refused(code))?;
-        self.io
-            .write_all(&frame)
-            .and_then(|_| self.io.flush())
-            .map_err(|e| LinkError::Gone(e.to_string()))?;
-        self.sent += 1;
+        let status = code == cmd::STATUS_EX;
         let t0 = Instant::now();
+        let mut sent = false;
         let mut buf = [0u8; 4096];
         loop {
+            // After a timeout, first consume the outstanding status without
+            // sending a probe. Other commands can still use the link.
+            let blocked = status && self.status_pending;
+            if !sent && !blocked {
+                if !self.status_pending {
+                    self.parser = MspParser::from_fc();
+                }
+                self.io
+                    .write_all(&frame)
+                    .and_then(|_| self.io.flush())
+                    .map_err(|e| LinkError::Gone(e.to_string()))?;
+                self.sent += 1;
+                sent = true;
+            }
             match self.io.read(&mut buf) {
                 // EOF: el VCP puede devolver 0 al cerrarse. Sin pausa esto es
                 // un busy-spin al 100 % de CPU hasta el plazo.
                 Ok(0) => std::thread::sleep(Duration::from_millis(1)),
                 Ok(n) => {
+                    let mut answer = None;
                     for &b in &buf[..n] {
                         let Ok(Some(pkt)) = self.parser.parse(b) else {
                             continue;
                         };
-                        if pkt.cmd != code {
+                        if matches!(pkt.direction, MspPacketDirection::ToFlightController) {
                             continue;
                         }
-                        match pkt.direction {
-                            MspPacketDirection::FromFlightController => {
-                                return Ok(pkt.data.as_slice().to_vec())
+                        if self.status_pending && pkt.cmd == cmd::STATUS_EX {
+                            self.status_pending = false;
+                            continue;
+                        }
+                        if !sent || pkt.cmd != code || answer.is_some() {
+                            continue;
+                        }
+                        let data = pkt.data.as_slice();
+                        answer = match pkt.direction {
+                            MspPacketDirection::FromFlightController if accept(data) => {
+                                Some(Ok(data.to_vec()))
                             }
                             MspPacketDirection::Unsupported => {
-                                return Err(LinkError::Unsupported(code))
+                                Some(Err(LinkError::Unsupported(code)))
                             }
-                            // Eco de nuestra propia petición: no es respuesta.
-                            MspPacketDirection::ToFlightController => {}
+                            _ => None,
+                        };
+                        // A late status may follow another answer in this read.
+                        if answer.is_some() && !self.status_pending {
+                            break;
                         }
+                    }
+                    if let Some(reply) = answer {
+                        // A blocking read can finish after the deadline. The
+                        // reply was consumed, but cannot confirm disarm now.
+                        if status && t0.elapsed() >= timeout {
+                            return Err(LinkError::Timeout(code));
+                        }
+                        return reply;
                     }
                 }
                 Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
@@ -194,6 +257,9 @@ impl FcLink {
                 Err(e) => return Err(LinkError::Gone(e.to_string())),
             }
             if t0.elapsed() >= timeout {
+                if status && sent {
+                    self.status_pending = true;
+                }
                 return Err(LinkError::Timeout(code));
             }
         }
@@ -250,12 +316,44 @@ pub fn short_hash(raw: &[u8]) -> String {
     d[..6].iter().map(|b| format!("{b:02x}")).collect()
 }
 
+// serialport 4.10.1 returns IOCalloutDevice and IODialinDevice for the same
+// macOS service. Only collapse an exact pair, never just a shared serial.
+fn macos_callout<'a>(dialin: &BenchPort, ports: &'a [BenchPort]) -> Option<&'a BenchPort> {
+    if !cfg!(any(target_os = "macos", test)) {
+        return None;
+    }
+    let suffix = dialin.name.strip_prefix("/dev/tty.")?;
+    if suffix.is_empty() || suffix.contains('/') {
+        return None;
+    }
+    let mut pair = ports
+        .iter()
+        .filter(|p| p.name == dialin.name || p.name.strip_prefix("/dev/cu.") == Some(suffix));
+    let (a, b) = (pair.next()?, pair.next()?);
+    if pair.next().is_some()
+        || a.name == b.name
+        || a.vid != b.vid
+        || a.pid != b.pid
+        || a.serial_hash != b.serial_hash
+        || a.product != b.product
+    {
+        return None;
+    }
+    Some(if a.name == dialin.name { b } else { a })
+}
+
+fn distinct_ports(ports: &[BenchPort]) -> impl Iterator<Item = &BenchPort> + Clone {
+    ports
+        .iter()
+        .filter(move |p| macos_callout(p, ports).is_none())
+}
+
 /// Puertos de FC conectados. Solo enumera: no abre ninguno.
 pub fn list_ports() -> Vec<BenchPort> {
     let Ok(ports) = serialport::available_ports() else {
         return Vec::new();
     };
-    ports
+    let ports: Vec<_> = ports
         .into_iter()
         .filter_map(|p| {
             let serialport::SerialPortType::UsbPort(info) = p.port_type else {
@@ -269,7 +367,12 @@ pub fn list_ports() -> Vec<BenchPort> {
                 serial_hash: info.serial_number.map(|s| short_hash(s.as_bytes())),
             })
         })
-        .collect()
+        .collect();
+    if cfg!(target_os = "macos") {
+        distinct_ports(&ports).cloned().collect()
+    } else {
+        ports
+    }
 }
 
 /// Busca la misma unidad tras una reenumeración USB:
@@ -278,14 +381,16 @@ pub fn list_ports() -> Vec<BenchPort> {
 /// 3. Si no coincide el nombre, único puerto disponible con el mismo `(vid, pid)`.
 pub fn find_reopen_port(target: &BenchPort, available: &[BenchPort]) -> Option<BenchPort> {
     // Never fall back to a reused COM number if the original had a serial.
-    let mut candidates = available.iter().filter(|p| {
+    let mut candidates = distinct_ports(available).filter(|p| {
         p.vid == target.vid
             && p.pid == target.pid
             && (target.serial_hash.is_none() || p.serial_hash == target.serial_hash)
     });
     if target.serial_hash.is_none() {
-        if let Some(p) = candidates.clone().find(|p| p.name == target.name) {
-            return Some(p.clone());
+        let preferred = macos_callout(target, available).unwrap_or(target);
+        let mut exact = candidates.clone().filter(|p| p.name == preferred.name);
+        if let Some(p) = exact.next() {
+            return exact.next().is_none().then(|| p.clone());
         }
     }
     let first = candidates.next()?;
@@ -467,6 +572,122 @@ mod tests {
         assert_eq!(super::super::proto::status(&d).unwrap().cycle_us, 309);
     }
 
+    // The first request sees a disarmed board. It arms before the next request.
+    // Delay that first reply without changing the mock's MSP framing.
+    enum Delay {
+        UntilRetry,
+        Split,
+        AfterAnotherReply,
+        BlockingRead,
+    }
+
+    struct DelayedStatus {
+        fc: MockFc,
+        first: Option<Delay>,
+        held: Vec<u8>,
+    }
+
+    impl Write for DelayedStatus {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let n = self.fc.write(buf)?;
+            self.fc.scenario.armed = true;
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.fc.flush()
+        }
+    }
+
+    impl Read for DelayedStatus {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.first.take() {
+                Some(Delay::UntilRetry) => return Err(ErrorKind::TimedOut.into()),
+                Some(Delay::Split) => return self.fc.read(&mut buf[..5]),
+                Some(Delay::AfterAnotherReply) => {
+                    let n = self.fc.read(buf)?;
+                    self.held.extend_from_slice(&buf[..n]);
+                    return Err(ErrorKind::TimedOut.into());
+                }
+                Some(Delay::BlockingRead) => std::thread::sleep(Duration::from_millis(10)),
+                None => {}
+            }
+            let n = self.fc.read(buf)?;
+            let end = n + self.held.len();
+            buf[n..end].copy_from_slice(&self.held);
+            self.held.clear();
+            Ok(end)
+        }
+    }
+
+    #[test]
+    fn a_late_disarmed_status_never_confirms_the_next_request() {
+        for v2 in [true, false] {
+            for delay in [
+                Delay::UntilRetry,
+                Delay::Split,
+                Delay::AfterAnotherReply,
+                Delay::BlockingRead,
+            ] {
+                let fc = MockFc::new(Scenario::usb_only());
+                let log = fc.log();
+                let interleaved = matches!(delay, Delay::AfterAnotherReply);
+                let timeout = match delay {
+                    Delay::BlockingRead => Duration::from_millis(2),
+                    _ => Duration::ZERO,
+                };
+                let mut link = FcLink::new(Box::new(DelayedStatus {
+                    fc,
+                    first: Some(delay),
+                    held: Vec::new(),
+                }));
+                link.v2 = v2;
+                assert_eq!(
+                    link.request(cmd::STATUS_EX, timeout),
+                    Err(LinkError::Timeout(cmd::STATUS_EX))
+                );
+                let mut expected = vec![cmd::STATUS_EX];
+                if interleaved {
+                    assert_eq!(
+                        link.request(cmd::FC_VARIANT, REPLY_TIMEOUT).unwrap(),
+                        b"BTFL"
+                    );
+                    expected.push(cmd::FC_VARIANT);
+                }
+                let fresh = link.request(cmd::STATUS_EX, REPLY_TIMEOUT).unwrap();
+                assert!(super::super::proto::status(&fresh).unwrap().armed());
+                expected.push(cmd::STATUS_EX);
+                assert_eq!(log.lock().unwrap().received, expected);
+                assert_eq!((link.sent, link.refused), (expected.len() as u64, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_status_keeps_status_unknown_without_another_request() {
+        let fc = MockFc::new(Scenario::usb_only());
+        let log = fc.log();
+        let mut link = FcLink::new(Box::new(fc));
+        log.lock().unwrap().silent = true;
+        let missing = Err(LinkError::Timeout(cmd::STATUS_EX));
+        assert_eq!(link.request(cmd::STATUS_EX, Duration::ZERO), missing);
+        log.lock().unwrap().silent = false;
+        assert_eq!(
+            link.request(cmd::STATUS_EX, Duration::from_millis(2)),
+            missing
+        );
+        assert_eq!(
+            link.request(cmd::FC_VARIANT, REPLY_TIMEOUT).unwrap(),
+            b"BTFL"
+        );
+        assert_eq!(link.request(cmd::STATUS_EX, Duration::ZERO), missing);
+        assert_eq!(
+            log.lock().unwrap().received,
+            [cmd::STATUS_EX, cmd::FC_VARIANT]
+        );
+        assert_eq!((link.sent, link.refused), (2, 0));
+    }
+
     /// Transporte de test: entrega `pending` en la primera lectura tras el primer
     /// `write`; después se comporta como un puerto en silencio.
     struct DiscardFirst {
@@ -640,6 +861,124 @@ mod tests {
             link_v2.request(cmd::DATAFLASH_READ, REPLY_TIMEOUT),
             Err(LinkError::Refused(cmd::DATAFLASH_READ))
         );
+    }
+
+    #[test]
+    fn a_macos_callout_and_dialin_are_one_candidate_even_after_renumbering() {
+        let target = BenchPort {
+            name: "/dev/cu.usbmodem101".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: Some("Betaflight".into()),
+            serial_hash: Some(short_hash(b"UNIT-A")),
+        };
+        let callout = BenchPort {
+            name: "/dev/cu.usbmodem201".into(),
+            ..target.clone()
+        };
+        let dialin = BenchPort {
+            name: "/dev/tty.usbmodem201".into(),
+            ..target.clone()
+        };
+        for pair in [
+            [callout.clone(), dialin.clone()],
+            [dialin.clone(), callout.clone()],
+        ] {
+            assert!(distinct_ports(&pair).eq([&callout]));
+            assert_eq!(find_reopen_port(&target, &pair), Some(callout.clone()));
+            assert_eq!(find_reopen_port(&dialin, &pair), Some(callout.clone()));
+        }
+        assert_eq!(
+            find_reopen_port(&target, std::slice::from_ref(&dialin)),
+            Some(dialin.clone())
+        );
+        // A second board with the very same serial still makes the choice
+        // ambiguous, even if the original name happens to be present.
+        let other = BenchPort {
+            name: "/dev/tty.usbmodem101".into(),
+            ..target.clone()
+        };
+        assert!(find_reopen_port(&target, &[target.clone(), dialin.clone()]).is_none());
+        assert!(find_reopen_port(
+            &target,
+            &[callout.clone(), other, dialin.clone(), target.clone()]
+        )
+        .is_none());
+        assert!(
+            find_reopen_port(&target, &[callout.clone(), dialin.clone(), dialin.clone()]).is_none()
+        );
+        let different = BenchPort {
+            product: Some("Other".into()),
+            ..dialin
+        };
+        assert!(find_reopen_port(&target, &[callout, different]).is_none());
+    }
+
+    #[test]
+    fn a_macos_alias_needs_the_entire_device_name_and_matching_usb_details() {
+        let callout = BenchPort {
+            name: "/dev/cu.usbmodem101".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: None,
+            serial_hash: None,
+        };
+        let dialin = BenchPort {
+            name: "/dev/tty.usbmodem101".into(),
+            ..callout.clone()
+        };
+        let other = BenchPort {
+            name: "/dev/cu.usbmodem102".into(),
+            ..callout.clone()
+        };
+        let ports = [dialin.clone(), other.clone(), callout.clone()];
+        assert!(distinct_ports(&ports).eq([&other, &callout]));
+        assert_eq!(find_reopen_port(&dialin, &ports), Some(callout.clone()));
+        assert_eq!(find_reopen_port(&other, &ports), Some(other.clone()));
+        let moved = BenchPort {
+            name: "/dev/cu.usbmodem103".into(),
+            ..callout.clone()
+        };
+        assert!(find_reopen_port(&moved, &ports).is_none());
+        for mismatch in [
+            BenchPort {
+                vid: 0x2e3c,
+                ..dialin.clone()
+            },
+            BenchPort {
+                pid: 0x3256,
+                ..dialin.clone()
+            },
+            BenchPort {
+                serial_hash: Some(short_hash(b"UNIT-B")),
+                ..dialin.clone()
+            },
+            BenchPort {
+                name: "/dev/tty.usbmodem1011".into(),
+                ..dialin.clone()
+            },
+            BenchPort {
+                name: "/dev/tty.usbModem101".into(),
+                ..dialin.clone()
+            },
+            callout.clone(),
+        ] {
+            let pair = [callout.clone(), mismatch];
+            assert!(distinct_ports(&pair).eq(pair.iter()));
+        }
+        for suffix in ["", "usbmodem/101"] {
+            let pair = [
+                BenchPort {
+                    name: format!("/dev/cu.{suffix}"),
+                    ..callout.clone()
+                },
+                BenchPort {
+                    name: format!("/dev/tty.{suffix}"),
+                    ..dialin.clone()
+                },
+            ];
+            assert!(distinct_ports(&pair).eq(pair.iter()));
+        }
     }
 
     #[test]

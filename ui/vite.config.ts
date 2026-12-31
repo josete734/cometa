@@ -30,6 +30,10 @@ function standIn(): Plugin {
         if (sheet && existsSync(sheet)) return void createReadStream(sheet).pipe(res)
         // Without a core there are no maps: an empty tile is not an error.
         if (path === '/tiles/world') return void res.end('{"type":"FeatureCollection","features":[]}')
+        // A known-empty square for the isolated Meteor fixture. A missing
+        // square stays unknown on every other page, including development.
+        if (path.startsWith('/tiles/footprints/') && /[?,=]urban(?:,|&|$)/.test(req.headers.referer ?? ''))
+          return void res.end('{"extent":4096,"limited":false,"parts":[]}')
         if (path.startsWith('/tiles/')) return void res.writeHead(204).end()
         next()
       })
@@ -46,6 +50,12 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   // Vitest empties the style sheets it is not told to read, and one test measures the palette.
   test: { css: { include: /app\.css/ } },
+  // The offline server embeds a flat directory. Keep the local log decoder
+  // alongside app.js even when Vite emits a separate worker entry point.
+  worker: {
+    format: 'es',
+    rolldownOptions: { output: { entryFileNames: '[name].js', chunkFileNames: 'worker-[name].js' } },
+  },
   build: {
     copyPublicDir: false,
     outDir: `${CRATE}/assets/ui`,

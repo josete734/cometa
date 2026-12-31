@@ -307,6 +307,26 @@ const other = await jsonReq("/api/device/start",{method:"POST",headers:{"Content
 await jsonReq("/api/device/approve",{method:"POST",headers:{...H,"Content-Type":"application/json"},body:JSON.stringify({code:other.data.user_code,action:"approve"})});
 const otherAuth = await jsonReq("/api/device/poll",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({device_code:other.data.device_code})});
 const authB = {Authorization:"Bearer " + otherAuth.data.token};
+// Two desktops replace one file. Compare the bill with the object served by R2,
+// independently of which HTTP request happens to finish first.
+const used = async () => (await jsonReq("/api/sync/manifest", { headers: AH })).data.quota.used;
+const baseUsage = (await used()) - files[csvPath].size;
+for (const sizes of [[111, 111], [123, 80]]) {
+  await Promise.all(sizes.map((size, i) => putBytes(csvPath, new Uint8Array(size), i ? authB : AH)));
+  const current = await fetch(`${base}/${csvPath}`, { headers: H });
+  assert.equal(current.status, 200);
+  const bytes = (await current.arrayBuffer()).byteLength;
+  assert.ok(sizes.includes(bytes));
+  assert.equal(await used(), baseUsage + bytes);
+}
+await Promise.all([AH, authB].map(async (headers) => {
+  const response = await jsonReq("/api/sync/file?path=" + encodeURIComponent(csvPath), { method: "DELETE", headers });
+  assert.equal(response.status, 200);
+}));
+assert.equal(await used(), baseUsage);
+// Restore it before testing the separate deletion of the whole mission.
+await putBytes(csvPath, enc.encode("ts,alt_m\n0,1\n1,3\n"));
+assert.equal(await used(), baseUsage + files[csvPath].size);
 await putBytes("index.json", enc.encode(JSON.stringify({ missions: [] })),authB);
 await Promise.all(["a","b"].map((id,i)=>putBytes("index.json",enc.encode(JSON.stringify({missions:[{...index.missions[0],id}]})),i?authB:AH)));
 const list = () => jsonReq("/api/missions?days=0", { headers:H });

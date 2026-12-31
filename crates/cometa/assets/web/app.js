@@ -319,6 +319,7 @@ function invalidateLibrary() {
 }
 
 function resetPanel() {
+  closeOverview(); overviewId = ''; overviewTime = 0;
   sessionEpoch++;
   for (const controller of reads) controller.abort();
   reads.clear();
@@ -618,9 +619,77 @@ function refreshSessionSoon() {
   if (Date.now() - sessionAt < 5000) return;
   sessionAt = Date.now(); refreshSession();
 }
-function onHistoryRoute() { return location.hash === '#/' || location.hash === '' || location.hash === '#'; }
+// The overview reads only the selected mission. Never let a slow response
+// replace another selection or resurrect data after navigation or logout.
+let overview = null, overviewSeq = 0, overviewId = '', overviewTime = 0;
+function closeOverview() {
+  overviewSeq++;
+  overview?.destroy();
+  overview = null;
+}
+function onOverview() { return location.hash === '#/resumen'; }
+
+async function previewMission() {
+  closeOverview();
+  const seq = overviewSeq, select = $('#overview-flight'), host = $('#overview-view');
+  if (!select || !host) return;
+  const id = select.value;
+  if (id !== overviewId) { overviewId = id; overviewTime = 0; }
+  host.innerHTML = `<div class="empty" role="status">${L('Cargando…')}</div>`;
+  const live = () => seq === overviewSeq && host.isConnected && onOverview();
+  try {
+    const detail = await fetchDetail(id, { silent:true });
+    if (!live()) return;
+    const rows = detail?.samples_data;
+    if (!Array.isArray(rows) || rows.length < 2 || !(rows.at(-1).t > 0) ||
+        !rows.some(r => [r.alt, r.age, r.batt, r.speed].some(Number.isFinite) || (Number.isFinite(r.lat) && Number.isFinite(r.lon)))) {
+      host.innerHTML = `<div class="empty">${L('Sin datos de telemetría en este vuelo')} · <a class="link-btn" href="#/vuelo/${encodeURIComponent(id)}">${L('Abrir vuelo')}</a></div>`;
+      return;
+    }
+    overview = CometaReview.mount(host, rows, {
+      start:overviewTime, onTime: t => { overviewTime = t; },
+      open: t => { location.hash = '#/vuelo/' + encodeURIComponent(id) + '?t=' + t.toFixed(3); },
+    });
+  } catch (e) {
+    if (!live() || e.message === 'unauthorized') return;
+    host.innerHTML = `<div class="empty" role="alert">${L('No se pudo cargar la misión')} <button class="btn" type="button">${L('Reintentar')}</button></div>`;
+    $('button',host).onclick = previewMission;
+  }
+}
+function renderOverview() {
+  state.renderGen++;
+  closeOverview();
+  stopPlay();
+  navActive('history'); setCrumb([L('Historial'), L('Análisis')]); setTop();
+  const view = $('#view'), rows = state.missions;
+  const choices = rows.map(m => `<option value="${attr(m.id)}"${m.id === overviewId ? ' selected' : ''}>${esc(flightName(m.title))} · ${esc(fmtDate(m))} · ${esc(m.source)}</option>`).join('');
+  const head = `<div class="overview-head">
+    <h1 class="sr-only">${L('Resumen del vuelo')}</h1>
+    ${choices ? `<select id="overview-flight" aria-label="${attr(L('Seleccionar vuelo'))}">${choices}</select>` : ''}
+    ${daysSeg('overview-days', state.filter.days)}${filtersButton(activeFilters('history').length)}
+    <a class="btn primary" href="#/">${L('Ver historial')}</a>
+  </div>${filterChips('history')}`;
+  view.innerHTML = head + '<div class="overview-live rail"><div id="live-card" class="hidden"></div></div>' +
+    (choices ? `<div class="flight-review" id="overview-view"></div>
+      <div class="overview-total"><span>${L('Resumen de los vuelos visibles')}</span>
+      ${historyKpis().partial ? `<a href="#/">${L('Ver más vuelos')} →</a>` : ''}</div>${kpiStrip()}` : filterEmptyHtml());
+  bindFilterChips(view, 'history');
+  $$('#overview-days button').forEach(b => b.onclick = () => { state.filter.days = +b.dataset.days; refreshHistory(); });
+  $('#open-filters').onclick = () => openFilterSheet('history');
+  startLive();
+  if (choices) {
+    $('#overview-flight').onchange = previewMission;
+    return previewMission();
+  }
+  $('#clear-history-filters').onclick = () => { resetFilters('history', 0); refreshHistory(); };
+}
+
+function onHistoryRoute() { return onOverview() || location.hash === '#/' || !location.hash || location.hash === '#'; }
 // renderHistoryView() paints history or the first-run plate; refreshHistory() reloads the list first and keeps focus.
-function renderHistoryView(quiet) { return !state.missions.length && !state.stored ? renderFirstRun() : renderHistory(quiet); }
+function renderHistoryView(quiet) {
+  if (!state.missions.length && !state.stored) { closeOverview(); return renderFirstRun(); }
+  return onOverview() ? renderOverview() : renderHistory(quiet);
+}
 async function refreshHistory() {
   try {
     await keepFocus(async () => { if (await loadList() && onHistoryRoute()) await renderHistoryView(true); });
@@ -1358,8 +1427,9 @@ async function renderHistory(quiet = false) {
   const shown = state.missions.length;
   const sortSelect = `<select id="sort-select" class="sort-select" aria-label="${attr(L('Ordenar misiones'))}">${Object.keys(SORT_DIR).flatMap((k) => [k, `-${k}`]).map((k) => `<option value="${k}"${state.sort === k ? ' selected' : ''}>${sortLabel(k)}</option>`).join('')}</select>`;
   const filterBtn = filtersButton(nFilters);
+  const review = shown ? `<a href="#/resumen" id="open-review" class="btn">${CometaReview.icon('chart')}${L('Analizar vuelo')}</a>` : '';
   const head = `<div class="row-head"><div><h1>${L('Historial de vuelo')}</h1><p class="sub">${plural(state.stored, '{shown} de {n} vuelo', '{shown} de {n} vuelos', { shown })}</p></div>
-    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}${filterBtn}</div></div>${filterChips('history')}`;
+    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}${filterBtn}${review}</div></div>${filterChips('history')}`;
   if (!shown) {
     view.innerHTML = `${head}${filterEmptyHtml()}`;
   } else {
@@ -2810,6 +2880,7 @@ async function renderAccount() {
 }
 
 async function route(opts = {}) {
+  closeOverview();
   if (!state.session || !state.session.authenticated) { if ($('#login').classList.contains('hidden')) showLogin(); return false; }
   showApp(); sessionCard();
   const hash = location.hash || '#/';
@@ -2822,7 +2893,7 @@ async function route(opts = {}) {
   if (hash.startsWith('#/galeria')) return showView({ nav: 'gallery', crumb: [L('Galería')], title: L('Galería'), errorTitle: L('No se pudo cargar la galería ahora mismo.'), loader: () => renderGallery() }, opts);
   if (hash.startsWith('#/cuenta')) return showView({ nav: 'account', crumb: [L('Cuenta'), L('Nube y seguridad')], title: L('Cuenta'), loader: () => renderAccount() }, opts);
   return showView({
-    nav: 'history', crumb: [L('Historial'), L('Misiones')], title: L('Historial'), errorTitle: L('No se pudo cargar el historial'),
+    nav: 'history', crumb: [L('Historial'), onOverview() ? L('Análisis') : L('Misiones')], title: onOverview() ? L('Análisis') : L('Historial'), errorTitle: L('No se pudo cargar el historial'),
     loader: async (live) => { if (await loadList() && live()) await renderHistoryView(); },
   }, opts);
 }
@@ -2924,6 +2995,14 @@ function bindChrome() {
       return;
     }
     if (ev.key === 'Tab' && overlay) { trapFocus(ev, overlay); return; }
+    const searchChord = (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'k';
+    const slash = !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === '/';
+    if (search && !overlay && state.session?.authenticated && (searchChord || slash)) {
+      ev.preventDefault();
+      // A resize can update matches before the change event clears the drawer's inert flag.
+      openDrawer(MQ_DRAWER.matches);
+      search.focus(); search.select(); return;
+    }
     if (typing || !state.session || !state.session.authenticated) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (overlay) {
@@ -2935,12 +3014,6 @@ function bindChrome() {
       return;
     }
     if (ev.key === '?') { ev.preventDefault(); openShortcuts(); return; }
-    if (ev.key === '/') {
-      ev.preventDefault();
-      if (MQ_DRAWER.matches) openDrawer(true);
-      if (search) { search.focus(); search.select(); }
-      return;
-    }
     if (ev.key === 'g') { state.keyPrefix = 'g'; state.keyPrefixAt = Date.now(); return; }
     if (state.keyPrefix === 'g' && Date.now() - state.keyPrefixAt < 1200) {
       state.keyPrefix = '';

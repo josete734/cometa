@@ -99,7 +99,9 @@ fn channels_go_out_and_telemetry_comes_in() {
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(_) => break,
         }
-        live = shared.snapshot.lock().unwrap().stage == Stage::Live;
+        let snapshot = shared.snapshot.lock().unwrap();
+        live = snapshot.stage == Stage::Live && snapshot.batt.is_some();
+        drop(snapshot);
         std::thread::sleep(Duration::from_millis(20));
     }
     stop.store(true, Ordering::SeqCst);
@@ -109,7 +111,8 @@ fn channels_go_out_and_telemetry_comes_in() {
     assert!(saw_channels, "el driver debe enviar 0x16 con los canales");
     let snap = shared.snapshot.lock().unwrap().clone();
     assert_eq!(snap.method, "crsf");
-    assert!(snap.batt.is_some(), "la batería CRSF se mapea al snapshot");
+    assert!(snap.batt.is_none() && snap.battery_age_s.is_none());
+    assert!(snap.crsf_power.at.is_none() && snap.crsf_power.drawn_mah.is_none());
     assert!(snap.osd.is_some(), "la actitud CRSF se mapea al snapshot");
 }
 
@@ -162,6 +165,13 @@ fn permanent_usb_read_error_ends_control_and_requests_neutral_once() {
         }
     }
     let (_session, shared, stop) = session_and_shared(false);
+    {
+        let mut s = shared.snapshot.lock().unwrap();
+        s.crsf_power.at = Some(Instant::now());
+        s.crsf_power.drawn_mah = Some(22);
+        s.crsf_power.inspect = true;
+        s.battery_age_s = Some(0.);
+    }
     let mut port = LostUsb::default();
     let tx = Arc::new(AtomicU64::new(0));
     let rx = Arc::new(AtomicU64::new(0));
@@ -176,6 +186,9 @@ fn permanent_usb_read_error_ends_control_and_requests_neutral_once() {
     let snapshot = shared.snapshot.lock().unwrap();
     assert_eq!(snapshot.stage, Stage::Error);
     assert!(snapshot.dry && !snapshot.land_ready && snapshot.fc_mode.is_none());
+    assert!(snapshot.batt.is_none() && snapshot.battery_age_s.is_none());
+    assert!(snapshot.crsf_power.at.is_none() && snapshot.crsf_power.drawn_mah.is_none());
+    assert!(snapshot.crsf_power.inspect);
 }
 
 #[test]
@@ -384,13 +397,16 @@ fn a_refused_control_request_says_why_and_stays_safe() {
 }
 
 /// Simulate the spring-centred Legion stick in mode 2.
-struct ReadyPad(AtomicI8);
+struct ReadyPad(AtomicI8, AtomicI8);
 impl cometa_core::sticks::GamepadProvider for ReadyPad {
+    fn full_travel_descent(&self) -> bool {
+        true
+    }
     fn read_full(&self) -> Option<cometa_core::sticks::GamepadReading> {
         Some(cometa_core::sticks::GamepadReading {
             lx: 0.0,
             ly: f64::from(self.0.load(Ordering::SeqCst).min(1)),
-            rx: 0.0,
+            rx: f64::from(self.1.load(Ordering::SeqCst)),
             ry: 0.0,
             lt: 0.0,
             rt: 0.0,
@@ -410,10 +426,11 @@ impl cometa_core::sticks::GamepadProvider for ReadyPad {
 #[test]
 fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let (mut module_side, driver_side) = pair();
-    let pad = Arc::new(ReadyPad(AtomicI8::new(-1)));
+    let pad = Arc::new(ReadyPad(AtomicI8::new(-1), AtomicI8::new(0)));
     let mut cfg = SessionConfig::new(Arc::new(LogSink::new(&std::env::temp_dir())), pad.clone());
     cfg.method = "crsf".into();
     cfg.settings.mode = 2;
+    cfg.gain = 1.;
     let session = CrsfSession::for_test(cfg);
     let shared = session.shared();
     let stop = Arc::new(AtomicBool::new(false));
@@ -422,15 +439,17 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let mut buf = [0u8; 4096];
     let mut parser = crsf::Parser::new();
     let last = std::cell::Cell::new([0u16; 16]);
+    let questions = std::cell::Cell::new(0);
     let low = crsf::axis_to_channel(-1.0);
     let high = crsf::axis_to_channel(1.0);
+    let attitude = std::cell::Cell::new([0u8; 6]);
     // Feeds the loop like a Betaflight FC behind an ELRS link until `done`;
     // `arm` asks for control once the link is Live.
     let mut until = |fc_mode: &[u8], arm: bool, done: &dyn Fn() -> bool| {
         let mut requested = false;
         let deadline = Instant::now() + Duration::from_secs(4);
         while Instant::now() < deadline && !done() {
-            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
+            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &attitude.get()));
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &stats));
             // The FC can only acknowledge ARM after it has seen a high AUX.
             let report = if arm && last.get()[4] != high && fc_mode == b"STAB\0" {
@@ -443,6 +462,10 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
                 for pkt in parser.push(&buf[..n]) {
                     if pkt.ftype == crsf::TYPE_CHANNELS {
                         last.set(crsf::decode_channels(&pkt.payload).unwrap());
+                    } else {
+                        // A question to the module never travels with ARM high.
+                        assert_ne!(last.get()[4], high, "{:#04x}", pkt.ftype);
+                        questions.set(questions.get() + 1);
                     }
                 }
             }
@@ -487,7 +510,7 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
         .enabled));
     assert_eq!(last.get()[2], low);
     pad.0.store(1, Ordering::SeqCst);
-    assert!(until(b"STAB\0", false, &|| last.get()[2] > low + 10));
+    assert!(until(b"STAB\0", false, &|| last.get()[2] > low + 260));
     pad.0.store(0, Ordering::SeqCst);
     // Drain in-flight packets and check that returning to centre holds
     // the same on-wire throttle without jumping to the old hover setting.
@@ -500,6 +523,40 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let held = settle(120);
     assert!(held > low && held < crsf::axis_to_channel(-0.5));
     assert_eq!(settle(160), held);
+    // Check decoded packets, not only the UI percentage. A brief full-down
+    // movement lowers gas, then releasing the spring stick holds the new level.
+    pad.0.store(-1, Ordering::SeqCst);
+    let descending = settle(100);
+    assert!(descending > low && descending < held);
+    pad.0.store(0, Ordering::SeqCst);
+    let lower = settle(100);
+    assert!(lower > low && lower <= descending);
+    assert_eq!(settle(100), lower);
+    assert!(shared.snapshot.lock().unwrap().crsf_gas.enabled);
+    // Exercise both observations across the serial boundary. Compare the
+    // decoded channels themselves, including held gas and ARM, with baseline.
+    use cometa_core::drivers::crsf::Balance;
+    let baseline = last.get();
+    let mut tilted = [0u8; 6];
+    tilted[2..4].copy_from_slice(&(-500i16).to_be_bytes());
+    attitude.set(tilted);
+    assert!(until(b"STAB\0", false, &|| {
+        shared.snapshot.lock().unwrap().crsf_monitor.balance == Balance::Left
+    }));
+    assert_eq!(last.get(), baseline);
+    pad.1.store(-1, Ordering::SeqCst);
+    assert!(until(b"STAB\0", false, &|| last.get()[0] == low));
+    let mut bank = baseline;
+    bank[0] = low;
+    assert_eq!(last.get(), bank);
+    pad.1.store(0, Ordering::SeqCst);
+    assert!(until(b"STAB\0", false, &|| {
+        let report = shared.snapshot.lock().unwrap().crsf_monitor;
+        last.get() == baseline
+            && report.pulse.is_some_and(|p| p.peak < 0)
+            && report.balance == Balance::Measuring
+    }));
+    attitude.set([0; 6]);
     // The operator can cut even with the throttle pushed up, without a UI
     // thread. Echoed armed reports must not be presented as a confirmed stop.
     pad.0.store(2, Ordering::SeqCst);
@@ -508,6 +565,10 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
         s.dry && s.crsf_gas.awaiting_disarm && last.get()[4] == low && last.get()[2] == low
     }));
     pad.0.store(-1, Ordering::SeqCst);
+    assert_eq!(
+        shared.snapshot.lock().unwrap().crsf_monitor,
+        Default::default()
+    );
     assert!(until(b"STAB*\0", false, &|| {
         let s = shared.snapshot.lock().unwrap();
         s.dry && !s.crsf_gas.awaiting_disarm && s.fc_armed() == Some(false)
@@ -531,6 +592,7 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let _ = h.join();
     assert!(refused, "{:?}", disarmed.takeoff_refusal);
     assert!(returned_safe && safe.dry);
+    assert!(questions.get() > 0, "it does ask with the control off");
     assert!(!safe.crsf_gas.enabled && !safe.crsf_gas.ready);
     assert_eq!(safe.last_sticks[2], crsf::axis_to_channel(-1.));
     assert_eq!(disarmed.fc_armed(), Some(false));

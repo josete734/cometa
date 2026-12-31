@@ -106,6 +106,12 @@ fn shown(app: &CometaApp) -> Family {
         .unwrap_or(Family::Neo)
 }
 
+impl CometaApp {
+    pub(super) fn simulator_tab(&self) -> bool {
+        shown(self) == Family::Sim && stage(self, Family::Sim) == "idle"
+    }
+}
+
 fn stage(app: &CometaApp, family: Family) -> &'static str {
     if family == Family::Bench {
         return match app.banco.state().phase {
@@ -228,7 +234,9 @@ fn words(app: &CometaApp, family: Family, stage: &str) -> (String, Tone) {
             let what = match family {
                 Family::Neo => t("Enciéndelo y ponlo en el suelo. Cometa se conecta sola."),
                 Family::Fpv => t("Conecta la radio por USB y enciende el dron."),
-                Family::Bench => t("Conecta la placa por USB, sin hélices. Solo lectura."),
+                Family::Bench => t(
+                    "Conecta la placa por USB, sin hélices. La calibración requiere confirmación.",
+                ),
                 Family::Mav => t("Escucha a cualquier dron con ArduPilot o PX4."),
                 Family::Sim => t("Elige un dron y vuela con el mando o el teclado."),
             };
@@ -271,10 +279,10 @@ fn missing(app: &CometaApp, family: Family) -> Option<&'static str> {
             let known = address.starts_with("udpin:") || address.starts_with("udpout:");
             (!known).then(|| t("La dirección empieza por udpin: o udpout:"))
         }
-        Family::Sim => {
-            let grabbing = app.capture.is_some();
-            grabbing.then(|| t("Cierra antes el vídeo HDMI."))
-        }
+        Family::Sim if !app.interrupted_flights.is_empty() => Some(t(FLIGHT_UNRESOLVED)),
+        Family::Sim if app.capture.is_some() => Some(t("Cierra antes el vídeo HDMI.")),
+        Family::Sim => (!app.can_start_demo())
+            .then(|| t("Desconecta el dron y la capturadora antes de abrir el simulador")),
     }
 }
 
@@ -409,7 +417,22 @@ fn telemetry_hint(s: &Snapshot) -> Option<&'static str> {
 
 /// Betaflight decides what the sticks do: the pilot must know which mode it is in.
 fn radio_note(app: &CometaApp) -> Value {
-    let floor = t("El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo.");
+    let floor = t("El gas mínimo no desarma. LB + RB durante 0,3 s desarma si están asignados. En vuelo, el dron cae.");
+    if let Some(level) = app
+        .snapshot
+        .crsf_level
+        .filter(|_| app.snapshot.dry && app.elrs_ready())
+    {
+        return notice(
+            t(level.message()),
+            floor,
+            if level.block().is_some() {
+                Tone::Warn
+            } else {
+                Tone::Info
+            },
+        );
+    }
     match app.snapshot.betaflight_mode().map(|mode| mode.name) {
         None => notice(
             t("Esperando el modo de Betaflight"),
@@ -455,8 +478,55 @@ fn failure(app: &CometaApp, family: Family) -> Value {
     )
 }
 
+// A failed attempt can leave an error banner with no driver attached.
+// Only its acknowledgement is local. Never clear a session or a cut here.
+fn can_dismiss_failure(app: &CometaApp) -> bool {
+    app.on_connect_page()
+        && app.simulator_tab()
+        && !app.leaving
+        && !app.asking()
+        && app.banner_stage == "error"
+        && app.snapshot.stage == Stage::Idle
+        && app.can_start_demo()
+        && app.controller.banner().0 == "error"
+}
+
+// A port or handshake failure can leave a stopped driver attached. Check
+// the driver as well as the displayed state. A late click must never close
+// a new connection, a retry, or a link that may be in flight.
+fn can_release_failure(app: &CometaApp) -> bool {
+    matches!(app.snapshot.stage, Stage::Error | Stage::Disconnected)
+        && app.on_connect_page()
+        && app.simulator_tab()
+        && !app.leaving
+        && !app.asking()
+        && app.controller.snapshot().is_some_and(|s| {
+            s.stage == app.snapshot.stage
+                && s.method == app.snapshot.method
+                && s.serial_hex == app.snapshot.serial_hex
+                && !s.motors_running()
+                && !s.taking_off
+                && !s.landing_active
+                && !s.flew_this_session
+                && (s.method != "crsf"
+                    || (s.dry && !s.crsf_gas.awaiting_disarm && s.fc_armed() != Some(true)))
+        })
+}
+
 /// Other ways in when the usual one has failed.
 fn offers(app: &CometaApp, family: Family, stage: &str) -> Vec<Value> {
+    if family == Family::Sim && can_release_failure(app) {
+        return vec![json!({
+            "does": "connect.release",
+            "label": t("Cerrar la conexión fallida")
+        })];
+    }
+    if family == Family::Sim && can_dismiss_failure(app) {
+        return vec![json!({
+            "does": "connect.dismiss",
+            "label": t("Cerrar el aviso para practicar")
+        })];
+    }
     let stuck = format::cold_recovery_required(Some(&app.snapshot));
     if family != Family::Neo || stage != "error" && !stuck {
         return vec![];
@@ -519,6 +589,27 @@ fn grabber(app: &CometaApp) -> Value {
     })
 }
 
+fn can_change_response(app: &CometaApp) -> bool {
+    confirmed_rest(app)
+        && app
+            .controller
+            .shared
+            .as_ref()
+            .is_some_and(|s| s.gamepad.read_sample().is_some())
+}
+
+fn confirmed_rest(app: &CometaApp) -> bool {
+    let s = &app.snapshot;
+    app.is_elrs()
+        && app.dry
+        && !app.controller.closing()
+        && s.stage == Stage::Live
+        && s.link_health.is_some()
+        && s.dry
+        && !s.crsf_gas.awaiting_disarm
+        && s.fc_armed() == Some(false)
+}
+
 fn connect(app: &mut CometaApp) -> Value {
     let app = &*app;
     let family = shown(app);
@@ -545,14 +636,24 @@ fn connect(app: &mut CometaApp) -> Value {
         (115_200, "115k"),
     ];
     let one = |value: String, label: String| json!({"value": value, "label": label});
-    // The softer curve belongs to one connection and is chosen on the ground.
-    let resting = app.is_elrs()
-        && s.stage == Stage::Live
-        && s.link_health.is_some()
-        && s.dry
-        && !s.crsf_gas.awaiting_disarm
-        && s.fc_armed() == Some(false);
-    let level_check = s.osd.as_ref().filter(|_| resting && s.osd_age_s.is_some());
+    let resting = can_change_response(app);
+    let reach = resting.then(|| {
+        [false, true].map(|curve| {
+            let cfg = &app.settings;
+            let command = cometa_core::drivers::crsf::lateral_response(
+                1.,
+                cfg.deadzone,
+                cfg.gain,
+                cfg.expo,
+                curve,
+            );
+            (command * 10_000.).round() / 100.
+        })
+    });
+    let level_check = s
+        .osd
+        .as_ref()
+        .filter(|_| confirmed_rest(app) && s.osd_age_s.is_some());
 
     let address = &app.mavlink_endpoint;
     let bridge = if app.dronebridge_host.trim().is_empty() {
@@ -588,7 +689,7 @@ fn connect(app: &mut CometaApp) -> Value {
             ),
             SimProfile::MeteorElrs => (
                 t("Meteor75, gas manual"),
-                t("El gas se queda donde lo dejas, como en la radio."),
+                t("Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."),
             ),
             SimProfile::WhoopAngle => (
                 t("Meteor75, Angle"),
@@ -625,6 +726,8 @@ fn connect(app: &mut CometaApp) -> Value {
             "baud": app.crsf_baud.to_string(),
             "bauds": bauds.map(|(baud, label)| one(baud.to_string(), label.into())),
             "angle": resting.then_some(app.crsf_angle_curve),
+            "reach": reach,
+            "soft": (resting && app.full_travel_descent()).then_some(app.crsf_soft_gas),
             "level": level_check.map(|o| {
                 [o.roll, o.pitch].map(|angle| (angle * 10.).round() / 10.)
             }),
@@ -715,6 +818,17 @@ fn open(app: &mut CometaApp) {
 fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "connect.go" => open(app),
+        "connect.dismiss" => {
+            if can_dismiss_failure(app) {
+                app.controller.set_banner("idle", "");
+                (app.banner_stage, app.banner_text) = app.controller.banner();
+            }
+        }
+        "connect.release" => {
+            if can_release_failure(app) {
+                app.disconnect();
+            }
+        }
         "connect.stop" => match current_link(app) {
             Some(Family::Sim) => app.toggle_demo(),
             Some(Family::Bench) => app.banco.disconnect(),
@@ -801,8 +915,14 @@ fn radio_settings(app: &mut CometaApp, args: &Args) -> Result<(), String> {
         let baud = baud.parse().ok();
         let known = [BAUD_DEFAULT, BAUD_ALT, 115_200];
         app.crsf_baud = baud.filter(|n| known.contains(n)).ok_or("baud")?;
-    } else {
-        app.crsf_angle_curve = args.bool("angle")?;
+    } else if can_change_response(app) {
+        if let Ok(soft) = args.bool("soft") {
+            if app.full_travel_descent() {
+                app.crsf_soft_gas = soft;
+            }
+        } else {
+            app.crsf_angle_curve = args.bool("angle")?;
+        }
     }
     Ok(())
 }
@@ -889,11 +1009,97 @@ fn scenes() -> Vec<CometaApp> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::interaction::isolated_app;
+    use super::super::interaction::{isolated_app, with_reading};
     use super::*;
     use crate::devices::PORT_SCAN_MAX_AGE;
 
     const TX: &str = "Silicon Labs CP210x (10c4:ea60)";
+
+    #[test]
+    fn response_switches_are_ground_only_and_do_not_queue_thrust() {
+        use cometa_core::driver::DriverSession;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct SpringPad(AtomicBool);
+        impl cometa_core::sticks::GamepadProvider for SpringPad {
+            fn read_full(&self) -> Option<cometa_core::sticks::GamepadReading> {
+                self.0
+                    .load(Ordering::Relaxed)
+                    .then_some(cometa_core::sticks::GamepadReading {
+                        lx: 0.,
+                        ly: 0.,
+                        rx: 0.,
+                        ry: 0.,
+                        lt: 0.,
+                        rt: 0.,
+                        buttons: 0,
+                        packet: 1,
+                        slot: Some(0),
+                    })
+            }
+            fn rumble(&self, _: f64, _: u32) {}
+            fn full_travel_descent(&self) -> bool {
+                true
+            }
+        }
+        let mut app = isolated_app();
+        let pad = std::sync::Arc::new(SpringPad(AtomicBool::new(true)));
+        let mut cfg =
+            cometa_core::session::SessionConfig::new(app.controller.log.clone(), pad.clone());
+        cfg.dry = true;
+        let session = crsf::CrsfSession::for_test(cfg);
+        app.controller.shared = Some(session.shared());
+        app.settings.gain = 0.5;
+        app.settings.expo = 0.3;
+        app.settings.deadzone = 0.2;
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.dry = true;
+        app.snapshot.fc_mode = Some("STAB*".into());
+        app.snapshot.link_health = Some(cometa_core::link_health::LinkHealth::evaluate(
+            Some(0.1),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        let v = connect(&mut app);
+        assert_eq!(v["fpv"]["soft"], true);
+        assert_eq!(v["fpv"]["angle"], false);
+        assert_eq!(v["fpv"]["reach"], json!([38.75, 50.0]));
+        ask(&mut app, "connect.fpv", json!({"soft":false}));
+        ask(&mut app, "connect.fpv", json!({"angle":true}));
+        assert!(app.crsf_angle_curve && !app.crsf_soft_gas);
+        // The arm command can precede the next snapshot by a frame.
+        for (dry, connected) in [(false, true), (true, false)] {
+            app.dry = dry;
+            pad.0.store(connected, Ordering::Relaxed);
+            assert!(connect(&mut app)["fpv"]["soft"].is_null());
+            ask(&mut app, "connect.fpv", json!({"soft":true}));
+            ask(&mut app, "connect.fpv", json!({"angle":false}));
+            assert!(app.crsf_angle_curve && !app.crsf_soft_gas);
+        }
+        pad.0.store(true, Ordering::Relaxed);
+        for (dry, pending, mode) in [
+            (false, false, "STAB*"),
+            (true, true, "STAB*"),
+            (true, false, "STAB"),
+        ] {
+            app.snapshot.dry = dry;
+            app.snapshot.crsf_gas.awaiting_disarm = pending;
+            app.snapshot.fc_mode = Some(mode.into());
+            assert!(connect(&mut app)["fpv"]["soft"].is_null());
+            ask(&mut app, "connect.fpv", json!({"soft":true}));
+            ask(&mut app, "connect.fpv", json!({"angle":false}));
+            assert!(app.crsf_angle_curve && !app.crsf_soft_gas);
+        }
+        assert!(session.shared().controls.lock().unwrap().pending.is_empty());
+    }
 
     fn ask(app: &mut CometaApp, name: &str, args: Value) {
         command(app, name, &Args::of(args)).unwrap().unwrap();
@@ -1017,6 +1223,196 @@ mod tests {
         assert_eq!(page["go"]["can"], true);
         assert_eq!(page["problem"]["title"], t("Aún no envía su posición"));
         assert_eq!(page["problem"]["tone"], "info");
+    }
+
+    #[test]
+    fn a_failed_driver_session_can_be_closed_before_practice() {
+        for method in ["crsf", "mavlink", "ble"] {
+            let mut app = isolated_app();
+            app.show_tab(Tab::Connection);
+            let failed = Snapshot {
+                method: method.into(),
+                stage: Stage::Error,
+                dry: true,
+                ..Default::default()
+            };
+            with_reading(&mut app, failed);
+            app.controller.set_banner(
+                if method == "ble" {
+                    "error"
+                } else {
+                    "connecting"
+                },
+                "",
+            );
+            app.pre_frame();
+            ask(&mut app, "connect.family", json!({"to": "sim"}));
+            let page = connect(&mut app);
+            assert_eq!(page["family"], "sim");
+            assert_eq!(page["go"]["can"], false);
+            assert_eq!(page["offers"][0]["does"], "connect.release");
+            ask(&mut app, "connect.dismiss", json!({}));
+            assert!(app.controller.session.is_some());
+            ask(&mut app, "connect.release", json!({}));
+            app.pre_frame();
+            assert!(app.controller.idle_for_demo() && app.demo.is_none());
+            assert!(maps::offline_for_maps(&app));
+            assert_eq!(connect(&mut app)["offers"], json!([]));
+        }
+    }
+
+    #[test]
+    fn an_ended_ground_session_can_be_released_but_a_stale_neo_landing_cannot() {
+        let mut app = isolated_app();
+        app.show_tab(Tab::Connection);
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        let mut ended = cometa_core::demo::demo_snapshot();
+        ended.stage = Stage::Disconnected;
+        ended.method = "wifi".into();
+        ended.serial_hex = "abcd".into();
+        ended.link_age_s = Some(22.);
+        ended.osd_age_s = Some(22.);
+        ended.flew_this_session = false;
+        let osd = ended.osd.as_mut().unwrap();
+        osd.on_ground = true;
+        osd.in_air = false;
+        osd.motor_on = false;
+        with_reading(&mut app, ended.clone());
+        app.pre_frame();
+        assert_eq!(connect(&mut app)["offers"][0]["does"], "connect.release");
+        ask(&mut app, "connect.release", json!({}));
+        app.pre_frame();
+        assert!(app.can_start_demo());
+
+        // After a flight the last motor flags might predate a further
+        // takeoff. Powering down the Neo cannot confirm a landing.
+        ended.flew_this_session = true;
+        with_reading(&mut app, ended);
+        app.pre_frame();
+        assert!(app.maybe_flying());
+        ask(&mut app, "connect.release", json!({}));
+        assert!(app.controller.session.is_some());
+        app.disconnect();
+        assert!(app.asking());
+        app.answer_confirm(app.confirm_id, true);
+        app.pre_frame();
+        assert!(!app.can_start_demo());
+    }
+
+    #[test]
+    fn a_late_release_never_detaches_a_replacement_or_unsafe_session() {
+        let mut app = isolated_app();
+        app.show_tab(Tab::Connection);
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        let failed = Snapshot {
+            method: "crsf".into(),
+            stage: Stage::Error,
+            dry: true,
+            ..Default::default()
+        };
+        with_reading(&mut app, failed.clone());
+        app.pre_frame();
+        assert!(can_release_failure(&app));
+        // The view still shows the old error when the command arrives.
+        let changes: [fn(&mut Snapshot); 10] = [
+            |s| s.stage = Stage::Connecting,
+            |s| s.stage = Stage::Live,
+            |s| s.method = "mavlink".into(),
+            |s| s.serial_hex = "abcd".into(),
+            |s| s.flew_this_session = true,
+            |s| s.landing_active = true,
+            |s| s.taking_off = true,
+            |s| s.dry = false,
+            |s| s.fc_mode = Some("STAB".into()),
+            |s| s.crsf_gas.awaiting_disarm = true,
+        ];
+        for change in changes {
+            let mut current = failed.clone();
+            change(&mut current);
+            with_reading(&mut app, current);
+            ask(&mut app, "connect.release", json!({}));
+            assert!(app.controller.session.is_some() && !app.asking());
+        }
+        with_reading(&mut app, failed);
+        app.show_tab(Tab::Settings);
+        ask(&mut app, "connect.release", json!({}));
+        assert!(app.controller.session.is_some());
+        app.show_tab(Tab::Connection);
+        ask(&mut app, "connect.family", json!({"to": "mav"}));
+        ask(&mut app, "connect.release", json!({}));
+        assert!(app.controller.session.is_some());
+    }
+
+    #[test]
+    fn closing_a_failed_retry_keeps_the_original_flight_hold() {
+        let mut app = isolated_app();
+        app.show_tab(Tab::Connection);
+        app.snapshot.method = "ble".into();
+        app.snapshot.flew_this_session = true;
+        app.snapshot.osd = None;
+        app.run_confirm(ConfirmAction::DisconnectInFlight);
+        let failed = Snapshot {
+            stage: Stage::Error,
+            method: "ble".into(),
+            ..Default::default()
+        };
+        with_reading(&mut app, failed);
+        app.controller.set_banner("error", "");
+        app.pre_frame();
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        assert_eq!(connect(&mut app)["offers"][0]["does"], "connect.release");
+        ask(&mut app, "connect.release", json!({}));
+        app.pre_frame();
+        assert!(app.controller.idle_for_demo());
+        assert_eq!(connect(&mut app)["go"]["why"], t(FLIGHT_UNRESOLVED));
+        assert!(!maps::offline_for_maps(&app));
+    }
+
+    #[test]
+    fn only_a_finished_attempt_can_be_dismissed_before_practice() {
+        let mut app = isolated_app();
+        app.show_tab(Tab::Connection);
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        app.controller.set_banner("error", "test");
+        app.pre_frame();
+        assert_eq!(connect(&mut app)["offers"][0]["does"], "connect.dismiss");
+        assert!(!maps::offline_for_maps(&app));
+        // The worker has already moved on. A stale button cannot erase it.
+        app.controller.set_banner("connecting", "test");
+        ask(&mut app, "connect.dismiss", json!({}));
+        assert_eq!(app.controller.banner().0, "connecting");
+        app.controller.set_banner("error", "test");
+        app.snapshot.stage = Stage::Error;
+        ask(&mut app, "connect.dismiss", json!({}));
+        assert_eq!(app.controller.banner().0, "error");
+        app.pre_frame();
+        ask(&mut app, "connect.dismiss", json!({}));
+        assert!(maps::offline_for_maps(&app));
+        assert!(app.controller.idle_for_demo() && app.demo.is_none());
+        app.snapshot.flew_this_session = true;
+        app.snapshot.osd = None;
+        app.run_confirm(ConfirmAction::DisconnectInFlight);
+        app.controller.set_banner("error", "test");
+        app.pre_frame();
+        assert_eq!(connect(&mut app)["offers"], json!([]));
+        ask(&mut app, "connect.dismiss", json!({}));
+        assert_eq!(app.controller.banner().0, "error");
+        assert!(!maps::offline_for_maps(&app));
+    }
+
+    #[test]
+    fn the_sim_tab_explains_why_an_unresolved_flight_is_blocking_practice() {
+        let mut app = isolated_app();
+        app.snapshot.flew_this_session = true;
+        app.snapshot.osd = None;
+        app.run_confirm(ConfirmAction::DisconnectInFlight);
+        app.pre_frame();
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        let page = connect(&mut app);
+        assert_eq!(page["go"]["can"], false);
+        assert_eq!(page["go"]["why"], t(FLIGHT_UNRESOLVED));
+        ask(&mut app, "connect.go", json!({}));
+        assert!(app.demo.is_none());
     }
 
     #[test]

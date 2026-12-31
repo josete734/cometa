@@ -150,7 +150,11 @@ pub fn sample_at(samples: &[ReplaySample], elapsed_s: f64) -> Option<ReplaySampl
     Some(ReplaySample {
         time,
         gps,
-        altitude: field(a.altitude, b.altitude),
+        altitude: if a.altitude_ref == b.altitude_ref {
+            field(a.altitude, b.altitude)
+        } else {
+            None
+        },
         altitude_ref: if a.altitude_ref == b.altitude_ref {
             a.altitude_ref
         } else {
@@ -425,7 +429,9 @@ mod tests {
             AltitudeReference::RelativeHome
         );
         assert_eq!(tagged.samples[1].altitude_ref, AltitudeReference::Amsl);
-        // Interpolating different datums cannot keep either label.
+        assert_eq!(tagged.sample_at(0.).unwrap().altitude, Some(10.));
+        assert_eq!(tagged.sample_at(1.).unwrap().altitude, None);
+        assert_eq!(tagged.sample_at(2.).unwrap().altitude, Some(12.));
         assert_eq!(
             tagged.sample_at(1.).unwrap().altitude_ref,
             AltitudeReference::Unknown

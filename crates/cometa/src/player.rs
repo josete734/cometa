@@ -76,6 +76,8 @@ pub struct MissionPlayer {
     pub(crate) speed: f64,
     pub(crate) hud: bool,
     last_tick: Option<Instant>,
+    /// Half-open interval on the mission clock, local to this selection.
+    pub(crate) repeat: Option<[f64; 2]>,
     worker: Option<Worker>,
     /// The decoded image of the instant shown.
     pub(crate) picture: Option<Arc<RgbFrame>>,
@@ -84,7 +86,7 @@ pub struct MissionPlayer {
     pub(crate) error: Option<String>,
 }
 
-pub(crate) const SPEEDS: [f64; 4] = [0.5, 1., 2., 4.];
+pub(crate) const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 
 fn stale_age(s: &Sample) -> Option<f64> {
     s.link_age_ms.filter(|ms| *ms > review::STALE_MS)
@@ -133,6 +135,7 @@ impl MissionPlayer {
         self.error = None;
     }
     pub fn suspend(&mut self) {
+        self.repeat = None;
         self.playing = false;
         self.last_tick = None;
         self.release_film();
@@ -154,19 +157,54 @@ impl MissionPlayer {
             self.hud = false;
         }
     }
-    pub(crate) fn advance(&mut self, time: &mut f64, duration: f64) {
-        *time = time.clamp(0., duration);
-        if self.playing {
-            let now = Instant::now();
-            if let Some(last) = self.last_tick {
-                let delta = now.duration_since(last).as_secs_f64() * self.speed();
-                *time = (*time + delta).min(duration);
-            }
-            self.playing = *time < duration;
-            self.last_tick = Some(now);
-        } else {
-            self.last_tick = None;
+    pub(crate) fn repeat_range(
+        &mut self,
+        time: &mut f64,
+        duration: f64,
+        from: f64,
+        to: f64,
+    ) -> Result<(), String> {
+        // Reject malformed or sub-second intervals before changing playback.
+        if !(from >= 0. && to <= duration && to - from >= 1. - 1e-9) {
+            return Err("range".into());
         }
+        self.repeat = Some([from, to]);
+        self.seek(time, from);
+        self.playing = true;
+        Ok(())
+    }
+
+    pub(crate) fn advance(&mut self, time: &mut f64, duration: f64) {
+        self.advance_at(time, duration, Instant::now());
+    }
+
+    fn advance_at(&mut self, time: &mut f64, duration: f64, now: Instant) {
+        *time = time.clamp(0., duration);
+        if !self.playing {
+            self.last_tick = None;
+            return;
+        }
+        let delta = self.last_tick.replace(now).map_or(0., |last| {
+            now.saturating_duration_since(last).as_secs_f64() * self.speed()
+        });
+        if let Some([a, b]) = self.repeat {
+            if b <= duration && (a..b).contains(time) {
+                let next = *time + delta;
+                if next >= b {
+                    // Carry excess time over the boundary, even after several
+                    // laps. Clear the last image before the new decoder reply.
+                    let wrapped = a + (next - a).rem_euclid(b - a);
+                    *time = if wrapped < b { wrapped } else { a };
+                    self.clear();
+                } else {
+                    *time = next;
+                }
+                return;
+            }
+            self.repeat = None;
+        }
+        *time = (*time + delta).min(duration);
+        self.playing = *time < duration;
     }
     pub(crate) fn speed(&self) -> f64 {
         if self.speed > 0. {
@@ -178,6 +216,9 @@ impl MissionPlayer {
     pub(crate) fn seek(&mut self, time: &mut f64, target: f64) {
         self.playing = false;
         self.last_tick = None;
+        if self.repeat.is_some_and(|[a, b]| !(a..b).contains(&target)) {
+            self.repeat = None;
+        }
         *time = target;
         self.clear();
     }

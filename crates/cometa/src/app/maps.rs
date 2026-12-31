@@ -7,7 +7,7 @@ use crate::minimap::{maps_changed, maps_revision};
 use crate::offline::{self, Choice, Estimate, Monitor, Part, Reach, Target};
 use cometa_core::atlas::dem::{self, DemStore};
 use cometa_core::atlas::packs::{self, Area, Pack};
-use cometa_core::atlas::{self, cartography, Layer, Point, Sheet};
+use cometa_core::atlas::{self, cartography, surfaces, Layer, Point, Sheet};
 use cometa_core::demo::HOME;
 use cometa_core::enaire::{self, AssessQuery, Assessment, CraftDatum, Dataset, FixSample};
 use serde_json::{json, Value};
@@ -18,6 +18,7 @@ pub(crate) const ZONE: Zone = Zone {
     open: |_| {},
     slices: &[
         slice("maps", 500, library),
+        slice("cameraPad", 50, camera_pad),
         slice("download", 250, download),
         slice("here", 500, here),
     ],
@@ -31,6 +32,7 @@ const WIND_REACH_M: f64 = 25_000.;
 
 #[derive(Default)]
 pub(crate) struct State {
+    camera_pad: CameraPad,
     saved: Arc<Vec<Saved>>,
     /// Revision of the maps folder that `saved` was read at.
     scanned: Option<u64>,
@@ -44,6 +46,15 @@ pub(crate) struct State {
     done: Option<Vec<(Part, Result<(), String>)>>,
     spot: Option<Spot>,
     exporting: Option<(String, JoinHandle<Result<usize, String>>)>,
+}
+
+impl State {
+    fn withdraw_surface(&mut self) {
+        self.choice.surface = false;
+        if let Some(job) = &self.job {
+            job.monitor.withdraw_surface();
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -71,16 +82,21 @@ enum What {
     Streets(Box<Pack>),
     Photo(Vec<Sheet>),
     Heights(PathBuf, u8),
+    Surface(PathBuf),
 }
 
 #[derive(Clone)]
 struct Saved {
     id: String,
     what: What,
+    /// A hint from the bundled town list, never a reverse-geocoding request.
+    near: Option<&'static str>,
     /// `YYYY-MM-DD`
     date: Option<String>,
     bytes: u64,
     area: Area,
+    /// Projected centre of a real sheet. The extent of a group can have holes.
+    anchor: Point,
 }
 
 struct Ground {
@@ -115,6 +131,18 @@ fn around(a: Area, b: Area) -> Area {
 
 fn square(sheet: &Sheet) -> Area {
     Area::from_view(sheet.center, sheet.span, sheet.span)
+}
+
+/// Pick a usable starting point before publishing the group to the page. A
+/// corridor shaped like a U or a loop may have nothing at its geometric centre.
+fn photo_anchor(area: Area, sheets: &[Sheet]) -> Point {
+    let [x, y] = area.center();
+    let distance = |p: &Point| (p[0] - x).hypot(p[1] - y);
+    sheets
+        .iter()
+        .map(|s| s.center)
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or([x, y])
 }
 
 /// Sheets of one layer and detail that touch are one map for the pilot, who
@@ -160,6 +188,7 @@ fn read(dir: &Path) -> Vec<Saved> {
             let area = *pack.selection.areas.first()?;
             Some(Saved {
                 id: id_of(&[name_of(&pack.path)]),
+                near: None,
                 date: Some(pack.date.chars().take(10).collect::<String>()).map(|d| {
                     if d.len() == 8 {
                         format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..])
@@ -169,12 +198,18 @@ fn read(dir: &Path) -> Vec<Saved> {
                 }),
                 bytes: pack.size,
                 area,
+                anchor: area.center(),
                 what: What::Streets(Box::new(pack)),
             })
         })
         .collect();
     saved.extend(gather(atlas::list(dir)).into_iter().map(|mut sheets| {
         sheets.sort_by_key(Sheet::cache_key);
+        let area = sheets
+            .iter()
+            .map(square)
+            .reduce(around)
+            .unwrap_or_else(|| square(&sheets[0]));
         let names: Vec<_> = sheets.iter().map(Sheet::cache_key).collect();
         let bytes = sheets
             .iter()
@@ -185,17 +220,15 @@ fn read(dir: &Path) -> Vec<Saved> {
             .sum();
         Saved {
             id: id_of(&names),
+            near: None,
             date: sheets
                 .iter()
                 .filter_map(|sheet| sheet.downloaded_at)
                 .max()
                 .and_then(day),
             bytes,
-            area: sheets
-                .iter()
-                .map(square)
-                .reduce(around)
-                .unwrap_or_else(|| square(&sheets[0])),
+            area,
+            anchor: photo_anchor(area, &sheets),
             what: What::Photo(sheets),
         }
     }));
@@ -216,14 +249,31 @@ fn read(dir: &Path) -> Vec<Saved> {
                 let stamp = stamp.duration_since(std::time::UNIX_EPOCH).ok()?;
                 Some(Saved {
                     id: id_of(&[name]),
+                    near: None,
                     date: day(stamp.as_secs() as i64),
                     bytes: meta.len(),
                     area: store.area(),
+                    anchor: store.area().center(),
                     what: What::Heights(path, store.zoom()),
                 })
             }),
     );
+    saved.extend(surfaces::list(dir).into_iter().map(|entry| Saved {
+        id: id_of(&[name_of(&entry.path)]),
+        near: None,
+        date: entry.date.and_then(day),
+        bytes: entry.bytes,
+        area: entry.area,
+        anchor: entry.area.center(),
+        what: What::Surface(entry.path),
+    }));
     saved.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.id.cmp(&b.id)));
+    let anchors: Vec<_> = saved.iter().map(|map| map.anchor).collect();
+    for (map, town) in saved.iter_mut().zip(cartography::nearby_towns(&anchors)) {
+        if !matches!(&map.what, What::Streets(pack) if pack.selection.spain) {
+            map.near = town;
+        }
+    }
     saved
 }
 
@@ -233,7 +283,9 @@ fn remove(dir: &Path, saved: &Saved) -> Result<(), String> {
         What::Photo(sheets) => sheets
             .iter()
             .try_for_each(|sheet| atlas::delete_sheet(dir, sheet)),
-        What::Heights(path, _) => std::fs::remove_file(path).map_err(|e| e.to_string()),
+        What::Heights(path, _) | What::Surface(path) => {
+            std::fs::remove_file(path).map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -274,55 +326,79 @@ fn coordinates(typed: &str) -> Option<Point> {
             .as_bytes()
             .windows(3)
             .any(|w| w[0].is_ascii_digit() && w[1] == b',' && w[2].is_ascii_digit());
-    let mut numbers: Vec<(f64, bool)> = Vec::new();
+    let mut numbers = Vec::new();
     let mut sides = Vec::new();
+    let mut separator = None;
     let mut word = String::new();
-    let chars: Vec<char> = typed.chars().chain(std::iter::once(' ')).collect();
+    let chars: Vec<_> = typed.chars().chain(std::iter::once(' ')).collect();
     for (i, &c) in chars.iter().enumerate() {
-        let comma_inside = c == ','
+        let decimal = c == ','
             && decimal_commas
             && i > 0
             && chars[i - 1].is_ascii_digit()
             && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-        if c.is_ascii_digit() || c == '.' || comma_inside || (c == '-' && word.is_empty()) {
+        if c.is_ascii_digit() || c == '.' || decimal || (matches!(c, '-' | '+') && word.is_empty())
+        {
             word.push(if c == ',' { '.' } else { c });
             continue;
         }
+        if matches!(c, '-' | '+') {
+            return None;
+        }
         if !word.is_empty() {
-            let value: f64 = word.parse().ok()?;
-            numbers.push((value.abs(), word.starts_with('-')));
+            let n = word.parse::<f64>().ok()?;
+            numbers.push((n, word.starts_with(['-', '+'])));
             word.clear();
         }
+        if matches!(c, ',' | ';') && separator.replace(numbers.len()).is_some() {
+            return None;
+        }
         if "NSEWO".contains(c) {
-            sides.push(c);
+            sides.push((c, numbers.len()));
         }
     }
-    let each = numbers.len() / 2;
-    if !matches!(numbers.len(), 2 | 4 | 6) || !matches!(sides.len(), 0 | 2) {
+    // A hemisphere suffix ends an axis, a prefix starts one. The axes
+    // need not have the same number of minutes and seconds fields.
+    let (split, hemispheres) = match sides.as_slice() {
+        [] => (
+            separator.or_else(|| (numbers.len() == 2).then_some(1))?,
+            None,
+        ),
+        &[(a, 0), (b, k)] if k > 0 => (k, Some([a, b])),
+        &[(a, k), (b, end)] if end == numbers.len() => (k, Some([a, b])),
+        _ => return None,
+    };
+    if separator.is_some_and(|k| k != split) {
         return None;
     }
-    let degrees = |part: &[(f64, bool)]| {
-        let mut value = 0.;
-        for (i, &(n, negative)) in part.iter().enumerate() {
-            if i > 0 && (negative || n >= 60.) {
+    let degrees = |part: &[(f64, bool)], side: Option<char>| {
+        if !(1..=3).contains(&part.len()) {
+            return None;
+        }
+        let (first, signed) = part[0];
+        let negative = side.map_or(first.is_sign_negative(), |c| "SWO".contains(c));
+        if signed && negative != first.is_sign_negative() {
+            return None;
+        }
+        let mut value = first.abs();
+        for (i, &(n, sign)) in part.iter().enumerate().skip(1) {
+            if sign || n >= 60. || part[i - 1].0.fract() != 0. {
                 return None;
             }
             value += n / 60f64.powi(i as i32);
         }
-        Some(if part[0].1 { -value } else { value })
+        Some(if negative { -value } else { value })
     };
-    let mut pair = [degrees(&numbers[..each])?, degrees(&numbers[each..])?];
-    if let [first, second] = sides[..] {
-        for (value, side) in pair.iter_mut().zip([first, second]) {
-            if "SWO".contains(side) {
-                *value = -value.abs();
-            }
-        }
-        let north_south = |side| side == 'N' || side == 'S';
-        if north_south(first) == north_south(second) {
+    let mut pair = [
+        degrees(&numbers[..split], hemispheres.map(|s| s[0]))?,
+        degrees(&numbers[split..], hemispheres.map(|s| s[1]))?,
+    ];
+    if let Some([first, second]) = hemispheres {
+        let latitude = |c| matches!(c, 'N' | 'S');
+        if latitude(first) == latitude(second) {
             return None;
         }
-        if !north_south(first) {
+        if !latitude(first) {
             pair.swap(0, 1);
         }
     }
@@ -433,6 +509,144 @@ fn scan(app: &mut CometaApp) {
     }
 }
 
+/// A pending download may outlive the page, but its optional survey must
+/// never start or continue across a device connection.
+pub(super) fn offline_for_maps(app: &CometaApp) -> bool {
+    !app.leaving
+        // lesson_source also checks that a disconnect happened on the ground.
+        && matches!(app.banner_stage.as_str(), "idle" | "disconnected")
+        && matches!(app.snapshot.stage, Stage::Idle | Stage::Disconnected)
+        && app.bench.is_none()
+        && matches!(app.lesson_source(), crate::autopilot::Source::Offline)
+        && !app.maybe_flying()
+}
+
+/// A flyby moves a map camera only. Do not offer that view during link setup,
+/// a flight, a USB test, another simulation or a mission confirmation.
+pub(super) fn can_rehearse(app: &CometaApp) -> bool {
+    app.map_studio.open
+        && app.confirm.is_none()
+        && offline_for_maps(app)
+        && app.map_studio.survey.review.is_none()
+        && app.map_studio.upload_rx.is_none()
+        && app.map_studio.pending_plan.is_none()
+}
+
+// A map-only copy of the four axes already sampled by the app. A bridge
+// subscription or command can refresh a slice between turns, so only tick()
+// may timestamp a reading. The device packet need not change on a held stick.
+const CAMERA_PAD_TTL: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct CameraPad {
+    generation: u32,
+    sample: Option<CameraSample>,
+}
+
+struct CameraSample {
+    read: Instant,
+    at: i64,
+    slot: u8,
+    mapping: CameraMapping,
+    sticks: [f64; 4],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CameraMapping {
+    mode: u8,
+    invert: [bool; 4],
+}
+
+impl CameraMapping {
+    fn from_settings(settings: &Settings) -> Self {
+        Self {
+            mode: if settings.mode == 1 { 1 } else { 2 },
+            invert: [
+                settings.invert_throttle,
+                settings.invert_yaw,
+                settings.invert_pitch,
+                settings.invert_roll,
+            ],
+        }
+    }
+}
+
+impl CameraPad {
+    fn observe(&mut self, pad: GamepadReading, settings: &Settings, now: Instant, at: i64) {
+        let Some(slot) = pad.slot else {
+            self.sample = None;
+            return;
+        };
+        let raw = [pad.lx, pad.ly, pad.rx, pad.ry];
+        if !raw.iter().all(|v| v.is_finite()) {
+            self.sample = None;
+            return;
+        }
+        // Use Cometa's non-ELRS assignment and signs. The free camera applies
+        // its own radial dead zone and curve once, after this permutation.
+        let mapping = CameraMapping::from_settings(settings);
+        let [roll, pitch, throttle, yaw] =
+            cometa_core::flight::pilot_axes(raw, 0., mapping.mode, mapping.invert);
+        // A brief loss and return may be coalesced into a single bridge frame.
+        if self.sample.as_ref().is_none_or(|old| {
+            old.slot != slot
+                || old.mapping != mapping
+                || now.duration_since(old.read) >= CAMERA_PAD_TTL
+                || at < old.at
+        }) {
+            self.generation = self.generation.wrapping_add(1);
+        }
+        self.sample = Some(CameraSample {
+            read: now,
+            at,
+            slot,
+            mapping,
+            sticks: [yaw, throttle, roll, pitch].map(|v| (v * 1000.).round() / 1000.),
+        });
+    }
+
+    fn value(&self, now: Instant) -> Value {
+        let Some(sample) = &self.sample else {
+            return Value::Null;
+        };
+        if now.duration_since(sample.read) >= CAMERA_PAD_TTL {
+            return Value::Null;
+        }
+        json!({
+            "at": sample.at,
+            "generation": self.generation,
+            "slot": sample.slot,
+            "sticks": sample.sticks,
+        })
+    }
+}
+
+fn camera_reading(app: &CometaApp) -> Option<GamepadReading> {
+    let pad = app.pad_reading?;
+    // Maps can cover a menu that will still be open when the pilot returns.
+    (app.page_shown() == Some("maps")
+        && app.keys.focused
+        && app.keys.front
+        && !app.page.typing
+        && app.send_diag.is_none()
+        && app.pad_wizard.is_none()
+        && app.pad_check.is_none()
+        && !app.pad_mute
+        && !app.map_pad_reserved()
+        && can_rehearse(app))
+    .then_some(pad)
+}
+
+fn camera_pad(app: &mut CometaApp) -> Value {
+    // Permission may have changed since the last turn, e.g. on a command.
+    let sample = &app.maps_page.camera_pad.sample;
+    let mapping = CameraMapping::from_settings(&app.settings);
+    if camera_reading(app).is_none() || sample.as_ref().is_some_and(|s| s.mapping != mapping) {
+        app.maps_page.camera_pad.sample = None;
+    }
+    app.maps_page.camera_pad.value(Instant::now())
+}
+
 fn library(app: &mut CometaApp) -> Value {
     scan(app);
     let state = &app.maps_page;
@@ -462,10 +676,10 @@ fn library(app: &mut CometaApp) -> Value {
                     ("photo", Some(layer), None, Some(sheets.len()), Some(metres))
                 }
                 What::Heights(_, zoom) => ("relief", None, Some(*zoom), None, None),
+                What::Surface(_) => ("surface", None, None, None, None),
             };
             let bounds = corners(saved.area);
-            let [[west, south], [east, north]] = bounds;
-            let middle = [(south + north) / 2., (west + east) / 2.];
+            let anchor = atlas::unproject(saved.anchor);
             json!({
                 "id": saved.id,
                 "kind": kind,
@@ -476,13 +690,16 @@ fn library(app: &mut CometaApp) -> Value {
                 "date": saved.date,
                 "bytes": saved.bytes,
                 "bounds": bounds,
+                "anchor": turned(anchor),
+                "near": saved.near,
                 // Two maps of the same day and kind are told apart by where they are.
-                "away": pilot.map(|p| crate::minimap::distance(atlas::distance(p, middle))),
+                "away": pilot.map(|p| crate::minimap::distance(atlas::distance(p, anchor))),
             })
         })
         .collect();
     json!({
         "places": places(app),
+        "canRehearse": can_rehearse(app),
         "saved": state.scanned.map(|_| saved),
         "exporting": state.exporting.as_ref().map(|(id, _)| id),
         "busy": state.job.is_some(),
@@ -492,7 +709,7 @@ fn library(app: &mut CometaApp) -> Value {
 fn target(app: &CometaApp) -> Target {
     let route = &app.map_studio.active_plan.waypoints;
     Target {
-        view: app.maps_page.frame,
+        view: app.maps_page.choice.centered_view().or(app.maps_page.frame),
         route: if route.len() < 2 {
             Vec::new()
         } else {
@@ -558,6 +775,10 @@ fn fraction(job: &Job) -> (Part, f64) {
 }
 
 fn download(app: &mut CometaApp) -> Value {
+    let viewer = can_rehearse(app);
+    if !viewer && app.maps_page.choice.surface && !offline_for_maps(app) {
+        app.maps_page.withdraw_surface();
+    }
     let now = asked(app);
     measure(app, &now);
     let free = offline::free_space(&app.missions.map.root);
@@ -568,9 +789,10 @@ fn download(app: &mut CometaApp) -> Value {
     // Old sizes stay on screen while the new ones are worked out.
     let shown = state.sizes.as_ref().map(|(_, estimate)| estimate);
     let total: u64 = shown.map_or(0, |e| steps(choice, e).iter().map(|s| s.1).sum());
-    let parts: Vec<Value> = offline::PARTS
-        .iter()
-        .map(|&part| {
+    let parts: Vec<Value> = choice
+        .parts()
+        .filter(|part| viewer || *part != Part::Surface)
+        .map(|part| {
             let size = shown.and_then(|e| e.iter().find(|(p, _)| *p == part));
             let size = size.map(|(_, size)| size);
             json!({
@@ -587,6 +809,13 @@ fn download(app: &mut CometaApp) -> Value {
         .view
         .map_or(40., |view| atlas::unproject(view.center())[0]);
     let metres = cell / f64::from(px) * lat.to_radians().cos();
+    let centered = choice.centered_view().map(|Area([w, s, e, n])| {
+        let bounds = [
+            turned(atlas::unproject([w, s])),
+            turned(atlas::unproject([e, n])),
+        ];
+        json!({ "bounds": bounds, "metres": (cell * lat.to_radians().cos()).round() })
+    });
     let corridor = if choice.reach == Reach::Route {
         // Enough to draw the line: the page does not fly it.
         let every = route.len().div_ceil(500).max(1);
@@ -618,6 +847,7 @@ fn download(app: &mut CometaApp) -> Value {
     });
     json!({
         "choice": choice,
+        "centered": centered,
         "route": route.len(),
         "corridor": corridor,
         "parts": parts,
@@ -783,6 +1013,23 @@ fn here(app: &mut CometaApp) -> Value {
 
 /// Every turn: finished work reaches the app whether or not a screen is open.
 pub(crate) fn tick(app: &mut CometaApp) {
+    // The download panel may be hidden throughout a connection or a demo.
+    // Don't carry its optional selection into a later offline session.
+    if app.maps_page.choice.surface
+        && (!offline_for_maps(app) || (app.maps_page.job.is_none() && !app.map_studio.open))
+    {
+        app.maps_page.withdraw_surface();
+    }
+    if let Some(pad) = camera_reading(app) {
+        app.maps_page.camera_pad.observe(
+            pad,
+            &app.settings,
+            Instant::now(),
+            chrono::Utc::now().timestamp_millis(),
+        );
+    } else {
+        app.maps_page.camera_pad.sample = None;
+    }
     if let Some(mut job) = app.maps_page.job.take_if(|job| job.handle.is_finished()) {
         let handle = std::mem::replace(&mut job.handle, std::thread::spawn(Vec::new));
         let done = handle.join().unwrap_or_else(|_| {
@@ -825,6 +1072,11 @@ pub(crate) fn tick(app: &mut CometaApp) {
 
 fn start(app: &mut CometaApp) {
     let now = asked(app);
+    if now.choice.surface && !can_rehearse(app) {
+        app.maps_page.withdraw_surface();
+        app.toast(text("Solo disponible sin un dron conectado"), Tone::Info);
+        return;
+    }
     let dir = app.missions.map.root.clone();
     let state = &mut app.maps_page;
     if state.job.is_some() {
@@ -858,6 +1110,13 @@ fn start(app: &mut CometaApp) {
 
 fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
+        "maps.flyby" => {
+            return Ok(Some(if can_rehearse(app) {
+                crate::basemap::flyby_coverage(app)
+            } else {
+                Value::Null
+            }));
+        }
         "maps.find" => {
             let query = args.str("q")?;
             if query.len() > 100 {
@@ -889,7 +1148,22 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             }
         }
         "maps.choose" => {
-            app.maps_page.choice = args.get("choice")?;
+            let mut choice: Choice = args.get("choice")?;
+            if choice.center.is_some() && choice.centered_view().is_none() {
+                return Err("center".into());
+            }
+            // A new area needs a new opt-in. The 3D preset itself remains local.
+            if !can_rehearse(app)
+                || choice.surface_area().is_none()
+                || choice.surface_area() != app.maps_page.choice.surface_area()
+                || (app.maps_page.job.is_some() && !app.maps_page.choice.surface)
+            {
+                choice.surface = false;
+            }
+            if !choice.surface && app.maps_page.choice.surface {
+                app.maps_page.withdraw_surface();
+            }
+            app.maps_page.choice = choice;
             app.maps_page.done = None;
         }
         "maps.frame" => {
@@ -977,10 +1251,310 @@ mod tests {
     use super::*;
     use cometa_core::atlas::SheetFormat;
 
+    fn camera_sample() -> GamepadReading {
+        GamepadReading {
+            slot: Some(0),
+            packet: 7,
+            lx: -1.2,
+            ly: 0.1251,
+            rx: 1.25,
+            ry: -0.5,
+            lt: 0.9,
+            rt: 0.8,
+            buttons: XINPUT_A,
+        }
+    }
+
+    #[test]
+    fn camera_pad_publishes_only_finite_axes_and_a_fresh_stamp_for_a_held_stick() {
+        let mut feed = CameraPad::default();
+        let settings = Settings::default();
+        let now = Instant::now();
+        assert!(feed.value(now).is_null());
+        let mut pad = camera_sample();
+        feed.observe(pad, &settings, now, 1000);
+        let shown = json!({
+            "at": 1000, "generation": 1, "slot": 0, "sticks": [-1., 0.125, 1., -0.5]
+        });
+        assert_eq!(feed.value(now), shown);
+        let next = now + Duration::from_millis(50);
+        assert_eq!(feed.value(next), shown);
+        feed.observe(pad, &settings, next, 1050);
+        assert_eq!(feed.value(next)["at"], 1050);
+        assert_eq!(feed.value(next)["generation"], 1);
+        assert!(feed.value(next + CAMERA_PAD_TTL).is_null());
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            pad.rx = invalid;
+            feed.observe(pad, &settings, next, 1050);
+            assert!(feed.value(next).is_null());
+        }
+        pad = camera_sample();
+        pad.slot = None;
+        feed.observe(pad, &settings, next, 1050);
+        assert!(feed.value(next).is_null());
+    }
+
+    #[test]
+    fn camera_pad_obeys_non_elrs_modes_and_inversions_independent_of_flight_input() {
+        let now = Instant::now();
+        let pad = GamepadReading {
+            lx: 0.25,
+            ly: 0.5,
+            rx: -0.75,
+            ry: -1.,
+            ..camera_sample()
+        };
+        let mut feed = CameraPad::default();
+        let mut generation = 0;
+        // The bridge always carries turn, height, sideways and forward.
+        for (mode, axes) in [(2, [0.25, 0.5, -0.75, -1.]), (1, [-0.75, -1., 0.25, 0.5])] {
+            for mask in 0..16 {
+                generation += 1;
+                let expected: [f64; 4] = std::array::from_fn(|i| {
+                    if mask & (1 << i) == 0 {
+                        axes[i]
+                    } else {
+                        -axes[i]
+                    }
+                });
+                for input_source in [InputSource::Gamepad, InputSource::Keyboard] {
+                    let settings = Settings {
+                        input_source,
+                        mode,
+                        invert_yaw: mask & 1 != 0,
+                        invert_throttle: mask & 2 != 0,
+                        invert_roll: mask & 4 != 0,
+                        invert_pitch: mask & 8 != 0,
+                        ..Settings::default()
+                    };
+                    feed.observe(pad, &settings, now, generation);
+                    let value = feed.value(now);
+                    assert_eq!(value["sticks"], json!(expected));
+                    assert_eq!(value["generation"], generation);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn camera_pad_interruptions_survive_a_coalesced_disconnect_or_slot_change() {
+        let mut feed = CameraPad::default();
+        let settings = Settings::default();
+        let now = Instant::now();
+        let mut pad = camera_sample();
+        feed.observe(pad, &settings, now, 1000);
+        feed.sample = None;
+        feed.observe(pad, &settings, now, 1001);
+        assert_eq!(feed.value(now)["generation"], 2);
+        pad.slot = Some(2);
+        feed.observe(pad, &settings, now, 1002);
+        assert_eq!(feed.value(now)["slot"], 2);
+        assert_eq!(feed.value(now)["generation"], 3);
+        pad.slot = Some(0);
+        feed.observe(pad, &settings, now, 1003);
+        assert_eq!(feed.value(now)["generation"], 4);
+        let late = now + CAMERA_PAD_TTL;
+        feed.observe(pad, &settings, late, 1253);
+        assert_eq!(feed.value(late)["generation"], 5);
+        feed.observe(pad, &settings, late, 1100);
+        assert_eq!(feed.value(late)["generation"], 6);
+    }
+
     fn run(app: &mut CometaApp, name: &str, args: Value) -> Value {
         command(app, name, &Args::of(args))
             .expect(name)
             .expect(name)
+    }
+
+    #[test]
+    fn the_flyby_preserves_its_center_when_the_map_moves_and_starts_no_job() {
+        let mut app = isolated_app();
+        let choice = Choice {
+            center: Some([1., 2.]),
+            detail: 2,
+            ..Choice::default()
+        };
+        run(&mut app, "maps.choose", json!({"choice": choice}));
+        let pinned = target(&app).view;
+        assert!(pinned.is_some());
+        let frame = json!({"bounds": [[0.,0.],[1.,1.]]});
+        run(&mut app, "maps.frame", frame);
+        assert_eq!(target(&app).view, pinned);
+        assert!(download(&mut app)["centered"]["bounds"].is_array());
+        assert!(app.maps_page.job.is_none());
+        let mut bad = choice.clone();
+        bad.center = Some([181., 5.]);
+        let args = Args::of(json!({"choice": bad}));
+        assert!(command(&mut app, "maps.choose", &args).is_err());
+        assert_eq!(app.maps_page.choice, choice);
+        run(
+            &mut app,
+            "maps.choose",
+            json!({"choice": Choice::default()}),
+        );
+        assert_eq!(target(&app).view, app.maps_page.frame);
+        assert_ne!(target(&app).view, pinned);
+        assert!(download(&mut app)["centered"].is_null());
+        assert!(app.maps_page.job.is_none());
+    }
+
+    #[test]
+    fn switching_areas_or_connecting_resets_the_surface_request_before_download() {
+        let mut app = isolated_app();
+        app.map_studio.open = true;
+        let [lat, lon] = HOME;
+        let mut choice = Choice {
+            center: Some([lon, lat]),
+            detail: 2,
+            surface: true,
+            streets: false,
+            aerial: false,
+            relief: false,
+            ..Choice::default()
+        };
+        let choose = |app: &mut CometaApp, c: &Choice| {
+            run(app, "maps.choose", json!({"choice": c}));
+            app.maps_page.choice.surface
+        };
+        assert!(!choose(&mut app, &choice));
+        assert!(choose(&mut app, &choice));
+        assert_eq!(
+            app.maps_page
+                .choice
+                .parts()
+                .filter(|p| app.maps_page.choice.wants(*p))
+                .collect::<Vec<_>>(),
+            vec![Part::Surface]
+        );
+        choice.cell_m = Some(500);
+        assert!(!choose(&mut app, &choice));
+        assert!(choose(&mut app, &choice));
+        app.banner_stage = "connecting".into();
+        run(&mut app, "maps.download", json!({}));
+        assert!(!app.maps_page.choice.surface);
+        assert!(!choose(&mut app, &choice));
+        assert!(download(&mut app)["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["part"] != "surface"));
+        assert!(app.maps_page.job.is_none());
+    }
+
+    #[test]
+    fn a_hidden_download_form_forgets_its_opt_in_when_leaving_the_viewer() {
+        let mut app = isolated_app();
+        app.map_studio.open = true;
+        let [lat, lon] = HOME;
+        let pending = Choice {
+            center: Some([lon, lat]),
+            detail: 2,
+            surface: true,
+            ..Choice::default()
+        };
+        assert!(pending.wants(Part::Surface));
+        app.maps_page.choice = pending.clone();
+        tick(&mut app);
+        assert!(app.maps_page.choice.surface);
+        app.map_studio.open = false;
+        tick(&mut app);
+        app.map_studio.open = true;
+        tick(&mut app);
+        assert!(!app.maps_page.choice.surface);
+        for banner in ["connecting", "error"] {
+            app.maps_page.choice = pending.clone();
+            app.banner_stage = banner.into();
+            tick(&mut app);
+            assert!(!app.maps_page.choice.surface);
+            assert_eq!(run(&mut app, "maps.flyby", json!({})), Value::Null);
+        }
+        app.banner_stage = "idle".into();
+        app.snapshot.stage = Stage::Error;
+        assert!(!can_rehearse(&app));
+        app.snapshot.stage = Stage::Disconnected;
+        assert!(can_rehearse(&app));
+        assert_eq!(app.maps_page.choice.center, pending.center);
+        assert!(app.maps_page.job.is_none());
+    }
+
+    #[test]
+    fn a_queued_survey_can_be_withdrawn_without_stopping_the_photo() {
+        let [lat, lon] = HOME;
+        for action in ["uncheck", "move", "connect", "refresh"] {
+            let mut app = isolated_app();
+            app.map_studio.open = true;
+            let selected = Choice {
+                center: Some([lon, lat]),
+                detail: 2,
+                surface: true,
+                ..Choice::default()
+            };
+            app.maps_page.choice = selected.clone();
+            // Hold the first step without a real request or a clock race.
+            let (hold, waiting) = std::sync::mpsc::channel::<()>();
+            let monitor = Arc::<Monitor>::default();
+            app.maps_page.job = Some(Job {
+                monitor: monitor.clone(),
+                steps: vec![(Part::Aerial, 1000), (Part::Surface, 1000)],
+                handle: std::thread::spawn(move || {
+                    let _ = waiting.recv();
+                    Vec::new()
+                }),
+            });
+            app.map_studio.open = false;
+            tick(&mut app);
+            assert!(!monitor.surface_withdrawn());
+            app.map_studio.open = true;
+            if matches!(action, "uncheck" | "move") {
+                let mut changed = selected.clone();
+                if action == "move" {
+                    changed.center = Some([lon + 0.001, lat]);
+                } else {
+                    changed.surface = false;
+                }
+                run(&mut app, "maps.choose", json!({"choice": changed}));
+            } else {
+                app.banner_stage = "connecting".into();
+                if action == "refresh" {
+                    download(&mut app);
+                } else {
+                    tick(&mut app);
+                }
+                app.banner_stage = "idle".into();
+            }
+            assert!(monitor.surface_withdrawn(), "{action}");
+            assert!(!monitor.cancelled());
+            assert!(!app.maps_page.choice.surface);
+            run(&mut app, "maps.choose", json!({"choice": selected}));
+            assert!(!app.maps_page.choice.surface);
+            assert!(monitor.surface_withdrawn());
+            drop(hold);
+            while !app.maps_page.job.as_ref().unwrap().handle.is_finished() {
+                std::thread::yield_now();
+            }
+        }
+    }
+
+    #[test]
+    fn a_map_camera_is_offline_only_and_never_opens_a_session() {
+        let mut app = isolated_app();
+        assert_eq!(run(&mut app, "maps.flyby", json!({})), Value::Null);
+        app.map_studio.open = true;
+        assert!(can_rehearse(&app));
+        let info = run(&mut app, "maps.flyby", json!({}));
+        assert!(info["aerial"].is_array() && info["buildings"].is_array());
+        assert!(app.controller.session.is_none());
+        assert!(app.demo.is_none());
+        app.toggle_demo();
+        app.map_studio.open = true;
+        assert!(!can_rehearse(&app));
+        assert_eq!(run(&mut app, "maps.flyby", json!({})), Value::Null);
+        assert!(app.demo.is_some());
+        let mut connecting = isolated_app();
+        connecting.map_studio.open = true;
+        connecting.banner_stage = "connecting".into();
+        assert_eq!(run(&mut connecting, "maps.flyby", json!({})), Value::Null);
+        assert!(connecting.controller.session.is_none());
     }
 
     fn put(dir: &Path, sheet: &Sheet) {
@@ -1022,6 +1596,26 @@ mod tests {
             atlas::PX,
             SheetFormat::Png,
         )
+    }
+
+    #[test]
+    fn a_map_with_a_hole_opens_on_one_of_its_actual_sheets() {
+        let mut ring = Vec::new();
+        for x in -2..=2_i32 {
+            for y in -2..=2_i32 {
+                if x.abs().max(y.abs()) == 2 {
+                    let mut tile = sheet(f64::from(x) * 1000.);
+                    tile.center[1] += f64::from(y) * 1000.;
+                    ring.push(tile);
+                }
+            }
+        }
+        let area = ring.iter().map(square).reduce(around).unwrap();
+        let middle = area.center();
+        let pin = photo_anchor(area, &ring);
+        assert!(ring.iter().any(|tile| tile.center == pin));
+        assert!(((pin[0] - middle[0]).hypot(pin[1] - middle[1]) - 2000.).abs() < 1e-6);
+        assert_eq!(photo_anchor(square(&ring[0]), &ring[..1]), ring[0].center);
     }
 
     /// An app with two neighbouring sheets and a far one on its own disk.
@@ -1131,6 +1725,10 @@ mod tests {
         close("40,4; -3,7", 40.4, -3.7);
         close("40,4 -3,7", 40.4, -3.7);
         close("40, -3", 40., -3.);
+        close("40° 25′ 20″ N, 3° W", 40.422222, -3.);
+        close("3° W 40° 25′ 20″ N", 40.422222, -3.);
+        close("N 40° 25′ 20″ W 3°", 40.422222, -3.);
+        close("40° 25′ 20″; -3°", 40.422222, -3.);
         close("40° 25.5' N, 3° 42' W", 40.425, -3.7);
         close("40°25'30\"N 3°42'0\"O", 40.425, -3.7);
         close("3° 42' W, 40° 25' N", 40.41667, -3.7);
@@ -1144,6 +1742,11 @@ mod tests {
             "1, 2, 3",
             "40° 75' N, 3° W",
             "40 N, 3 N",
+            "-40° N, 3° W",
+            "40 N, +3 W",
+            "40.5° 30′ N, 3° W",
+            "40 25 20 3",
+            "40 N, 3 62 W",
         ] {
             assert_eq!(coordinates(wrong), None, "{wrong}");
         }

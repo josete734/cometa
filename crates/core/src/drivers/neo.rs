@@ -169,6 +169,13 @@ pub struct Snapshot {
     pub link_age_s: Option<f64>,
     pub session_age_s: Option<f64>,
     pub osd_age_s: Option<f64>,
+    /// Valid CRSF attitude frames on this link, independent of other telemetry.
+    pub crsf_attitude_seq: u64,
+    /// Pre-arm check for the pinned Legion reader in ANGLE only.
+    pub crsf_level: Option<super::crsf::AngleLevel>,
+    /// Advisory observations of actual writes and ANGLE telemetry.
+    pub crsf_monitor: super::crsf::LevelReport,
+    pub crsf_power: super::crsf::Power,
     /// Independent sensor clocks for archiving. Unavailable on some transports.
     pub gps_age_s: Option<f64>,
     pub battery_age_s: Option<f64>,
@@ -202,6 +209,8 @@ pub struct Snapshot {
     pub fc_warning: Option<(String, Instant)>,
     /// MAVLink: in this mode the autopilot does not take off when told to.
     pub no_takeoff_mode: bool,
+    /// MAVLink: disarmed, and the checks of the autopilot do not let it arm.
+    pub autopilot_unready: bool,
     /// MAVLink: from the order to take off until it is in the air, or is not going to be.
     pub taking_off: bool,
     /// MAVLink: a stick calls the landing off (PX4) instead of steering it (ArduPilot).
@@ -245,6 +254,10 @@ impl Default for Snapshot {
             link_age_s: None,
             session_age_s: None,
             osd_age_s: None,
+            crsf_attitude_seq: 0,
+            crsf_level: None,
+            crsf_monitor: Default::default(),
+            crsf_power: Default::default(),
             gps_age_s: None,
             battery_age_s: None,
             video_packets: 0,
@@ -271,6 +284,7 @@ impl Default for Snapshot {
             fc_mode: None,
             fc_warning: None,
             no_takeoff_mode: false,
+            autopilot_unready: false,
             taking_off: false,
             sticks_stop_landing: false,
             crsf_gas: Default::default(),
@@ -361,11 +375,11 @@ impl Snapshot {
     /// None too over ELRS when the flight controller does not work it out: it says 0 %
     /// from the start. A battery that runs down to 0 has said another figure before.
     pub fn battery_percent(&self) -> Option<u8> {
-        let soc = self.batt?.soc;
+        let soc = self.batt?.percent()?;
         (soc > 0 || self.method != "crsf" || self.percent_seen).then_some(soc)
     }
 
-    /// Only Neo reports battery freshness separately from the control link.
+    /// Neo needs a separate freshness gate. MAVLink filters expired SYS_STATUS when building the snapshot.
     pub fn stale_neo_battery(&self) -> bool {
         matches!(self.method.as_str(), "ble" | "wifi" | "udp")
             && !self
@@ -392,11 +406,11 @@ impl Snapshot {
         if self.no_takeoff_mode {
             return Some(Mode);
         }
-        let Some(b) = &self.batt else {
+        let Some(soc) = self.batt.and_then(Battery::percent) else {
             return Some(MissingBattery);
         };
-        if b.soc <= minimum {
-            return Some(LowBattery(b.soc, minimum));
+        if soc <= minimum {
+            return Some(LowBattery(soc, minimum));
         }
         if self.stale_neo_battery() {
             return Some(StaleBattery);
@@ -457,7 +471,7 @@ impl TakeoffPermit {
 
 /// Acción discreta empujada desde la UI/teclado al hilo de sesión.
 pub enum Action {
-    CrsfEnableThrottle(Instant, bool),
+    CrsfEnableThrottle(Instant, bool, bool),
     Takeoff {
         permit: TakeoffPermit,
     },
@@ -4257,6 +4271,10 @@ impl Engine {
             link_age_s: link_age,
             session_age_s: Some(now.duration_since(self.st.session_t0).as_secs_f64()),
             osd_age_s: self.st.osd_at.map(|t| now.duration_since(t).as_secs_f64()),
+            crsf_attitude_seq: 0,
+            crsf_level: None,
+            crsf_monitor: Default::default(),
+            crsf_power: Default::default(),
             gps_age_s: None, // Neo position is part of the OSD sample.
             battery_age_s: self.st.batt_at.map(|t| now.duration_since(t).as_secs_f64()),
             video_packets: self.vs.packets,
@@ -4296,6 +4314,7 @@ impl Engine {
             fc_mode: None,
             fc_warning: None,
             no_takeoff_mode: false,
+            autopilot_unready: false,
             taking_off: false,
             sticks_stop_landing: false,
             crsf_gas: Default::default(),

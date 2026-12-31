@@ -113,10 +113,11 @@ function ForceCell({ act }: { act: Act }) {
 }
 
 export function LeftRail() {
-  const { safe, main, arm, home, force, input } = slice('deck').value
+  const { safe, main, arm, home, force, input, brake } = slice('deck').value
   if (!safe && !main && !arm && !home && !force && !input) return null
   // The button that would get it flying, and what is in its way.
   const first = main ?? arm
+  const liveElrs = arm?.on && slice('flight').value.source === 'elrs'
   return (
     <div class="absolute top-0 left-3">
       <div class={cx(RAIL, 'left-0')} role="toolbar" aria-label={t('Vuelo')}>
@@ -142,14 +143,37 @@ export function LeftRail() {
         {arm && (
           <Cell
             act={arm}
-            order="arm"
+            order={arm.review ? 'inspect' : 'arm'}
             args={{ on: !arm.on }}
             icon="power"
-            look={main ? 'plain' : 'primary'}
+            look={liveElrs ? 'danger' : main ? 'plain' : 'primary'}
+            glyph={
+              liveElrs ? (
+                <span class="whitespace-nowrap font-semibold text-[11px] tabular-nums">{arm.why}</span>
+              ) : undefined
+            }
             rule={false}
           />
         )}
         {home && <Cell act={home} order="home" icon="house" rule={!main} />}
+        {brake && slice('flight').value.source === 'sim' && (
+          <Cell
+            act={brake}
+            order="sim.brake"
+            args={{ on: !brake.on }}
+            pressed={brake.on}
+            look={brake.on ? 'primary' : 'plain'}
+            glyph={
+              <span
+                role="img"
+                class="font-semibold tabular-nums"
+                aria-label={t('Velocidad horizontal · ~ m/s', figure(brake.speed, 1))}
+              >
+                {figure(brake.speed, 1)} m/s
+              </span>
+            }
+          />
+        )}
         {input && (
           <Cell
             act={input}
@@ -180,16 +204,22 @@ export function LeftRail() {
 /** The viewer hides the cockpit, not the way down: the same buttons, in the same place. */
 export function Landing() {
   const { main, arm, force } = slice('deck').value
-  if (main?.does !== 'land') return null
+  if (main?.does !== 'land' && !arm?.on) return null
   return (
     <div
-      class={cx(PLATE, 'top-41 left-3 compact:top-33 tight:top-31')}
+      class={cx(
+        PLATE,
+        'left-3',
+        main?.does === 'land' ? 'top-41 compact:top-33 tight:top-31' : 'top-58 compact:top-47 tight:top-45',
+      )}
       role="toolbar"
       aria-label={t('Vuelo')}
     >
-      <Cell act={main} order="main" args={{ does: 'land' }} icon="plane-landing" look={main.kind} />
+      {main?.does === 'land' && (
+        <Cell act={main} order="main" args={{ does: 'land' }} icon="plane-landing" look={main.kind} />
+      )}
       {arm?.on && <Cell act={arm} order="arm" args={{ on: false }} icon="power" rule={false} />}
-      {force && <ForceCell act={force} />}
+      {main?.does === 'land' && force && <ForceCell act={force} />}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv } from "./fakes.ts";
-import { completeMultipart, putFile, putManifest, startMultipart, uploadPart } from "../src/sync.ts";
+import { completeMultipart, deleteFile, putFile, putManifest, startMultipart, uploadPart } from "../src/sync.ts";
 
 const path = "api/file/abc/video-clean";
 
@@ -22,6 +22,32 @@ test("a retried part is counted once", async () => {
   assert.equal((await part(2, 4)).status, 200);
   const done = await completeMultipart(env, user, post({ path, uploadId: start.uploadId, size: 10, parts: [{ partNumber: 1, etag: "p1" }, { partNumber: 2, etag: "p2" }] }));
   assert.equal(done.status, 200);
+});
+
+test("the first part accepts a long opaque R2 ID only for its owner and path", async () => {
+  const { env, user, bucket } = makeEnv();
+  const id = "part+/" + "z".repeat(345) + "==";
+  const video = "api/file/" + "x".repeat(43) + "/video-clean";
+  bucket.createMultipartUpload = async (key: string) => bucket.resumeMultipartUpload(key, id);
+  const start = await startMultipart(env, user, post({ path: video, size: 10 }));
+  assert.equal(start.status, 200);
+  const { uploadId } = await start.json() as { uploadId: string };
+  assert.equal(uploadId, id);
+  const part = (key = video, owner = user, token = uploadId) => {
+    const url = new URL("https://x/api/sync/multipart/part");
+    url.search = new URLSearchParams({ path: key, uploadId: token, partNumber: "1" }).toString();
+    return uploadPart(env, owner, put("", new Uint8Array(10)), url);
+  };
+  const reply = await part();
+  assert.equal(reply.status, 200);
+  assert.equal((await part(video, { ...user, id: "another" })).status, 404);
+  assert.equal((await part(path)).status, 404);
+  assert.equal((await part(video, user, id + "x")).status, 404);
+  assert.equal((await part(video, user, "")).status, 400);
+  const parts = [await reply.json()];
+  const done = await completeMultipart(env, user, post({ path: video, uploadId, size: 10, parts }));
+  assert.equal(done.status, 200);
+  assert.equal((await bucket.head("u/u1/files/" + video))?.size, 10);
 });
 
 test("putFile without Content-Length is refused, not stored empty", async () => {
@@ -59,4 +85,46 @@ test("a catalog that cannot be read is not overwritten with the delta", async ()
     assert.equal(response.status, 200);
   }, /stream lost/);
   assert.equal(await (await get("u/u1/manifest.json"))!.text(), kept);
+});
+
+test("concurrent replacements and deletes account for the surviving object once", async () => {
+  const { db, env, user, bucket } = makeEnv();
+  const used = () => db.prepare("SELECT storage_used FROM users WHERE id='u1'").get()?.storage_used;
+  const send = (size: number) => putFile(env, user, put("", new Uint8Array(size)), path);
+  for (const sizes of [[100, 100], [150, 40], [75, 120, 35]]) {
+    const replies = await Promise.all(sizes.map(send));
+    for (const reply of replies) assert.equal(reply.status, 200);
+    assert.equal(used(), (await bucket.head("u/u1/files/" + path))?.size);
+  }
+  await Promise.all([deleteFile(env, user, path), deleteFile(env, user, path)]);
+  assert.equal(used(), 0);
+  assert.equal(bucket.store.size, 0);
+});
+
+test("a legacy file is already counted, and an interrupted delete can be reconciled", async () => {
+  const { db, env, user, bucket } = makeEnv();
+  const key = "u/u1/files/" + path;
+  await bucket.put(key, new Uint8Array(80));
+  db.exec("UPDATE users SET storage_used=100 WHERE id='u1'");
+  await putFile(env, user, put("", new Uint8Array(60)), path);
+  const used = () => db.prepare("SELECT storage_used FROM users WHERE id='u1'").get()?.storage_used;
+  assert.equal(used(), 80);
+  await bucket.delete(key);
+  await deleteFile(env, user, path);
+  assert.equal(used(), 20);
+  await deleteFile(env, user, path);
+  assert.equal(used(), 20);
+});
+
+test("a delayed upload receipt cannot charge for a file already removed", async () => {
+  const { db, env, user, bucket } = makeEnv();
+  const write = bucket.put;
+  bucket.put = async (...args) => {
+    const result = await write(...args);
+    await deleteFile(env, user, path);
+    return result;
+  };
+  await putFile(env, user, put("", new Uint8Array(100)), path);
+  assert.equal(db.prepare("SELECT storage_used FROM users WHERE id='u1'").get()?.storage_used, 0);
+  assert.equal(bucket.store.size, 0);
 });

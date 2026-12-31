@@ -766,7 +766,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ],
-        "credit": "Mapzen · EU-DEM, Copernicus · SRTM"
+        "credit": "Obra derivada de MDT0-cob0 0-0 CC-BY 0 scne.es"
       },
       "aerial": {
         "deepest": 0,
@@ -776,7 +776,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ],
-        "credit": "PNOA · IGN / CNIG · CC BY 0 scne.es"
+        "credit": "Obra derivada de PNOA (consulta 0) CC-BY 0 scne.es"
       },
       "topo": null,
       "forest": null
@@ -801,7 +801,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ],
-        "credit": "Mapzen · EU-DEM, Copernicus · SRTM"
+        "credit": "Obra derivada de MDT0-cob0 0-0 CC-BY 0 scne.es"
       },
       "aerial": {
         "deepest": 0,
@@ -811,7 +811,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ],
-        "credit": "PNOA · IGN / CNIG · CC BY 0 scne.es"
+        "credit": "Obra derivada de PNOA (consulta 0) CC-BY 0 scne.es"
       },
       "topo": {
         "deepest": 0,
@@ -840,6 +840,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "board": "BETAFPVG0",
       "firmware": "Betaflight 0",
       "waiting": null,
+      "statusStalled": false,
       "attitude": {
         "roll": 0,
         "pitch": 0,
@@ -869,7 +870,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Enlace ELRS",
+          "title": "Señal del receptor",
           "value": "RSSI 0",
           "why": "Llegan canales pero el RSSI es 0.",
           "action": "",
@@ -981,7 +982,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Canales del receptor",
           "value": "",
-          "why": "Canales RC activos en rango (0–0 µs).",
+          "why": "Llegan los canales y sus valores son válidos.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -990,7 +991,464 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Batería",
           "value": "0S · 0 V/celda",
-          "why": "0S cargada.",
+          "why": "Batería cargada.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "ESC y DShot",
+          "value": "0/0 ESC",
+          "why": "Los ESC contestan.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Caja negra",
+          "value": "0 / 0 MB · 0 %",
+          "why": "La memoria está lista y con espacio.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Modos",
+          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
+          "why": "Igual que el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Failsafe",
+          "value": "DROP · 0 s",
+          "why": "La configuración de failsafe coincide con el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        }
+      ],
+      "skipped": [
+        {
+          "id": "B0",
+          "title": "Prueba de ejes",
+          "value": "—",
+          "why": "Sin hacer: la prueba está en la pestaña Ejes.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Corriente en reposo",
+          "value": "",
+          "why": "Solo se mide con la placa desarmada.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        }
+      ],
+      "power": {
+        "cells": 0,
+        "volts": 0,
+        "amps": 0,
+        "age": null,
+        "load": 0,
+        "celsius": 0
+      },
+      "level": {
+        "state": "checking",
+        "detail": "Midiendo el nivel. Deja el dron quieto.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
+      "axes": {
+        "state": "idle",
+        "interrupted": false,
+        "move": null,
+        "prompt": null,
+        "stage": "move",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": "El dron está armado."
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          }
+        ],
+        "lost": false,
+        "mode": 0,
+        "sticks": [
+          {
+            "label": "Alabeo",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          },
+          {
+            "label": "Cabeceo",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          },
+          {
+            "label": "Guiñada",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          },
+          {
+            "label": "Gas",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          }
+        ],
+        "alerts": [],
+        "quality": "0 lecturas con enlace, 0 sin respuesta"
+      },
+      "failsafe": {
+        "state": "failed",
+        "title": "El failsafe ha fallado",
+        "detail": "La señal ha caído a cero y el receptor sigue mandando canales: la placa no se entera. Configúralo para que no mande nada al perder la señal.",
+        "tone": "danger",
+        "steps": [],
+        "evidence": [
+          {
+            "label": "Placa desarmada",
+            "detail": "En 0 lecturas",
+            "state": "seen"
+          },
+          {
+            "label": "Enlace con la emisora",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "Aviso de señal perdida",
+            "detail": "",
+            "state": "wrong"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "",
+            "state": "missing"
+          },
+          {
+            "label": "Enlace recuperado",
+            "detail": "",
+            "state": "missing"
+          },
+          {
+            "label": "Motores en vuelo",
+            "detail": "Desde la mesa no se puede ver",
+            "state": "missing"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": false,
+          "why": "El dron está armado."
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "failed",
+        "done": 0,
+        "size": 0,
+        "message": "La flash está vacía (0 B).",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": "No se descarga la caja negra con el dron armado."
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": "BETAFPVG0",
+      "firmware": "Betaflight 0",
+      "waiting": null,
+      "statusStalled": false,
+      "attitude": {
+        "roll": 0,
+        "pitch": 0,
+        "yaw": 0,
+        "turn": 0
+      },
+      "verdict": "0 cosas por revisar",
+      "tone": "danger",
+      "review": [
+        {
+          "id": "B0",
+          "title": "Prueba de ejes",
+          "value": "0/0",
+          "why": "Sin respuesta en algún eje al inclinar el dron.",
+          "action": "Repite la prueba. Si sigue igual, revisa el giroscopio.",
+          "tone": "danger",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Versión más reciente",
+          "value": "0 → 0 (0)",
+          "why": "Hay una versión más nueva de la misma rama.",
+          "action": "Actualizar es opcional y se hace en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Canales del receptor",
+          "value": "",
+          "why": "Hay algo que revisar en las palancas o en el enlace.",
+          "action": "Está explicado en la pestaña Receptor.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Receptor y puertos",
+          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
+          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
+          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        }
+      ],
+      "good": [
+        {
+          "id": "B0",
+          "title": "Conexión",
+          "value": "BTFL · API 0",
+          "why": "La placa contesta.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Firmware",
+          "value": "0",
+          "why": "Es el firmware de la copia de seguridad.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Placa",
+          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
+          "why": "Placa del perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Sensores",
+          "value": "GYRO ACC",
+          "why": "Giroscopio y acelerómetro presentes.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Ciclo y carga",
+          "value": "0 µs · CPU 0 % · I0C 0",
+          "why": "Bucle de control y carga normales.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Temperatura",
+          "value": "0 °C",
+          "why": "Temperatura del procesador normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Banderas de armado",
+          "value": "",
+          "why": "Solo las banderas normales en la mesa.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro calibrado",
+          "value": "",
+          "why": "Calibrado.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro (0 G)",
+          "value": "0 G",
+          "why": "Mide 0 G en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Giroscopio en reposo",
+          "value": "0 / 0 °/s",
+          "why": "Quieto: el giroscopio no deriva.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Nivel",
+          "value": "alabeo 0° · cabeceo 0°",
+          "why": "Plano en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Señal del receptor",
+          "value": "RSSI 0",
+          "why": "La placa recibe la emisora. Esta cifra no mide la calidad del enlace: mira el LQ en la emisora.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Batería",
+          "value": "0S · 0 V/celda",
+          "why": "Batería cargada.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1035,7 +1493,425 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Failsafe",
           "value": "DROP · 0 s",
-          "why": "Igual que el perfil: si pierde la radio, para los motores.",
+          "why": "La configuración de failsafe coincide con el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        }
+      ],
+      "skipped": [],
+      "power": {
+        "cells": 0,
+        "volts": 0,
+        "amps": 0,
+        "age": null,
+        "load": 0,
+        "celsius": 0
+      },
+      "level": {
+        "state": "checking",
+        "detail": "Midiendo el nivel. Deja el dron quieto.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
+      "axes": {
+        "state": "done",
+        "interrupted": false,
+        "move": null,
+        "prompt": null,
+        "stage": "move",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "Responde bien",
+            "state": "done"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "Responde bien",
+            "state": "done"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "Responde al revés",
+            "state": "failed"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "Se mueve otro eje",
+            "state": "failed"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "Sin respuesta",
+            "state": "failed"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "Solo se ha movido 0° de 0°",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": false,
+          "why": "La prueba de ejes requiere solo USB, sin batería."
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0,
+            "min": 0,
+            "max": 0
+          }
+        ],
+        "lost": false,
+        "mode": 0,
+        "sticks": [
+          {
+            "label": "Alabeo",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          },
+          {
+            "label": "Cabeceo",
+            "detail": "De 0 a 0 µs · sin ver en reposo"
+          },
+          {
+            "label": "Guiñada",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          },
+          {
+            "label": "Gas",
+            "detail": "De 0 a 0 µs · reposo 0, temblor 0"
+          }
+        ],
+        "alerts": [
+          "Cortes del enlace que han vuelto solos: 0. Acerca la emisora y revisa las antenas."
+        ],
+        "quality": "0 lecturas con enlace, 0 sin respuesta"
+      },
+      "failsafe": {
+        "state": "passed",
+        "title": "Superada en la mesa",
+        "detail": "Sin emisora, la placa lo nota y baja el gas sola. Al volver la señal, recupera el enlace. Lo que harían los motores en vuelo no se ha probado.",
+        "tone": "ok",
+        "steps": [],
+        "evidence": [
+          {
+            "label": "Placa desarmada",
+            "detail": "En 0 lecturas",
+            "state": "seen"
+          },
+          {
+            "label": "Enlace con la emisora",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "Aviso de señal perdida",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "De 0 a 0 µs",
+            "state": "seen"
+          },
+          {
+            "label": "Enlace recuperado",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "Motores en vuelo",
+            "detail": "Desde la mesa no se puede ver",
+            "state": "missing"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": true,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "done",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": "blackbox.bbl",
+        "sha": "0f0a0f0a0f0a0f0a",
+        "logs": [
+          {
+            "index": 0,
+            "bytes": 0,
+            "date": "0-0-0T0:0:0",
+            "volts": 0
+          }
+        ],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": true,
+          "why": null
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": "BETAFPVG0",
+      "firmware": "Betaflight 0",
+      "waiting": null,
+      "statusStalled": false,
+      "attitude": {
+        "roll": 0,
+        "pitch": 0,
+        "yaw": 0,
+        "turn": 0
+      },
+      "verdict": "0 cosas por revisar",
+      "tone": "warn",
+      "review": [
+        {
+          "id": "B0",
+          "title": "Versión más reciente",
+          "value": "0 → 0 (0)",
+          "why": "Hay una versión más nueva de la misma rama.",
+          "action": "Actualizar es opcional y se hace en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Banderas de armado",
+          "value": "",
+          "why": "Hay banderas que conviene revisar: mira la explicación de cada una.",
+          "action": "",
+          "tone": "warn",
+          "flags": [
+            {
+              "name": "RXLOSS",
+              "why": "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
+              "tone": "ok"
+            },
+            {
+              "name": "CLI",
+              "why": "Hay un CLI abierto (lo dejó el Configurator u otro programa). Desenchufa el USB y vuelve a enchufarlo.",
+              "tone": "warn"
+            },
+            {
+              "name": "DSHOT_TELEM",
+              "why": "La batería no da datos recientes",
+              "tone": "idle"
+            }
+          ]
+        },
+        {
+          "id": "B0",
+          "title": "Receptor y puertos",
+          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
+          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
+          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        }
+      ],
+      "good": [
+        {
+          "id": "B0",
+          "title": "Conexión",
+          "value": "BTFL · API 0",
+          "why": "La placa contesta.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Firmware",
+          "value": "0",
+          "why": "Es el firmware de la copia de seguridad.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Placa",
+          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
+          "why": "Placa del perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Sensores",
+          "value": "GYRO ACC",
+          "why": "Giroscopio y acelerómetro presentes.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Ciclo y carga",
+          "value": "0 µs · CPU 0 % · I0C 0",
+          "why": "Bucle de control y carga normales.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Temperatura",
+          "value": "0 °C",
+          "why": "Temperatura del procesador normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro calibrado",
+          "value": "",
+          "why": "Calibrado.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro (0 G)",
+          "value": "0 G",
+          "why": "Mide 0 G en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Giroscopio en reposo",
+          "value": "0 / 0 °/s",
+          "why": "Quieto: el giroscopio no deriva.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Nivel",
+          "value": "alabeo 0° · cabeceo 0°",
+          "why": "Plano en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Caja negra",
+          "value": "0 / 0 MB · 0 %",
+          "why": "La memoria está lista y con espacio.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Modos",
+          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
+          "why": "Igual que el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Failsafe",
+          "value": "DROP · 0 s",
+          "why": "La configuración de failsafe coincide con el perfil.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1045,8 +1921,53 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "id": "B0",
           "title": "Prueba de ejes",
-          "value": "—",
-          "why": "Sin hacer: la prueba está en la pestaña Ejes.",
+          "value": "0/0",
+          "why": "Prueba de ejes en marcha: sigue las indicaciones.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Canales del receptor",
+          "value": "",
+          "why": "Sin emisora · no aplica",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Señal del receptor",
+          "value": "Sin emisora · no aplica",
+          "why": "Sin emisora · no aplica",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Batería",
+          "value": "0 V",
+          "why": "La batería no da datos recientes",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Corriente en reposo",
+          "value": "",
+          "why": "La batería no da datos recientes",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "ESC y DShot",
+          "value": "",
+          "why": "La batería no da datos recientes",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1056,15 +1977,32 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "cells": 0,
         "volts": 0,
         "amps": 0,
-        "age": null,
+        "age": 0,
         "load": 0,
         "celsius": 0
       },
+      "level": {
+        "state": "blocked",
+        "detail": "Espera a que termine la otra prueba o descarga.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
       "axes": {
-        "state": "idle",
-        "move": null,
-        "prompt": null,
-        "progress": null,
+        "state": "running",
+        "interrupted": false,
+        "move": "rollRight",
+        "prompt": "Inclina el dron a la derecha (unos 0°).",
+        "stage": "center",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
+        "progress": 0,
         "passed": 0,
         "steps": [
           {
@@ -1100,8 +2038,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ],
         "start": {
           "label": "Empezar la prueba",
-          "can": true,
-          "why": null
+          "can": false,
+          "why": "La batería no da datos recientes"
         }
       },
       "rc": {
@@ -1109,64 +2047,83 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "name": "Alabeo",
             "does": "",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "Cabeceo",
             "does": "",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "Guiñada",
             "does": "",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "Gas",
             "does": "",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "AUX0",
             "does": "ARM",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "AUX0",
             "does": "ANGLE, HORIZON",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "AUX0",
             "does": "FLIP OVER AFTER CRASH",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "AUX0",
             "does": "BEEPER",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           },
           {
             "name": "AUX0",
             "does": "",
-            "us": 0
+            "us": 0,
+            "min": null,
+            "max": null
           }
         ],
-        "lost": false,
-        "mode": 0
+        "lost": true,
+        "mode": 0,
+        "sticks": [],
+        "alerts": [],
+        "quality": null
       },
       "failsafe": {
-        "title": "El failsafe ha fallado",
-        "detail": "La placa no ha dado el gas y no se puede confirmar.",
-        "tone": "danger",
-        "running": false,
-        "passed": false,
-        "failed": true,
+        "state": "running",
+        "title": "Enciende la emisora",
+        "detail": "Con las hélices quitadas, enciende la emisora.",
+        "tone": "info",
         "steps": [
           {
             "label": "Comprobar el enlace",
             "detail": "Con la emisora encendida",
-            "state": "failed"
+            "state": "now"
           },
           {
             "label": "Apagar la emisora",
@@ -1175,7 +2132,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           },
           {
             "label": "El gas baja solo",
-            "detail": "Lo que haría en vuelo",
+            "detail": "Lo hace la placa, sin tocar la palanca",
             "state": "todo"
           },
           {
@@ -1184,9 +2141,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             "state": "todo"
           }
         ],
+        "evidence": [],
         "start": {
-          "label": "Repetir la prueba",
-          "can": true,
+          "label": "Empezar la prueba",
+          "can": false,
           "why": null
         }
       },
@@ -1194,17 +2152,17 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "supported": true,
         "used": 0,
         "total": 0,
-        "state": "failed",
+        "state": "downloading",
         "done": 0,
         "size": 0,
-        "message": "La flash está vacía (0 B).",
+        "message": "",
         "file": null,
         "sha": null,
         "logs": [],
         "start": {
           "label": "Descargar la caja negra",
           "can": false,
-          "why": "No se descarga la caja negra con el dron armado."
+          "why": null
         }
       },
       "update": {
@@ -1223,6 +2181,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "board": "BETAFPVG0",
       "firmware": "Betaflight 0",
       "waiting": null,
+      "statusStalled": false,
       "attitude": {
         "roll": 0,
         "pitch": 0,
@@ -1230,17 +2189,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "turn": 0
       },
       "verdict": "0 cosas por revisar",
-      "tone": "danger",
+      "tone": "warn",
       "review": [
-        {
-          "id": "B0",
-          "title": "Prueba de ejes",
-          "value": "0/0",
-          "why": "Sin respuesta en algún eje al inclinar el dron.",
-          "action": "Repite la prueba. Si sigue igual, revisa el giroscopio.",
-          "tone": "danger",
-          "flags": []
-        },
         {
           "id": "B0",
           "title": "Versión más reciente",
@@ -1322,409 +2272,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "why": "Solo las banderas normales en la mesa.",
           "action": "",
           "tone": "ok",
-          "flags": [
-            {
-              "name": "RXLOSS",
-              "why": "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
-              "tone": "ok"
-            }
-          ]
-        },
-        {
-          "id": "B0",
-          "title": "Acelerómetro calibrado",
-          "value": "",
-          "why": "Calibrado.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Acelerómetro (0 G)",
-          "value": "0 G",
-          "why": "Mide 0 G en reposo.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Giroscopio en reposo",
-          "value": "0 / 0 °/s",
-          "why": "Quieto: el giroscopio no deriva.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Nivel",
-          "value": "alabeo 0° · cabeceo 0°",
-          "why": "Plano en reposo.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Batería",
-          "value": "0S · 0 V/celda",
-          "why": "0S cargada.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Corriente en reposo",
-          "value": "0 A",
-          "why": "Consumo en reposo normal.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "ESC y DShot",
-          "value": "0/0 ESC",
-          "why": "Los ESC contestan.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Caja negra",
-          "value": "0 / 0 MB · 0 %",
-          "why": "La memoria está lista y con espacio.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Modos",
-          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
-          "why": "Igual que el perfil.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Failsafe",
-          "value": "DROP · 0 s",
-          "why": "Igual que el perfil: si pierde la radio, para los motores.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        }
-      ],
-      "skipped": [
-        {
-          "id": "B0",
-          "title": "Canales del receptor",
-          "value": "",
-          "why": "Sin emisora · no aplica",
-          "action": "",
-          "tone": "idle",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Enlace ELRS",
-          "value": "Sin emisora · no aplica",
-          "why": "Sin emisora · no aplica",
-          "action": "",
-          "tone": "idle",
-          "flags": []
-        }
-      ],
-      "power": {
-        "cells": 0,
-        "volts": 0,
-        "amps": 0,
-        "age": null,
-        "load": 0,
-        "celsius": 0
-      },
-      "axes": {
-        "state": "done",
-        "move": null,
-        "prompt": null,
-        "progress": null,
-        "passed": 0,
-        "steps": [
-          {
-            "label": "Inclinar a la derecha",
-            "detail": "Responde bien",
-            "state": "done"
-          },
-          {
-            "label": "Inclinar a la izquierda",
-            "detail": "Responde bien",
-            "state": "done"
-          },
-          {
-            "label": "Subir el morro",
-            "detail": "Responde al revés",
-            "state": "failed"
-          },
-          {
-            "label": "Bajar el morro",
-            "detail": "Se mueve otro eje",
-            "state": "failed"
-          },
-          {
-            "label": "Girar a la derecha",
-            "detail": "Sin respuesta",
-            "state": "failed"
-          },
-          {
-            "label": "Girar a la izquierda",
-            "detail": "Responde bien",
-            "state": "done"
-          }
-        ],
-        "start": {
-          "label": "Repetir la prueba",
-          "can": true,
-          "why": null
-        }
-      },
-      "rc": {
-        "channels": [
-          {
-            "name": "Alabeo",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Cabeceo",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Guiñada",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Gas",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "ARM",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "ANGLE, HORIZON",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "FLIP OVER AFTER CRASH",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "BEEPER",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "",
-            "us": 0
-          }
-        ],
-        "lost": true,
-        "mode": 0
-      },
-      "failsafe": {
-        "title": "El failsafe funciona",
-        "detail": "",
-        "tone": "ok",
-        "running": false,
-        "passed": true,
-        "failed": false,
-        "steps": [
-          {
-            "label": "Comprobar el enlace",
-            "detail": "Con la emisora encendida",
-            "state": "done"
-          },
-          {
-            "label": "Apagar la emisora",
-            "detail": "La placa tiene que notar que no está",
-            "state": "done"
-          },
-          {
-            "label": "El gas baja solo",
-            "detail": "Lo que haría en vuelo",
-            "state": "done"
-          },
-          {
-            "label": "Encender la emisora",
-            "detail": "El enlace tiene que volver",
-            "state": "done"
-          }
-        ],
-        "start": {
-          "label": "Repetir la prueba",
-          "can": true,
-          "why": null
-        }
-      },
-      "blackbox": {
-        "supported": true,
-        "used": 0,
-        "total": 0,
-        "state": "done",
-        "done": 0,
-        "size": 0,
-        "message": "",
-        "file": "blackbox.bbl",
-        "sha": "0f0a0f0a0f0a0f0a",
-        "logs": [
-          {
-            "index": 0,
-            "bytes": 0,
-            "date": "0-0-0T0:0:0",
-            "volts": 0
-          }
-        ],
-        "start": {
-          "label": "Descargar la caja negra",
-          "can": true,
-          "why": null
-        }
-      },
-      "update": {
-        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
-        "tone": "idle",
-        "busy": false
-      },
-      "report": {
-        "label": "Guardar el informe",
-        "can": true,
-        "why": null
-      },
-      "reads": "0 lecturas pedidas, 0 rechazadas"
-    },
-    {
-      "board": "BETAFPVG0",
-      "firmware": "Betaflight 0",
-      "waiting": null,
-      "attitude": {
-        "roll": 0,
-        "pitch": 0,
-        "yaw": 0,
-        "turn": 0
-      },
-      "verdict": "0 cosas por revisar",
-      "tone": "warn",
-      "review": [
-        {
-          "id": "B0",
-          "title": "Versión más reciente",
-          "value": "0 → 0 (0)",
-          "why": "Hay una versión más nueva de la misma rama.",
-          "action": "Actualizar es opcional y se hace en el Configurator.",
-          "tone": "warn",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Banderas de armado",
-          "value": "",
-          "why": "Hay banderas que conviene revisar: mira la explicación de cada una.",
-          "action": "",
-          "tone": "warn",
-          "flags": [
-            {
-              "name": "RXLOSS",
-              "why": "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
-              "tone": "ok"
-            },
-            {
-              "name": "CLI",
-              "why": "Hay un CLI abierto (lo dejó el Configurator u otro programa). Desenchufa el USB y vuelve a enchufarlo.",
-              "tone": "warn"
-            },
-            {
-              "name": "DSHOT_TELEM",
-              "why": "Normal con solo USB: sin batería los ESC no contestan.",
-              "tone": "ok"
-            }
-          ]
-        },
-        {
-          "id": "B0",
-          "title": "Receptor y puertos",
-          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
-          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
-          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
-          "tone": "warn",
-          "flags": []
-        }
-      ],
-      "good": [
-        {
-          "id": "B0",
-          "title": "Conexión",
-          "value": "BTFL · API 0",
-          "why": "La placa contesta.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Firmware",
-          "value": "0",
-          "why": "Es el firmware de la copia de seguridad.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Placa",
-          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
-          "why": "Placa del perfil.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Sensores",
-          "value": "GYRO ACC",
-          "why": "Giroscopio y acelerómetro presentes.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Ciclo y carga",
-          "value": "0 µs · CPU 0 % · I0C 0",
-          "why": "Bucle de control y carga normales.",
-          "action": "",
-          "tone": "ok",
-          "flags": []
-        },
-        {
-          "id": "B0",
-          "title": "Temperatura",
-          "value": "0 °C",
-          "why": "Temperatura del procesador normal.",
-          "action": "",
-          "tone": "ok",
           "flags": []
         },
         {
@@ -1785,7 +2332,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Failsafe",
           "value": "DROP · 0 s",
-          "why": "Igual que el perfil: si pierde la radio, para los motores.",
+          "why": "La configuración de failsafe coincide con el perfil.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1795,8 +2342,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "id": "B0",
           "title": "Prueba de ejes",
-          "value": "0/0",
-          "why": "Prueba de ejes en marcha: sigue las indicaciones.",
+          "value": "—",
+          "why": "Sin hacer: la prueba está en la pestaña Ejes.",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1812,7 +2359,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Enlace ELRS",
+          "title": "Señal del receptor",
           "value": "Sin emisora · no aplica",
           "why": "Sin emisora · no aplica",
           "action": "",
@@ -1851,191 +2398,31 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "cells": 0,
         "volts": 0,
         "amps": 0,
-        "age": 0,
-        "load": 0,
-        "celsius": 0
-      },
-      "axes": {
-        "state": "running",
-        "move": "rollRight",
-        "prompt": "Inclina el dron a la derecha (unos 0°).",
-        "progress": 0,
-        "passed": 0,
-        "steps": [
-          {
-            "label": "Inclinar a la derecha",
-            "detail": "",
-            "state": "now"
-          },
-          {
-            "label": "Inclinar a la izquierda",
-            "detail": "",
-            "state": "todo"
-          },
-          {
-            "label": "Subir el morro",
-            "detail": "",
-            "state": "todo"
-          },
-          {
-            "label": "Bajar el morro",
-            "detail": "",
-            "state": "todo"
-          },
-          {
-            "label": "Girar a la derecha",
-            "detail": "",
-            "state": "todo"
-          },
-          {
-            "label": "Girar a la izquierda",
-            "detail": "",
-            "state": "todo"
-          }
-        ],
-        "start": {
-          "label": "Empezar la prueba",
-          "can": false,
-          "why": null
-        }
-      },
-      "rc": {
-        "channels": [
-          {
-            "name": "Alabeo",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Cabeceo",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Guiñada",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "Gas",
-            "does": "",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "ARM",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "ANGLE, HORIZON",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "FLIP OVER AFTER CRASH",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "BEEPER",
-            "us": 0
-          },
-          {
-            "name": "AUX0",
-            "does": "",
-            "us": 0
-          }
-        ],
-        "lost": true,
-        "mode": 0
-      },
-      "failsafe": {
-        "title": "Enciende la emisora",
-        "detail": "Con las hélices quitadas, enciende la emisora.",
-        "tone": "info",
-        "running": true,
-        "passed": false,
-        "failed": false,
-        "steps": [
-          {
-            "label": "Comprobar el enlace",
-            "detail": "Con la emisora encendida",
-            "state": "now"
-          },
-          {
-            "label": "Apagar la emisora",
-            "detail": "La placa tiene que notar que no está",
-            "state": "todo"
-          },
-          {
-            "label": "El gas baja solo",
-            "detail": "Lo que haría en vuelo",
-            "state": "todo"
-          },
-          {
-            "label": "Encender la emisora",
-            "detail": "El enlace tiene que volver",
-            "state": "todo"
-          }
-        ],
-        "start": {
-          "label": "Empezar la prueba",
-          "can": false,
-          "why": null
-        }
-      },
-      "blackbox": {
-        "supported": true,
-        "used": 0,
-        "total": 0,
-        "state": "downloading",
-        "done": 0,
-        "size": 0,
-        "message": "",
-        "file": null,
-        "sha": null,
-        "logs": [],
-        "start": {
-          "label": "Descargar la caja negra",
-          "can": false,
-          "why": null
-        }
-      },
-      "update": {
-        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
-        "tone": "idle",
-        "busy": false
-      },
-      "report": {
-        "label": "Guardar el informe",
-        "can": true,
-        "why": null
-      },
-      "reads": "0 lecturas pedidas, 0 rechazadas"
-    },
-    {
-      "board": null,
-      "firmware": null,
-      "waiting": "Desenchufado: esperando a que vuelva (0 de 0 s)",
-      "attitude": null,
-      "verdict": "Leyendo la placa",
-      "tone": "idle",
-      "review": [],
-      "good": [],
-      "skipped": [],
-      "power": {
-        "cells": null,
-        "volts": null,
-        "amps": null,
         "age": null,
         "load": null,
         "celsius": null
       },
+      "level": {
+        "state": "checking",
+        "detail": "Midiendo el nivel. Deja el dron quieto.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
       "axes": {
         "state": "idle",
+        "interrupted": false,
         "move": null,
         "prompt": null,
+        "stage": "move",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
         "progress": null,
         "passed": 0,
         "steps": [
@@ -2073,21 +2460,247 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "start": {
           "label": "Empezar la prueba",
           "can": false,
-          "why": null
+          "why": "La placa no ha dicho si está armada."
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0,
+            "min": null,
+            "max": null
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0,
+            "min": null,
+            "max": null
+          }
+        ],
+        "lost": null,
+        "mode": 0,
+        "sticks": [],
+        "alerts": [],
+        "quality": null
+      },
+      "failsafe": {
+        "state": "unsure",
+        "title": "Sin concluir",
+        "detail": "La placa nota la pérdida y recupera el enlace, pero no se ha visto bajar el gas: ya estaba abajo o se movía. Mira en la pestaña Failsafe del Configurator que el gas no esté en «Hold».",
+        "tone": "warn",
+        "steps": [],
+        "evidence": [
+          {
+            "label": "Placa desarmada",
+            "detail": "En 0 lecturas",
+            "state": "seen"
+          },
+          {
+            "label": "Enlace con la emisora",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "Aviso de señal perdida",
+            "detail": "",
+            "state": "seen"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "De 0 a 0 µs",
+            "state": "missing"
+          },
+          {
+            "label": "Enlace recuperado",
+            "detail": "",
+            "state": "missing"
+          },
+          {
+            "label": "Motores en vuelo",
+            "detail": "Desde la mesa no se puede ver",
+            "state": "missing"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": false,
+          "why": "La placa no ha dicho si está armada."
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "idle",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": "No se puede descargar hasta confirmar que la placa está desarmada."
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": null,
+      "firmware": null,
+      "waiting": "Desenchufado: esperando a que vuelva (0 de 0 s)",
+      "statusStalled": false,
+      "attitude": null,
+      "verdict": "Leyendo la placa",
+      "tone": "idle",
+      "review": [],
+      "good": [],
+      "skipped": [],
+      "power": {
+        "cells": null,
+        "volts": null,
+        "amps": null,
+        "age": null,
+        "load": null,
+        "celsius": null
+      },
+      "level": {
+        "state": "checking",
+        "detail": "Midiendo el nivel. Deja el dron quieto.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
+      "axes": {
+        "state": "idle",
+        "interrupted": false,
+        "move": null,
+        "prompt": null,
+        "stage": "move",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": "La placa no ha dicho si está armada."
         }
       },
       "rc": {
         "channels": [],
-        "lost": false,
-        "mode": 0
+        "lost": null,
+        "mode": 0,
+        "sticks": [],
+        "alerts": [],
+        "quality": null
       },
       "failsafe": {
+        "state": "idle",
         "title": "Qué hace si pierde la emisora",
         "detail": "Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.",
         "tone": "idle",
-        "running": false,
-        "passed": false,
-        "failed": false,
         "steps": [
           {
             "label": "Comprobar el enlace",
@@ -2101,7 +2714,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           },
           {
             "label": "El gas baja solo",
-            "detail": "Lo que haría en vuelo",
+            "detail": "Lo hace la placa, sin tocar la palanca",
             "state": "todo"
           },
           {
@@ -2110,10 +2723,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             "state": "todo"
           }
         ],
+        "evidence": [],
         "start": {
           "label": "Empezar la prueba",
           "can": false,
-          "why": null
+          "why": "La placa no ha dicho si está armada."
         }
       },
       "blackbox": {
@@ -2149,6 +2763,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "board": null,
       "firmware": null,
       "waiting": null,
+      "statusStalled": false,
       "attitude": null,
       "verdict": "Leyendo la placa",
       "tone": "idle",
@@ -2163,10 +2778,27 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "load": null,
         "celsius": null
       },
+      "level": {
+        "state": "checking",
+        "detail": "Midiendo el nivel. Deja el dron quieto.",
+        "roll": null,
+        "pitch": null,
+        "ticket": null
+      },
       "axes": {
         "state": "idle",
+        "interrupted": false,
         "move": null,
         "prompt": null,
+        "stage": "move",
+        "index": 0,
+        "degrees": 0,
+        "target": 0,
+        "peaks": [
+          0
+        ],
+        "seconds": 0,
+        "homeTurn": 0,
         "progress": null,
         "passed": 0,
         "steps": [
@@ -2204,21 +2836,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "start": {
           "label": "Empezar la prueba",
           "can": false,
-          "why": null
+          "why": "La placa no ha dicho si está armada."
         }
       },
       "rc": {
         "channels": [],
-        "lost": false,
-        "mode": 0
+        "lost": null,
+        "mode": 0,
+        "sticks": [],
+        "alerts": [],
+        "quality": null
       },
       "failsafe": {
+        "state": "idle",
         "title": "Qué hace si pierde la emisora",
         "detail": "Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.",
         "tone": "idle",
-        "running": false,
-        "passed": false,
-        "failed": false,
         "steps": [
           {
             "label": "Comprobar el enlace",
@@ -2232,7 +2865,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           },
           {
             "label": "El gas baja solo",
-            "detail": "Lo que haría en vuelo",
+            "detail": "Lo hace la placa, sin tocar la palanca",
             "state": "todo"
           },
           {
@@ -2241,10 +2874,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             "state": "todo"
           }
         ],
+        "evidence": [],
         "start": {
           "label": "Empezar la prueba",
           "can": false,
-          "why": null
+          "why": "La placa no ha dicho si está armada."
         }
       },
       "blackbox": {
@@ -2299,6 +2933,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "ok"
       }
     ]
+  ],
+  "cameraPad": [
+    null
   ],
   "compare": [
     {
@@ -2471,6 +3108,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -2519,7 +3158,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -2563,7 +3202,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "problem": {
         "title": "El dron se nivela solo, la altura la llevas tú",
-        "detail": "El gas mínimo no desarma. LB + RB durante 0 s desarma, también en vuelo.",
+        "detail": "El gas mínimo no desarma. LB + RB durante 0 s desarma si están asignados. En vuelo, el dron cae.",
         "tone": "info"
       },
       "offers": [],
@@ -2609,7 +3248,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             "label": "0k"
           }
         ],
-        "angle": false,
+        "angle": null,
+        "reach": null,
+        "soft": null,
         "level": [
           0,
           0
@@ -2655,7 +3296,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -2746,6 +3387,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -2788,7 +3431,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -2871,6 +3514,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -2913,7 +3558,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3000,6 +3645,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3042,7 +3689,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3134,6 +3781,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3176,7 +3825,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3277,6 +3926,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3319,7 +3970,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3407,6 +4058,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3449,7 +4102,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3541,6 +4194,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3583,7 +4238,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3675,6 +4330,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3717,7 +4374,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3789,6 +4446,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3831,7 +4490,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -3907,6 +4566,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -3949,7 +4610,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -4025,6 +4686,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -4067,7 +4730,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -4154,6 +4817,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -4196,7 +4861,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -4214,7 +4879,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "family": "usb",
       "stage": "idle",
-      "note": "Conecta la placa por USB, sin hélices. Solo lectura.",
+      "note": "Conecta la placa por USB, sin hélices. La calibración requiere confirmación.",
       "tone": "idle",
       "go": {
         "label": "Conectar",
@@ -4279,6 +4944,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -4321,7 +4988,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -4339,7 +5006,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "family": "usb",
       "stage": "live",
-      "note": "En vivo, solo lectura",
+      "note": "En vivo por USB",
       "tone": "ok",
       "go": null,
       "stop": {
@@ -4404,6 +5071,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "angle": null,
+        "reach": null,
+        "soft": null,
         "level": null
       },
       "video": {
@@ -4446,7 +5115,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           {
             "value": "gas",
             "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
+            "detail": "Gas progresivo hasta el tope, como en la Legion Go con XInput estándar. En vuelo real con otros mandos, bajar a fondo corta el gas de golpe."
           },
           {
             "value": "angle",
@@ -4468,6 +5137,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "main": null,
       "arm": null,
       "home": null,
+      "brake": null,
       "force": null,
       "input": null,
       "mode": null,
@@ -4483,6 +5153,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "main": null,
       "arm": null,
       "home": null,
+      "brake": null,
       "force": null,
       "input": null,
       "mode": null,
@@ -4518,11 +5189,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "main": null,
       "arm": {
         "label": "Activar control",
-        "can": true,
-        "why": null,
+        "can": false,
+        "why": "No se ha armado · Sin lectura válida del mando",
         "on": false
       },
       "home": null,
+      "brake": null,
       "force": null,
       "input": null,
       "mode": null,
@@ -4554,6 +5226,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "on": true
       },
       "home": null,
+      "brake": null,
       "force": null,
       "input": null,
       "mode": null,
@@ -4585,56 +5258,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "arm": null,
       "home": null,
-      "force": {
-        "label": "Aterrizar ya",
-        "can": true,
-        "why": "Mantén pulsado un segundo"
-      },
-      "input": null,
-      "mode": null,
-      "photo": {
-        "label": "Foto",
-        "can": true,
-        "why": null
-      },
-      "record": {
-        "label": "Grabar",
-        "can": true,
-        "why": null,
-        "on": false,
-        "since": null
-      },
-      "capture": null,
-      "stream": {
-        "label": "Emitir",
-        "can": true,
-        "why": "Simulación local",
-        "on": false
-      },
-      "vision": {
-        "label": "Visión",
-        "can": true,
-        "why": null,
-        "on": false
-      },
-      "gimbal": null
-    },
-    {
-      "safe": {
-        "label": "Mandos activos",
-        "can": true,
-        "why": null,
-        "on": false
-      },
-      "main": {
-        "label": "Aterrizar",
-        "can": true,
-        "why": null,
-        "does": "land",
-        "kind": "primary"
-      },
-      "arm": null,
-      "home": null,
+      "brake": null,
       "force": {
         "label": "Aterrizar ya",
         "can": true,
@@ -4693,6 +5317,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "arm": null,
       "home": null,
+      "brake": null,
       "force": {
         "label": "Aterrizar ya",
         "can": true,
@@ -4732,11 +5357,69 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "kind": "primary"
       },
       "arm": null,
+      "home": null,
+      "brake": {
+        "label": "Frenar en SIM",
+        "can": false,
+        "why": "Solo en vuelo libre. Centra el alabeo y el cabeceo mientras el dron se desplaza.",
+        "on": false,
+        "speed": 0
+      },
+      "force": {
+        "label": "Aterrizar ya",
+        "can": true,
+        "why": "Mantén pulsado un segundo"
+      },
+      "input": null,
+      "mode": null,
+      "photo": {
+        "label": "Foto",
+        "can": true,
+        "why": null
+      },
+      "record": {
+        "label": "Grabar",
+        "can": true,
+        "why": null,
+        "on": false,
+        "since": null
+      },
+      "capture": null,
+      "stream": {
+        "label": "Emitir",
+        "can": true,
+        "why": "Simulación local",
+        "on": false
+      },
+      "vision": {
+        "label": "Visión",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "gimbal": null
+    },
+    {
+      "safe": {
+        "label": "Mandos activos",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "main": {
+        "label": "Aterrizar",
+        "can": true,
+        "why": null,
+        "does": "land",
+        "kind": "primary"
+      },
+      "arm": null,
       "home": {
         "label": "Volver a casa",
         "can": true,
         "why": null
       },
+      "brake": null,
       "force": {
         "label": "Aterrizar ya",
         "can": true,
@@ -4799,6 +5482,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "can": true,
         "why": null
       },
+      "brake": null,
       "force": {
         "label": "Aterrizar ya",
         "can": true,
@@ -4861,6 +5545,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "can": false,
         "why": "Seguro puesto · Quítalo y vuelve a pulsar Volver a casa"
       },
+      "brake": null,
       "force": null,
       "input": {
         "label": "Mando",
@@ -4924,6 +5609,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "can": false,
         "why": "Seguro puesto · Quítalo y vuelve a pulsar Volver a casa"
       },
+      "brake": null,
       "force": null,
       "input": {
         "label": "Mando",
@@ -5546,6 +6232,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "relief_zoom": null,
         "street_zoom": null
       },
+      "centered": null,
       "route": 0,
       "corridor": [],
       "parts": [
@@ -5617,6 +6304,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "relief_zoom": null,
         "street_zoom": null
       },
+      "centered": null,
       "route": 0,
       "corridor": [],
       "parts": [
@@ -5667,6 +6355,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "length": 0,
       "playing": false,
       "speed": 0,
+      "repeat": null,
       "video": "absent",
       "why": null,
       "clip": null,
@@ -5675,6 +6364,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "warning": "stale_telemetry",
       "reading": {
         "alt": null,
+        "datum": null,
         "speed": null,
         "battery": null,
         "sats": null,
@@ -5688,6 +6378,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "length": 0,
       "playing": false,
       "speed": 0,
+      "repeat": null,
       "video": "absent",
       "why": null,
       "clip": null,
@@ -5696,6 +6387,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "warning": null,
       "reading": {
         "alt": 0,
+        "datum": "sin referencia",
         "speed": 0,
         "battery": 0,
         "sats": 0,
@@ -5721,9 +6413,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "flying": false,
       "airborne": null,
       "battery": null,
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
-      "readings": []
+      "readings": [],
+      "level": null,
+      "motion": null
     },
     {
       "source": "elrs",
@@ -5735,13 +6430,24 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "age": "0 ms"
       },
       "flying": true,
-      "airborne": 0,
+      "airborne": null,
       "battery": {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
+      },
+      "power": {
+        "amps": null,
+        "mah": null,
+        "seconds": null,
+        "temp": null,
+        "still": false,
+        "offline": false,
+        "hot": false,
+        "high": false
       },
       "gps": {
         "satellites": 0,
@@ -5752,7 +6458,24 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "throttle",
         "height",
         "speed"
-      ]
+      ],
+      "level": {
+        "angles": [
+          0,
+          0
+        ],
+        "state": "ANGLE · Control inactivo",
+        "warn": false
+      },
+      "motion": {
+        "progress": null,
+        "simulated": false,
+        "state": "Sin vídeo HDMI",
+        "side": null,
+        "truth": null,
+        "on": true,
+        "autoBrake": false
+      }
     },
     {
       "source": "elrs",
@@ -5764,19 +6487,44 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "age": "0 ms"
       },
       "flying": false,
-      "airborne": 0,
+      "airborne": null,
       "battery": {
         "percent": 0,
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
+      },
+      "power": {
+        "amps": null,
+        "mah": null,
+        "seconds": null,
+        "temp": null,
+        "still": false,
+        "offline": false,
+        "hot": false,
+        "high": false
       },
       "gps": null,
       "heightLabel": "Altitud",
       "readings": [
         "throttle"
-      ]
+      ],
+      "level": {
+        "angles": null,
+        "state": "Sin actitud reciente",
+        "warn": true
+      },
+      "motion": {
+        "progress": null,
+        "simulated": false,
+        "state": "Sin vídeo HDMI",
+        "side": null,
+        "truth": null,
+        "on": true,
+        "autoBrake": false
+      }
     },
     {
       "source": "mavlink",
@@ -5794,8 +6542,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
       },
+      "power": null,
       "gps": {
         "satellites": 0,
         "tone": "ok"
@@ -5806,7 +6556,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "neo",
@@ -5825,6 +6577,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "warn",
         "stale": true
       },
+      "power": null,
       "gps": {
         "satellites": 0,
         "tone": "warn"
@@ -5835,7 +6588,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "neo",
@@ -5853,8 +6608,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
       },
+      "power": null,
       "gps": {
         "satellites": 0,
         "tone": "ok"
@@ -5865,7 +6622,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "neo",
@@ -5884,6 +6643,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle",
         "stale": true
       },
+      "power": null,
       "gps": {
         "satellites": 0,
         "tone": "idle"
@@ -5894,7 +6654,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "none",
@@ -5908,9 +6670,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "flying": false,
       "airborne": null,
       "battery": null,
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
-      "readings": []
+      "readings": [],
+      "level": null,
+      "motion": null
     },
     {
       "source": "none",
@@ -5924,9 +6689,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "flying": false,
       "airborne": null,
       "battery": null,
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
-      "readings": []
+      "readings": [],
+      "level": null,
+      "motion": null
     },
     {
       "source": "none",
@@ -5940,9 +6708,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "flying": false,
       "airborne": null,
       "battery": null,
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
-      "readings": []
+      "readings": [],
+      "level": null,
+      "motion": null
     },
     {
       "source": "sim",
@@ -5960,8 +6731,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
       },
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
       "readings": [
@@ -5969,7 +6742,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "sim",
@@ -5987,8 +6762,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": false
+        "byVolts": false,
+        "estimated": false
       },
+      "power": null,
       "gps": {
         "satellites": 0,
         "tone": "ok"
@@ -5999,7 +6776,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": null
     },
     {
       "source": "sim",
@@ -6017,8 +6796,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "volts": 0,
         "tone": "ok",
         "stale": false,
-        "byVolts": true
+        "byVolts": true,
+        "estimated": false
       },
+      "power": null,
       "gps": null,
       "heightLabel": "Altura",
       "readings": [
@@ -6026,7 +6807,17 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "speed",
         "climb",
         "distance"
-      ]
+      ],
+      "level": null,
+      "motion": {
+        "progress": null,
+        "simulated": true,
+        "state": "Esperando imagen",
+        "side": null,
+        "truth": 0,
+        "on": false,
+        "autoBrake": false
+      }
     }
   ],
   "flight_setup": [
@@ -6316,7 +7107,172 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0
         ]
       ],
-      "strips": [],
+      "passes": [],
+      "ring": null,
+      "extent": [
+        [
+          0,
+          0
+        ]
+      ],
+      "outline": null,
+      "note": null
+    },
+    {
+      "task": "follow",
+      "title": "Sígueme",
+      "end": {
+        "text": "Se perdió la referencia",
+        "tone": "warn"
+      },
+      "length": 0,
+      "heights": [
+        0
+      ],
+      "top": 0,
+      "moments": [
+        {
+          "at": 0,
+          "to": null,
+          "tone": "warn",
+          "text": "Se perdió la referencia",
+          "time": "0 s"
+        }
+      ],
+      "facts": [
+        {
+          "label": "Duración",
+          "value": "0 s"
+        },
+        {
+          "label": "Distancia media al piloto",
+          "value": "0 m"
+        },
+        {
+          "label": "Lo más lejos",
+          "value": "0 m"
+        }
+      ],
+      "followed": "Piloto virtual",
+      "bearing": 0,
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "reference": [
+        [
+          0,
+          0
+        ]
+      ],
+      "passes": [],
+      "ring": null,
+      "extent": [
+        [
+          0,
+          0
+        ]
+      ],
+      "outline": null,
+      "note": null,
+      "lossAt": 0
+    },
+    {
+      "task": "orbit",
+      "title": "Órbita",
+      "end": {
+        "text": "Tomaste el mando",
+        "tone": "info"
+      },
+      "length": 0,
+      "heights": [
+        0
+      ],
+      "top": 0,
+      "moments": [
+        {
+          "at": 0,
+          "to": null,
+          "tone": "info",
+          "text": "Tomaste el mando",
+          "time": "0 s"
+        }
+      ],
+      "facts": [
+        {
+          "label": "Duración",
+          "value": "0 s"
+        },
+        {
+          "label": "Cuartos de vuelta",
+          "value": "0/0"
+        },
+        {
+          "label": "Se desvió del círculo",
+          "value": "0 m"
+        }
+      ],
+      "followed": "Círculo previsto",
+      "bearing": 0,
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "reference": [],
+      "passes": [
+        {
+          "label": "Cuarto de vuelta 0 de 0",
+          "time": "0 s",
+          "line": [
+            [
+              0,
+              0
+            ]
+          ],
+          "from": 0,
+          "to": 0
+        },
+        {
+          "label": "Cuarto de vuelta 0 de 0",
+          "time": "0 s",
+          "line": [
+            [
+              0,
+              0
+            ]
+          ],
+          "from": 0,
+          "to": null
+        },
+        {
+          "label": "Cuarto de vuelta 0 de 0",
+          "time": "—",
+          "line": [
+            [
+              0,
+              0
+            ]
+          ],
+          "from": null,
+          "to": null
+        },
+        {
+          "label": "Cuarto de vuelta 0 de 0",
+          "time": "—",
+          "line": [
+            [
+              0,
+              0
+            ]
+          ],
+          "from": null,
+          "to": null
+        }
+      ],
       "ring": null,
       "extent": [
         [
@@ -6340,20 +7296,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "top": 0,
       "moments": [
-        {
-          "at": 0,
-          "to": null,
-          "tone": "idle",
-          "text": "Pasada 0 de 0",
-          "time": "0 s"
-        },
-        {
-          "at": 0,
-          "to": null,
-          "tone": "idle",
-          "text": "Pasada 0 de 0",
-          "time": "0 s"
-        },
         {
           "at": 0,
           "to": null,
@@ -6385,57 +7327,87 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ]
       ],
       "reference": [],
-      "strips": [
-        [
-          [
-            0,
-            0
+      "passes": [
+        {
+          "label": "Pasada 0 de 0",
+          "time": "0 s",
+          "line": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
           ],
-          [
-            0,
-            0
-          ]
-        ],
-        [
-          [
-            0,
-            0
+          "from": 0,
+          "to": 0
+        },
+        {
+          "label": "Pasada 0 de 0",
+          "time": "0 s",
+          "line": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
           ],
-          [
-            0,
-            0
-          ]
-        ],
-        [
-          [
-            0,
-            0
+          "from": 0,
+          "to": 0
+        },
+        {
+          "label": "Pasada 0 de 0",
+          "time": "—",
+          "line": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
           ],
-          [
-            0,
-            0
-          ]
-        ],
-        [
-          [
-            0,
-            0
+          "from": null,
+          "to": null
+        },
+        {
+          "label": "Pasada 0 de 0",
+          "time": "—",
+          "line": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
           ],
-          [
-            0,
-            0
-          ]
-        ],
-        [
-          [
-            0,
-            0
+          "from": null,
+          "to": null
+        },
+        {
+          "label": "Pasada 0 de 0",
+          "time": "—",
+          "line": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
           ],
-          [
-            0,
-            0
-          ]
-        ]
+          "from": null,
+          "to": null
+        }
       ],
       "ring": null,
       "extent": [
@@ -6527,7 +7499,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ]
       ],
       "reference": [],
-      "strips": [],
+      "passes": [],
       "ring": [
         [
           0,
@@ -6812,6 +7784,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": "0 m"
         }
       ],
+      "canRehearse": false,
       "saved": [
         {
           "id": "0acb0a0",
@@ -6832,6 +7805,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
               0
             ]
           ],
+          "anchor": [
+            0,
+            0
+          ],
+          "near": "Guadalajara",
           "away": "0 km"
         },
         {
@@ -6853,6 +7831,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
               0
             ]
           ],
+          "anchor": [
+            0,
+            0
+          ],
+          "near": null,
           "away": "0 m"
         }
       ],
@@ -6898,6 +7881,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": "0 m"
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -6938,6 +7922,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": null
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -6975,6 +7960,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": null
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -7012,6 +7998,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": "0 m"
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -7049,6 +8036,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": null
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -7083,6 +8071,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": null
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -7122,6 +8111,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": null
         }
       ],
+      "canRehearse": false,
       "saved": null,
       "exporting": null,
       "busy": false
@@ -7211,6 +8201,38 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "ground": null,
+      "scale": "0 m",
+      "note": "",
+      "lost": "",
+      "trail": [],
+      "route": [],
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "ground": {
+        "src": "world/demo-ortho-z0.jpg",
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
       "scale": "0 m",
       "note": "",
       "lost": "",
@@ -9393,6 +10415,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": true,
       "pads": [],
       "profile": null,
       "linked": "Desconecta el dron para cambiarlo",
@@ -9421,6 +10444,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": "Desconecta el dron para cambiarlo",
@@ -9449,6 +10473,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": null,
@@ -9477,6 +10502,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": "Desconecta el dron para cambiarlo",
@@ -9505,6 +10531,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": null,
@@ -9533,6 +10560,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": null,
@@ -9561,6 +10589,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "pitch",
         "roll"
       ],
+      "elrs": false,
       "pads": [],
       "profile": null,
       "linked": null,
@@ -9574,6 +10603,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "check": {
         "seen": [],
+        "elrs": null,
         "total": 0,
         "neutral": false,
         "complete": false
@@ -9715,7 +10745,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "detail": "",
       "fill": true,
       "inset": null,
-      "credit": "PNOA y MDT, IGN/CNIG, CC BY 0 scne.es"
+      "credit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es"
     }
   ],
   "pilot": [
@@ -9751,6 +10781,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -9770,7 +10801,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "ring": null,
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": false
@@ -9807,6 +10841,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -9826,7 +10861,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "ring": null,
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": false
@@ -9908,6 +10946,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -9940,7 +10979,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ],
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": false
@@ -9974,6 +11016,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -9993,7 +11036,135 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "ring": null,
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "orbit",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "arrows": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ],
+        "centre": [
+          0,
+          0
+        ],
+        "area": null,
+        "orbit": {
+          "radius": 0,
+          "radii": [
+            0,
+            0,
+            0
+          ],
+          "clockwise": true
+        },
         "draw": null
       },
       "review": false
@@ -10043,6 +11214,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10078,6 +11250,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": {
           "label": "0 × 0 m",
           "sizes": [
@@ -10123,6 +11297,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             }
           ]
         },
+        "orbit": null,
         "draw": {
           "grid": [
             [
@@ -10240,6 +11415,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10275,6 +11451,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": {
           "label": "0 × 0 m",
           "sizes": [
@@ -10320,6 +11498,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             }
           ]
         },
+        "orbit": null,
         "draw": {
           "grid": [
             [
@@ -10415,6 +11594,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10443,7 +11623,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ],
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": false
@@ -10477,6 +11660,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10496,7 +11680,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "ring": null,
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": false
@@ -10530,6 +11717,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10549,7 +11737,135 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "ring": null,
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "source": "simulator",
+      "observed": null,
+      "task": "orbit",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "arrows": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ],
+        "centre": [
+          0,
+          0
+        ],
+        "area": null,
+        "orbit": {
+          "radius": 0,
+          "radii": [
+            0,
+            0,
+            0
+          ],
+          "clockwise": true
+        },
         "draw": null
       },
       "review": true
@@ -10599,6 +11915,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10634,6 +11951,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": {
           "label": "0 × 0 m",
           "sizes": [
@@ -10679,6 +11998,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
             }
           ]
         },
+        "orbit": null,
         "draw": null
       },
       "review": true
@@ -10712,6 +12032,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "warning": null,
         "fix": null,
         "bearing": 0,
+        "heading": 0,
         "start": [
           0,
           0
@@ -10740,7 +12061,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         ],
         "outline": null,
         "mark": null,
+        "arrows": [],
+        "centre": null,
         "area": null,
+        "orbit": null,
         "draw": null
       },
       "review": true
@@ -10841,7 +12165,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "more": 0,
           "age": null
         },
-        "photos": 0
+        "photos": 0,
+        "fence": {
+          "out": 0,
+          "far": 0,
+          "high": 0,
+          "lands": false
+        }
       }
     },
     {
@@ -10877,10 +12207,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "at": 0,
       "playing": false,
+      "speed": 0,
       "drone": [
         0,
         0
       ],
+      "heading": 0,
       "reference": [
         0,
         0
@@ -10894,10 +12226,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "at": 0,
       "playing": false,
+      "speed": 0,
       "drone": [
         0,
         0
       ],
+      "heading": 0,
       "reference": [
         0,
         0
@@ -10908,10 +12242,28 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "at": 0,
       "playing": false,
+      "speed": 0,
       "drone": [
         0,
         0
       ],
+      "heading": 0,
+      "reference": [
+        0,
+        0
+      ],
+      "visitor": null,
+      "now": "A 0 m del punto"
+    },
+    {
+      "at": 0,
+      "playing": false,
+      "speed": 0,
+      "drone": [
+        0,
+        0
+      ],
+      "heading": 0,
       "reference": null,
       "visitor": null,
       "now": "0 de 0 pasadas"
@@ -11153,10 +12505,46 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "challenge": null,
       "lesson": {
         "state": "ended",
+        "title": "Sígueme",
+        "status": "Referencia perdida",
+        "detail": "0 s",
+        "tone": "warn",
+        "start": null
+      },
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
+      "lesson": {
+        "state": "ended",
         "title": "Vigilar",
         "status": "Referencia perdida",
         "detail": "0 s",
         "tone": "warn",
+        "start": null
+      },
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "workshop": false,
+      "observer": null,
+      "challenge": null,
+      "lesson": {
+        "state": "ended",
+        "title": "Órbita",
+        "status": "Control manual",
+        "detail": "0 s, cuartos de vuelta 0 de 0",
+        "tone": "info",
         "start": null
       },
       "drill": null,
@@ -11342,6 +12730,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
               0
             ]
           ],
+          "ghost": [
+            [
+              0,
+              0
+            ]
+          ],
           "result": {
             "complete": true,
             "title": "Reto completado",
@@ -11452,12 +12846,20 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "no_gps": false,
       "batteries": [],
+      "battery_locked": false,
       "demo": false
     },
     {
       "no_gps": false,
       "batteries": [],
+      "battery_locked": false,
       "demo": true
+    },
+    {
+      "no_gps": false,
+      "batteries": [],
+      "battery_locked": true,
+      "demo": false
     },
     {
       "no_gps": false,
@@ -11473,17 +12875,21 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "reminder": false,
           "min_cell": null,
           "health": "Bien",
+          "resistance": null,
+          "runs": [],
+          "measurements": [],
           "tone": "ok",
           "active": false
         }
       ],
+      "battery_locked": false,
       "demo": true
     }
   ],
   "scene": [
     null,
     {
-      "version": "0",
+      "version": "0-rc.0",
       "quality": 0,
       "readback": false,
       "fast": false,
@@ -11617,6 +13023,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": false,
@@ -11655,6 +13062,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": false,
@@ -11693,6 +13101,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Gas asistido, con la inclinación limitada a 0°",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": false,
@@ -11734,6 +13143,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": false,
@@ -11772,6 +13182,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": false,
@@ -11810,6 +13221,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
       "attempt": true,
@@ -11848,6 +13260,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": true,
+      "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": false,
       "attempt": false,
@@ -12266,7 +13679,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "system": [
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12280,7 +13693,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12294,7 +13707,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12308,7 +13721,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12322,7 +13735,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12336,7 +13749,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12350,7 +13763,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "language": "system",
-      "version": "0",
+      "version": "0-rc.0",
       "update": {
         "stage": "idle",
         "version": null,
@@ -12549,6 +13962,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "page": "autopilot",
       "at": null,
+      "legion_space": null,
       "lang": "es",
       "viewer": false,
       "hud": true,
@@ -12566,12 +13980,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0",
+      "version": "0-rc.0",
       "os": "mac"
     },
     {
       "page": "connect",
       "at": null,
+      "legion_space": null,
       "lang": "es",
       "viewer": false,
       "hud": true,
@@ -12589,12 +14004,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0",
+      "version": "0-rc.0",
       "os": "mac"
     },
     {
       "page": "flights",
       "at": null,
+      "legion_space": null,
       "lang": "es",
       "viewer": false,
       "hud": true,
@@ -12612,12 +14028,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0",
+      "version": "0-rc.0",
       "os": "mac"
     },
     {
       "page": "settings",
       "at": "stream",
+      "legion_space": null,
       "lang": "es",
       "viewer": false,
       "hud": true,
@@ -12635,12 +14052,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0",
+      "version": "0-rc.0",
       "os": "mac"
     },
     {
       "page": null,
       "at": null,
+      "legion_space": null,
       "lang": "es",
       "viewer": false,
       "hud": true,
@@ -12658,7 +14076,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0",
+      "version": "0-rc.0",
       "os": "mac"
     }
   ],

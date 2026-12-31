@@ -4,6 +4,7 @@ import { FILL } from './layout'
 import { type Drawn, END, Thread, threadPath } from './Thread'
 
 export interface Moment {
+  id?: string
   /** Seconds from the start. */
   at: number
   /** The end of a stretch. Without it, one instant. */
@@ -24,6 +25,7 @@ export function Timeline({
   length,
   at,
   moments = [],
+  repeat,
   onSeek,
   class: cls,
 }: {
@@ -33,6 +35,7 @@ export function Timeline({
   length: number
   at: number
   moments?: Moment[]
+  repeat?: [number, number] | null
   onSeek: (seconds: number) => void
   class?: string
 }) {
@@ -46,16 +49,24 @@ export function Timeline({
         <span class="absolute inset-y-0 right-0 bg-night/65" style={{ left: left(at) }} />
       </div>
       <span class="absolute inset-x-0 bottom-1.5 h-px bg-line-2" />
+      {repeat && (
+        <span
+          aria-hidden="true"
+          data-flight-range=""
+          class="pointer-events-none absolute inset-y-0 min-w-px border-flare border-x-2 bg-flare/15"
+          style={{ left: left(repeat[0]), right: `calc(100% - ${left(repeat[1])})` }}
+        />
+      )}
       {moments.map((moment) =>
         moment.to == null ? (
           <span
-            key={moment.at}
+            key={moment.id ?? moment.at}
             class={cx('absolute bottom-0.5 size-2 -translate-x-1/2 rotate-45', FILL[moment.tone])}
             style={{ left: left(moment.at) }}
           />
         ) : (
           <span
-            key={moment.at}
+            key={moment.id ?? moment.at}
             class={cx('absolute bottom-0.75 h-1.5 min-w-1', FILL[moment.tone])}
             style={{ left: left(moment.at), right: `calc(100% - ${left(moment.to)})` }}
           />

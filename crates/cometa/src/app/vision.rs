@@ -435,6 +435,11 @@ pub(crate) mod tests {
             models: Vec::new(),
             warning: String::new(),
         });
+        // A bundled detector can already be live even with an empty catalogue.
+        if let Some(service) = &app.detection {
+            service.set_detectors(Vec::new());
+            assert!(service.detector_names().is_empty());
+        }
         run(&mut app, "vision.set", json!({"on": true})).unwrap();
         assert!(!app.settings.detect && app.library.browsing);
         assert_eq!(app.library.shown, "yolo26n-coco");

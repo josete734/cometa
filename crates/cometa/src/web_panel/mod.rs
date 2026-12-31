@@ -21,8 +21,16 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const INDEX_HTML: &str = include_str!("../../assets/web/index.html");
-const APP_CSS: &str = include_str!("../../assets/web/app.css");
-const APP_JS: &str = include_str!("../../assets/web/app.js");
+const APP_CSS: &str = concat!(
+    include_str!("../../../../site/review.css"),
+    "\n",
+    include_str!("../../assets/web/app.css")
+);
+const APP_JS: &str = concat!(
+    include_str!("../../../../site/review.js"),
+    "\n",
+    include_str!("../../assets/web/app.js")
+);
 /// The panel HTML with the build version filled in (single source: Cargo).
 fn index_html() -> String {
     INDEX_HTML.replace("{{VERSION}}", cometa_core::VERSION)

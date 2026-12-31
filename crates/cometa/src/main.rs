@@ -237,7 +237,15 @@ fn run() -> i32 {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log.warn(&format!("[settings] scrub_failed err=\"{e}\"")),
     }
-    let settings = Settings::load(&settings_path);
+    let stored = Settings::try_load(&settings_path);
+    let settings_lost = stored.is_none();
+    if settings_lost {
+        let kept = config.join("settings.json.bak").exists();
+        log.warn(&format!(
+            "[settings] unreadable using=defaults backup_exists={kept}"
+        ));
+    }
+    let settings = stored.unwrap_or_default();
     if args.sw_decode {
         cometa_core::decode::force_sw(true);
         log.info("[video] hevc_decode=software forced_by=sw_decode_flag");
@@ -278,7 +286,7 @@ fn run() -> i32 {
     }
     gpu::start();
     if args.demo {
-        return run_gui(args, controller, settings, settings_path);
+        return run_gui(args, controller, settings, settings_path, settings_lost);
     }
     cleanup_orphan_parts(&config.join("maps"), PartialFile::Map);
     cleanup_orphan_parts(
@@ -300,7 +308,7 @@ fn run() -> i32 {
     if args.headless {
         return run_headless(args, controller, settings, log);
     }
-    run_gui(args, controller, settings, settings_path)
+    run_gui(args, controller, settings, settings_path, settings_lost)
 }
 
 fn selftest() -> i32 {
@@ -360,6 +368,7 @@ fn run_gui(
     controller: Controller,
     settings: Settings,
     settings_path: PathBuf,
+    settings_lost: bool,
 ) -> i32 {
     // Resolve the process-wide language once, before building any windows.
     // Constructing a view must not reset other views to the host's locale.
@@ -374,6 +383,7 @@ fn run_gui(
             controller,
             demo_close_s,
             settings_path,
+            settings_lost,
         },
         window_icon(),
     )

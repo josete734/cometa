@@ -47,6 +47,8 @@ export interface Plan {
     id: number
     zones: { state: string; tone: Tone; names: string[]; more: number; age: number | null }
     photos: number
+    /** Points beyond the geofence of Cometa, by height alone without a take-off point. */
+    fence: { out: number; far: number; high: number; lands: boolean }
   } | null
 }
 

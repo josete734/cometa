@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="cometa-worker-") as work:
     shutil.copytree(source / "node_modules", app / "node_modules",symlinks=True,ignore=shutil.ignore_patterns(".vite",".mf"))
     shutil.copyfile(repo / "Cargo.toml", Path(work) / "Cargo.toml")
     (Path(work) / "crates").symlink_to(repo / "crates", target_is_directory=True)
+    (Path(work) / "site").mkdir()
+    for name in ("review.css", "review.js"):
+        shutil.copyfile(repo / "site" / name, Path(work) / "site" / name)
     (app / ".dev.vars").write_text("DEV_LOGIN_EMAIL=dev@cometapp.local\nAUTH_SECRET=" + secrets.token_hex(32) + "\n")
     env = {**os.environ, "CI":"true", "CF_TELEMETRY_DISABLED":"1"}
     subprocess.run(["node","scripts/assets.mjs"],cwd=app,env=env,check=True)

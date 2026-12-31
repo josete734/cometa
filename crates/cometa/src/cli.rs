@@ -5,6 +5,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct Args {
     pub demo: bool,
+    /// Dedicated simulator launch. Never passed to a driver.
+    pub demo_xinput: bool,
     /// Banco de rendimiento 3D (--demo-bench [seg]): vuelo guiado en GPU y salida JSON.
     pub demo_bench: Option<f64>,
     /// Banco de failsafes en seco (--firefight): motor real sin dron.
@@ -32,6 +34,7 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             demo: false,
+            demo_xinput: false,
             demo_bench: None,
             firefight: false,
             sw_decode: false,
@@ -70,6 +73,7 @@ USO: cometa [opciones]
   --ip <ip>             IP del dron (por defecto 192.168.2.1)
   --port <puerto>       puerto UDP (por defecto 9003)
   --demo                abrir el simulador (sin dron ni Wi-Fi)
+  --demo-xinput         simulador con un mando XInput directo (Windows). F9 cierra la aplicación
   --demo-bench [seg]    vuelo de prueba 3D en GPU (por defecto 30 s) y métricas JSON
   --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
                         (sin dron, sin Wi-Fi, sin ventana)
@@ -86,6 +90,14 @@ cierra la demo sola.";
 /// Parsea argv (sin el nombre del programa). Devuelve Err con un mensaje en español.
 pub fn parse(args: Vec<String>) -> Result<Args, String> {
     let mut out = Args::default();
+    if args.iter().any(|a| a == "--demo-xinput") {
+        if !cfg!(windows) || args.len() != 1 {
+            return Err("Usa --demo-xinput por sí solo en Windows".into());
+        }
+        out.demo = true;
+        out.demo_xinput = true;
+        return Ok(out);
+    }
     let mut it = args.into_iter().peekable();
     while let Some(arg) = it.next() {
         let (name, inline) = match arg.split_once('=') {
@@ -169,6 +181,22 @@ pub fn split(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_input_is_exclusive_to_the_windows_simulator() {
+        assert!(!parse(split("--demo")).unwrap().demo_xinput);
+        assert!(!parse(vec![]).unwrap().demo_xinput);
+        for extra in ["--usb", "--ble", "--headless", "--no-wifi", "--demo-bench"] {
+            assert!(parse(split(&format!("--demo-xinput {extra}"))).is_err());
+        }
+        let direct = parse(split("--demo-xinput"));
+        if cfg!(windows) {
+            let args = direct.unwrap();
+            assert!(args.demo && args.demo_xinput);
+        } else {
+            assert!(direct.is_err());
+        }
+    }
 
     #[test]
     fn parses_flags_and_values() {

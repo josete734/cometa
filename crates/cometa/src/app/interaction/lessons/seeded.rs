@@ -45,23 +45,31 @@ fn future_frame_cannot_keep_a_rehearsal_alive() {
     assert!(!app.guiding());
 }
 
-// Enumerate all 511 nonempty subsets of the nine failures before changing the
-// exercise and timing. Every seed is independent of the preceding flight.
+// Every nonempty subset of ten interruptions, for every guided exercise
+// and clock interval. Every seed is independent of the preceding flight.
 #[test]
-fn ten_thousand_combined_app_interruptions_never_rearm() {
+fn combined_app_interruptions_never_rearm_or_rewrite_the_trace() {
+    use crate::app::training::TASKS;
+
+    const MASKS: usize = (1 << 10) - 1;
+    const INTERVALS: [u64; 6] = [0, 5, 50, 175, 500, 1300];
+    let record = |app: &CometaApp| {
+        let guide = app.demo.as_ref()?.lesson.guide()?;
+        Some((guide.end()?, guide.elapsed(), guide.samples().len()))
+    };
     let (mut app, dir) = demo_app("lesson-combined");
     app.controller.gamepad = Arc::new(NullSticks);
     let mut failures = Vec::new();
-    for seed in 0..10_000_u32 {
-        let mask = seed % 511 + 1;
-        let task = [Task::Follow, Task::Watch, Task::Search][(seed / 511 % 3) as usize];
-        let jitter = [0, 5, 50, 175, 500, 1300][(seed / (511 * 3) % 6) as usize];
+    for seed in 0..MASKS * TASKS.len() * INTERVALS.len() {
+        let mask = seed % MASKS + 1;
+        let task = TASKS[seed / MASKS % TASKS.len()].0;
+        let jitter = INTERVALS[seed / (MASKS * TASKS.len())];
         app.restart_demo(false);
         app.prepare_lesson(task);
         advance(&mut app);
         app.start_lesson();
         assert!(app.guiding(), "invalid precondition seed={seed}");
-        for _ in 0..=(seed.wrapping_mul(2_654_435_761) >> 30) {
+        for _ in 0..=((seed as u32).wrapping_mul(2_654_435_761) >> 30) {
             advance(&mut app);
         }
         assert!(app.guiding(), "stopped before fault seed={seed}");
@@ -71,6 +79,17 @@ fn ten_thousand_combined_app_interruptions_never_rearm() {
         }
         if mask & 4 != 0 {
             app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
+        }
+        let home = app.demo.as_ref().unwrap().snapshot.home;
+        if mask & 512 != 0 {
+            app.demo
+                .as_mut()
+                .unwrap()
+                .snapshot
+                .home
+                .as_mut()
+                .unwrap()
+                .homepoint_set = false;
         }
         if mask & 8 != 0 {
             app.demo.as_mut().unwrap().snapshot.home = None;
@@ -91,12 +110,13 @@ fn ten_thousand_combined_app_interruptions_never_rearm() {
         };
         app.tick_demo_at(now);
         let stopped = !app.guiding() && app.has_lesson() && !app.prepared_lesson();
+        let saved = record(&app);
 
         app.keys.focused = true;
         app.menu_open = false;
         app.demo_paused = false;
         app.key_axes = [0.; 5];
-        app.demo.as_mut().unwrap().snapshot.home = app.snapshot.home;
+        app.demo.as_mut().unwrap().snapshot.home = home;
         app.demo.as_mut().unwrap().snapshot.osd_age_s = Some(0.);
         if mask & 2 != 0 {
             app.apply_pad_reading(None, false);
@@ -107,17 +127,25 @@ fn ten_thousand_combined_app_interruptions_never_rearm() {
         key(&mut app, Key::Enter);
         advance(&mut app);
         if !stopped
+            || saved.is_none()
+            || record(&app) != saved
             || app.guiding()
             || app.prepared_lesson()
             || !app.has_lesson()
             || app.controller.shared().is_some()
         {
-            failures.push((seed, mask, task, jitter));
+            failures.push((seed, mask, task, jitter, saved, record(&app)));
+            if failures.len() >= 10 {
+                break;
+            }
         }
     }
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
-    assert!(failures.is_empty(), "seed,mask,task,dt_ms: {failures:?}");
+    assert!(
+        failures.is_empty(),
+        "seed,mask,task,dt_ms,before,after: {failures:?}"
+    );
 }
 
 /// The exercise the drone is flying in this very moment.

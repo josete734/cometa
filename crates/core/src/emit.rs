@@ -314,7 +314,8 @@ pub fn backoff_delay(attempt: u32, floor: Duration) -> Duration {
 /// returns in the cleaned text.
 pub fn scrub_legacy_stream_secrets(raw: &str) -> String {
     let mentions_rtmp = raw.to_ascii_lowercase().contains("rtmp");
-    let Ok(mut value) = serde_json::from_str::<Value>(raw) else {
+    // Behind the byte order mark of some Windows editors it is still JSON.
+    let Ok(mut value) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
         return scrub_loose(raw);
     };
     // A clean profile must survive a demo, upgrade or rollback byte for byte.
@@ -334,14 +335,17 @@ pub fn scrub_settings_file(path: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// `***` stands for each line that goes: a blank file would read as a new one,
+/// and nobody would be told that the settings were lost.
 fn scrub_loose(raw: &str) -> String {
     let mut out = String::new();
     for line in raw.lines() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("key=") || lower.contains("rtmp://") || lower.contains("rtmps://") {
-            continue;
-        }
-        out.push_str(line);
+        let secret = ["key=", "rtmp://", "rtmps://"]
+            .iter()
+            .any(|mark| lower.contains(mark))
+            || lower.split('"').any(secret_field);
+        out.push_str(if secret { "***" } else { line });
         out.push('\n');
     }
     out
@@ -2485,6 +2489,7 @@ mod tests {
             "{\"check_updates\":false,\"fast_render\":true}\n",
             "{ \"z\":1, \"a\":2 }\r\n",
             "{\"gain\":0.60}",
+            "\u{feff}{\"gain\":0.60}\r\n",
         ] {
             std::fs::write(&path, raw).unwrap();
             assert!(!scrub_settings_file(&path).unwrap());
@@ -2513,6 +2518,13 @@ mod tests {
         let loose = scrub_legacy_stream_secrets("note key=pilot-secret-value\nkeep\n");
         assert!(!loose.contains(SECRET));
         assert!(loose.contains("keep"));
+        // Damaged and on one line, it must not end up blank, as a new file would.
+        for raw in [
+            r#"{"gain":0.6,"url":"rtmp://127.0.0.1/pilot-secret-value","#,
+            r#"{"gain":0.6,"stream_key":"pilot-secret-value","#,
+        ] {
+            assert_eq!(scrub_legacy_stream_secrets(raw), "***\n", "{raw}");
+        }
         let path = std::env::temp_dir().join(format!(
             "cometa-emit-scrub-{}-{}.json",
             std::process::id(),

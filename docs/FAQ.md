@@ -6,7 +6,7 @@
 
 ### ¿Qué drones son compatibles?
 
-En **Conexión**, **Tipo de dron** ofrece DJI Neo, BETAFPV, MAVLink, Betaflight y Simulador. El DJI Neo es el único probado con el dron real y en tierra, con versiones anteriores. Los demás enlaces son experimentales o de solo lectura. Qué se ha probado en cada uno: [DRIVERS.md](DRIVERS.md).
+En **Conexión**, **Tipo de dron** ofrece DJI Neo, BETAFPV, MAVLink, Betaflight y Simulador. El DJI Neo es el único probado con el dron real y en tierra, con versiones anteriores. Los demás enlaces son experimentales. El [banco USB de Betaflight](banco-usb.md) mide el nivel al conectar y pide dos confirmaciones para calibrar el acelerómetro en la placa compatible. Consulta las [pruebas de cada enlace](DRIVERS.md).
 
 ### No encuentro mi DJI Neo
 
@@ -34,11 +34,21 @@ Sí, pero Cometa pide confirmación en cada despegue, también al volver a subir
 
 ### El mando no responde
 
-Con el dron desconectado, abre **Ajustes › Mando** (**F5**) y pulsa **Comprobar**. En la Legion Go, el aviso puede aparecer si los sensores detectan movimiento y Cometa sigue leyendo las palancas centradas. Comprueba el modo de escritorio, Steam Input y Legion Space.
+Con el dron desconectado, abre **Ajustes › Mando** (**F5**) y pulsa **Comprobar**. En la Legion Go, **El mando no responde** indica que los sensores detectan movimiento mientras Cometa sigue leyendo las palancas centradas. Puede influir el modo de escritorio, Steam Input o Legion Space. Los botones traseros de la Legion no están asignados.
 
-Desde la 2.3.1, Cometa usa XInput directamente en el inicio y el simulador de Windows con el mando integrado de la Legion Go original (17EF:61EB). Deja conectado solo ese mando, usa la distribución estándar y suelta palancas, gatillos y botones al entrar o cambiar de ventana. Los perfiles personalizados y las conexiones a una aeronave mantienen la lectura anterior. Comprueba el mando por separado antes de plantearte volar.
+Si el mando funciona en Windows y falla en el simulador, cierra Cometa y ejecuta `cometa.exe --demo-xinput`. Deja conectado un solo mando XInput y suelta las palancas, los gatillos y los botones. Esta sesión usa la distribución estándar en el simulador y sus menús, sin cambiar tu perfil. Si cambias de ventana, vuelve a centrar las palancas. **F9** cierra la aplicación. Esta prueba no valida el control de un dron real.
 
-Si el mando se desconecta en vuelo, las palancas pasan a neutro y Cometa no cambia sola al teclado. Con ELRS además desarma sin preguntar: el dron cae.
+Desde la 2.3.1, Cometa usa XInput directamente en el inicio y el simulador de Windows con el mando integrado de la Legion Go original (17EF:61EB). Deja conectado solo ese mando, usa la distribución estándar y suelta palancas, gatillos y botones al entrar o cambiar de ventana.
+
+Desde la 2.3.2, si los sensores detectan movimiento pero XInput sigue a cero, en Inicio o en Ajustes › Mando verás la opción **Abrir Legion Space** si se encuentra la instalación de Lenovo. Al volver, suelta los controles y repite la prueba. En Legion Space puedes activar **Configuración › General › Sistema › Entrar automáticamente en Legion Space después del arranque**. El botón solo abre la aplicación de Lenovo desde Inicio. No enciende físicamente un mando apagado ni reinicia la entrada durante una sesión.
+
+Desde la 2.3.2, la vista de vídeo y el control manual ELRS también usan XInput con ese mando. Al conectar, Cometa espera una lectura centrada con todos los botones y gatillos sueltos. Si pierde la lectura, bloquea el control hasta reconectar la radio en tierra. Los perfiles personalizados conservan su configuración.
+
+**Prueba local sin radio.** Con el dron sin batería y la radio desconectada, abre **Inicio → F5 → Comprobar**. Busca «Mando ELRS sin radio». Suelta los controles, mueve solo la palanca indicada hasta el extremo que pide la pantalla y suéltala. El lector de ELRS verifica el mínimo de gas con los demás ejes centrados y la vuelta al centro. La prueba general de botones y ejes va por separado. Si falta el aviso de ELRS o se interrumpe la lectura, esa parte queda sin verificar.
+
+Esta prueba no comprueba el transmisor, el receptor, la pérdida de enlace ni la respuesta del dron. No autoriza el vuelo ni guarda un permiso para armar. Consulta los límites del [banco USB](banco-usb.md) y del [control manual ELRS](primer-vuelo.md#elrs-armado-y-gas).
+
+Si el mando se desconecta en vuelo, Cometa no cambia sola al teclado. Con ELRS solicita desarmar sin preguntar. Si el dron recibe la orden, los motores se paran y el dron cae.
 
 ### ¿Cómo salgo de Cometa?
 
@@ -117,11 +127,19 @@ Sí, con el [panel web](PANEL-WEB.md) en tu red o con la [nube](COMETAPP-CLOUD.m
 
 ### ¿Autopilot pilota mi dron?
 
-No. **Sígueme**, **Vigilar** y **Buscar** solo mueven el dron del simulador. [Guía](autopilot.md).
+No. **Sígueme**, **Vigilar**, **Buscar** y **Órbita** solo mueven el dron del simulador. Si conectas un equipo, Autopilot pasa a **Solo observación**. [Guía](autopilot.md).
+
+### ¿Puedo ensayar sobre una calle concreta?
+
+Sí. En la versión en desarrollo, con el simulador cerrado y sin un dron conectado, abre **Mapas** y pulsa **Sobrevolar**. El visor usa mapas guardados y una cámara virtual. Las fachadas son aproximadas y pueden faltar edificios y otros obstáculos. Los controles y la física del Meteor75 se practican en el Taller de **F9**. [Guía de mapas](mapas.md#sobrevolar-una-zona-sin-dron).
 
 ### ¿Por qué la emisión no llega a mi servidor?
 
 Cometa solo emite RTMP a un programa de este mismo equipo (`rtmp://127.0.0.1`; `localhost` no vale), como OBS, y nunca en vuelo. Para llegar a internet, que lo reenvíe ese programa. [Emisión](EMISION.md).
+
+### ¿Por qué mis ajustes han vuelto a los de fábrica?
+
+Cometa no pudo leer `settings.json`, casi siempre por un error al editarlo a mano. Lo avisa al abrir y guarda ese archivo como `settings.json.bak` en la misma carpeta. Para recuperarlo, cierra Cometa, corrige la copia y ponla en su sitio. Hasta entonces, revisa los límites y los ejes invertidos antes de volar.
 
 ### ¿Cómo pido ayuda?
 

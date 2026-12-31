@@ -18,7 +18,7 @@ Validation covers only this model and these functions. See [first session and sa
 
 | Ecosystem | Intended link | State |
 |---|---|---|
-| **Betaflight**, including BETAFPV models that run it | MSP over USB | **Connection › Betaflight** opens the [read-only USB bench](en/bench.md). Flying over MSP is not available; that driver is only tested in simulation. |
+| **Betaflight**, including BETAFPV models that run it | MSP over USB | **Connection › Betaflight** opens the [USB bench](en/bench.md) without writing to the board. Only the `BETAFPVG473` (`SG47`) with Betaflight 4.5.3, API 1.46 and MSP v2 supports calibration, with two confirmations. Tested in simulation only. No flight control over MSP. |
 | **MAVLink 2** (ArduPilot, PX4, DroneBridge) | UDP | Experimental telemetry, control and mission upload. Control needs a DroneBridge address (`udpout:<ip>:14550`) or SITL (`udpin:…`) and live vehicle telemetry. Flown in simulation with ArduCopter 4.7.3 and PX4 1.17 and 1.18, never with a real autopilot. The geofence is not uploaded. |
 
 BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using it. Cometa has not validated that aircraft or other individual Betaflight models.

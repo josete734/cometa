@@ -2,15 +2,16 @@ import { shader } from '../bridge/video'
 import { AIRFRAME_STRIDE, airframe } from './airframe'
 import { AIRFRAME } from './airframe-shaders'
 import { forest } from './forest'
-import { canopy, crownSprays, grassAtlas, groundDetail, meadow, relief } from './materials'
+import { bark, canopy, crownSprays, grassAtlas, groundDetail, meadow, relief } from './materials'
 import { dot, FAR, groundHeight, NEAR, sortTrees, sunMatrix, terrainOffset, viewProjection } from './math'
 import { airframeSize, type Observation, observerCamera } from './observer'
 import type { Assets } from './scene'
-import { EDGE, SHADERS } from './shaders'
+import { EDGE, GRASS_STEP, SHADERS } from './shaders'
 import { treeMesh } from './trees'
 import type { Pose } from './types'
 import { WALKER_VERTICES, walkerMesh } from './walker'
-import { FACE_STRIDE, WINDOW_LIGHT, WINDOW_REACH, workshopMesh } from './workshop'
+import { FACE_STRIDE, WINDOW_LIGHT, WINDOW_REACH, windowsOf, workshopMesh } from './workshop'
+import { workshopLight } from './workshop-light'
 import { WORKSHOP } from './workshop-shaders'
 
 /** The size of the picture the core asks back, and of the simulator's own camera. */
@@ -40,7 +41,6 @@ const CAMERAS = {
 /** Seconds of exposure. Longer than in real sunlight: it is what joins one picture to the next. */
 const SHUTTER = 1 / 160
 const GRASS_SIDE = 90
-const GRASS_STEP = 0.53
 
 type Gl = WebGL2RenderingContext
 
@@ -81,19 +81,14 @@ function buffer(gl: Gl, target: number, data: BufferSource | number, usage: numb
   return made
 }
 
-/** Mean reflectance of a picture. */
-function average(sheet: HTMLCanvasElement) {
-  const { data } = (sheet.getContext('2d') as CanvasRenderingContext2D).getImageData(
-    0,
-    0,
-    sheet.width,
-    sheet.height,
-  )
-  const sum: [number, number, number] = [0, 0, 0]
+/** Mean reflectance of a picture and, in alpha, mean height. */
+function average(data: Uint8Array) {
+  const sum: [number, number, number, number] = [0, 0, 0, 0]
   // One pixel in 29 is plenty, and 29 shares no factor with the width.
   const step = 4 * 29
   for (let i = 0; i < data.length; i += step) {
     for (const k of [0, 1, 2] as const) sum[k] += ((data[i + k] as number) / 255) ** 2.2
+    sum[3] += (data[i + 3] as number) / 255
   }
   return sum.map((v) => (v * step) / data.length) as typeof sum
 }
@@ -104,26 +99,33 @@ function attribute(gl: Gl, index: number, size: number, stride: number, offset: 
   gl.vertexAttribDivisor(index, divisor)
 }
 
-function contact(gl: Gl, p: ReturnType<typeof program>, shot: Observation | null) {
-  if (!shot) {
-    gl.uniform4f(p.at('u_aircraft'), 0, 0, 0, 0)
+/** Where the aircraft that casts the shadow is. */
+function contact(gl: Gl, p: ReturnType<typeof program>, pose: Pose, shot: Observation | null) {
+  if (shot) {
+    gl.uniform4f(p.at('u_aircraft'), ...shot.centre, airframeSize(!!shot.view.observer?.whoop).guard)
+    gl.uniformMatrix3fv(p.at('u_body'), false, shot.basis)
     return
   }
-  const { guard } = airframeSize(!!shot.view.observer?.whoop)
-  gl.uniform4f(p.at('u_aircraft'), ...shot.centre, guard)
-  gl.uniformMatrix3fv(p.at('u_body'), false, shot.basis)
+  // From on board nothing tells how the drone leans: level, with its nose where the lens points.
+  const { guard, bottom } = airframeSize(!!pose.whoop)
+  const [x, y, z] = pose.drone
+  const flat = Math.hypot(pose.r[0], pose.r[1]) || 1
+  const [e, n] = [pose.r[0] / flat, pose.r[1] / flat]
+  gl.uniform4f(p.at('u_aircraft'), x, y, z + bottom, guard)
+  gl.uniformMatrix3fv(p.at('u_body'), false, [e, n, 0, -n, e, 0, 0, 0, 1])
 }
 
 /** The first switch to the pilot view prepares the model. The onboard view
  * never has to compile the shader, upload the geometry or draw a propeller. */
 function createAircraft(
   gl: Gl,
-  sun: Assets['sun'],
+  { sun, workshop: boxes }: Assets,
   light: Float32Array<ArrayBuffer>,
   focus: Float32Array<ArrayBuffer>,
 ) {
   const surface = program(gl, AIRFRAME)
   const window = sunMatrix(WINDOW_LIGHT, ...WINDOW_REACH)
+  const windows = windowsOf(boxes)
   const create = (whoop: boolean) => {
     const { vertices, indices, opaque } = airframe(whoop)
     const vao = gl.createVertexArray()
@@ -152,6 +154,7 @@ function createAircraft(
     gl.uniformMatrix4fv(surface.at('u_light'), false, workshop ? window : light)
     gl.uniformMatrix4fv(surface.at('u_focus'), false, focus)
     gl.uniform3fv(surface.at('u_sun'), workshop ? WINDOW_LIGHT : sun)
+    if (workshop) gl.uniform4fv(surface.at('u_windows[0]'), windows)
     gl.uniform3fv(surface.at('u_eye'), observer.eye)
     gl.uniform3fv(surface.at('u_centre'), centre)
     gl.uniform4fv(surface.at('u_turns'), turns)
@@ -178,7 +181,7 @@ function createAircraft(
 }
 
 /** All 102 solids, including shelves and glazing, fit in one draw. */
-function createWorkshop(gl: Gl, boxes: Assets['workshop']) {
+function createWorkshop(gl: Gl, { workshop: boxes, sun }: Assets) {
   if (!boxes.length) throw new Error('Empty workshop')
   const layout = workshopMesh(boxes)
   const vao = gl.createVertexArray()
@@ -194,13 +197,13 @@ function createWorkshop(gl: Gl, boxes: Assets['workshop']) {
   gl.texImage2D(
     gl.TEXTURE_2D,
     0,
-    gl.R8,
+    gl.RGBA8,
     layout.width,
     layout.height,
     0,
-    gl.RED,
+    gl.RGBA,
     gl.UNSIGNED_BYTE,
-    layout.shade,
+    workshopLight(boxes, layout),
   )
   const daylight = texture(gl, 10, gl.LINEAR)
   const side = 1536
@@ -221,7 +224,6 @@ function createWorkshop(gl: Gl, boxes: Assets['workshop']) {
   gl.clear(gl.DEPTH_BUFFER_BIT)
   shadow.use()
   gl.uniformMatrix4fv(shadow.at('u_vp'), false, matrix)
-  gl.uniform4fv(shadow.at('u_windows[0]'), layout.windows)
   // Slope bias prevents the window light from striping the floor at grazing angles.
   gl.enable(gl.POLYGON_OFFSET_FILL)
   gl.polygonOffset(2.4, 2)
@@ -237,6 +239,8 @@ function createWorkshop(gl: Gl, boxes: Assets['workshop']) {
   gl.uniform1i(room.at('u_ambient'), 9)
   gl.uniform1i(room.at('u_daylight'), 10)
   gl.uniform1i(room.at('u_detail'), 7)
+  gl.uniform1i(room.at('u_dome'), 14)
+  gl.uniform1f(room.at('u_turn'), Math.atan2(sun[0], sun[1]) - Math.atan2(WINDOW_LIGHT[0], WINDOW_LIGHT[1]))
   gl.uniform1f(room.at('u_exposure'), 1.15)
   return (pose: Pose, vp: Float32Array<ArrayBuffer>, shot: Observation | null) => {
     gl.enable(gl.CULL_FACE)
@@ -244,7 +248,7 @@ function createWorkshop(gl: Gl, boxes: Assets['workshop']) {
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.bindVertexArray(vao)
     room.use()
-    contact(gl, room, shot)
+    contact(gl, room, pose, shot)
     gl.uniformMatrix4fv(room.at('u_vp'), false, vp)
     gl.uniform3fv(room.at('u_eye'), pose.at)
     gl.uniform3fv(room.at('u_drone'), pose.drone)
@@ -326,7 +330,7 @@ function createWoods(
   gl.enable(gl.DEPTH_TEST)
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
   portrait.use()
-  gl.uniform1i(portrait.at('u_detail'), 7)
+  gl.uniform1i(portrait.at('u_bark'), 18)
   gl.uniform1i(portrait.at('u_leaves'), 11)
   kinds.forEach(({ crown, meshes: [near] }, kind) => {
     const leaf = LEAVES[kind]
@@ -433,11 +437,15 @@ export function createRenderer(gl: Gl, assets: Assets) {
   }
   const pasture = meadow()
   texture(gl, 12, gl.LINEAR_MIPMAP_LINEAR)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, pasture)
+  const wide = Math.sqrt(pasture.length / 4)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, wide, wide, 0, gl.RGBA, gl.UNSIGNED_BYTE, pasture)
   repeat()
   const straw = average(pasture)
   texture(gl, 13, gl.LINEAR_MIPMAP_LINEAR)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, relief())
+  repeat()
+  texture(gl, 18, gl.LINEAR_MIPMAP_LINEAR)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 512, 512, 0, gl.RED, gl.UNSIGNED_BYTE, bark())
   repeat()
   texture(gl, 14, gl.LINEAR)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, assets.sky)
@@ -497,6 +505,11 @@ export function createRenderer(gl: Gl, assets: Assets) {
   attribute(gl, 0, 3, 24, 0)
   attribute(gl, 1, 3, 24, 12)
   hiker.index = buffer(gl, gl.ELEMENT_ARRAY_BUFFER, WALKER_VERTICES * 12, gl.DYNAMIC_DRAW)
+  // A tuft of grass: three sheets of four corners. The shader works out where they go.
+  const tuft = gl.createVertexArray()
+  gl.bindVertexArray(tuft)
+  const sheets = [0, 4, 8].flatMap((at) => [0, 1, 2, 2, 1, 3].map((corner) => at + corner))
+  buffer(gl, gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(sheets))
   gl.bindVertexArray(null)
 
   // The sun does not move: its shadows are baked once.
@@ -657,7 +670,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
     const seen = shot?.view ?? source
     const pose = { ...seen, tan: seen.tan * wide }
     const vp = viewProjection(pose, aspect, pose.workshop)
-    if (pose.workshop) room ??= createWorkshop(gl, assets.workshop)
+    if (pose.workshop) room ??= createWorkshop(gl, assets)
     gl.bindFramebuffer(gl.FRAMEBUFFER, smooth)
     gl.viewport(0, 0, width, height)
     gl.depthMask(true)
@@ -670,7 +683,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       outdoors(pose, vp, aspect, hike, shot)
     }
     if (shot) {
-      aircraft ??= createAircraft(gl, sun, light, focus)
+      aircraft ??= createAircraft(gl, assets, light, focus)
       aircraft(shot, vp, exposure)
     }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth)
@@ -706,6 +719,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.uniform1i(p.at('u_detail'), 7)
       gl.uniform1i(p.at('u_sprays'), 8)
       gl.uniform1i(p.at('u_leaves'), 11)
+      gl.uniform1i(p.at('u_bark'), 18)
       gl.uniform3fv(p.at('u_drone'), pose.drone)
     }
     gl.disable(gl.DEPTH_TEST)
@@ -735,8 +749,8 @@ export function createRenderer(gl: Gl, assets: Assets) {
     ground(terrain)
     gl.uniform1i(terrain.at('u_meadow'), 12)
     gl.uniform1i(terrain.at('u_relief'), 13)
-    gl.uniform3fv(terrain.at('u_straw'), straw)
-    contact(gl, terrain, shot)
+    gl.uniform4fv(terrain.at('u_straw'), straw)
+    contact(gl, terrain, pose, shot)
     gl.uniform3f(terrain.at('u_walker'), hike?.[0] ?? 0, hike?.[1] ?? 0, hike ? 1 : 0)
     gl.enable(gl.CULL_FACE)
     rings.forEach((ring, i) => {
@@ -798,7 +812,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       gl.colorMask(true, true, true, false)
       ground(grass)
-      gl.bindVertexArray(empty)
+      gl.bindVertexArray(tuft)
       for (const step of [GRASS_STEP, GRASS_STEP * 0.44]) {
         const reach = GRASS_SIDE * step * 0.5
         if (agl > reach + 1) continue
@@ -806,7 +820,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
         gl.uniform2f(grass.at('u_origin'), snap(0), snap(1))
         gl.uniform1f(grass.at('u_step'), step)
         gl.uniform1i(grass.at('u_side'), GRASS_SIDE)
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, GRASS_SIDE * GRASS_SIDE)
+        gl.drawElementsInstanced(gl.TRIANGLES, sheets.length, gl.UNSIGNED_SHORT, 0, GRASS_SIDE * GRASS_SIDE)
       }
       gl.colorMask(true, true, true, true)
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)

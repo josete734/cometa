@@ -396,26 +396,30 @@ impl Rig {
         self.tower.send_to(&frame(msg), to).unwrap();
     }
 
-    /// Its number, as the heartbeat gives it.
-    fn mode(&self, mode: u32) {
+    fn request_mode(&self, mode: u32) {
         let (main, submode) = match mode >> 16 {
             0 => (mode, 0),
             px4 => (px4 & 0xff, mode >> 24),
         };
+        self.tower(&apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
+            param1: 1.,
+            param2: main as f32,
+            param3: submode as f32,
+            param4: 0.,
+            param5: 0.,
+            param6: 0.,
+            param7: 0.,
+            command: apm::MavCmd::MAV_CMD_DO_SET_MODE,
+            target_system: self.system,
+            target_component: 1,
+            confirmation: 0,
+        }));
+    }
+
+    /// Its number, as the heartbeat gives it.
+    fn mode(&self, mode: u32) {
         self.until(&format!("mode {mode} from the radio"), 20, |_| {
-            self.tower(&apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
-                param1: 1.,
-                param2: main as f32,
-                param3: submode as f32,
-                param4: 0.,
-                param5: 0.,
-                param6: 0.,
-                param7: 0.,
-                command: apm::MavCmd::MAV_CMD_DO_SET_MODE,
-                target_system: self.system,
-                target_component: 1,
-                confirmation: 0,
-            }));
+            self.request_mode(mode);
             sleep(Duration::from_millis(300));
             self.truth().is_some_and(|(now, _)| now == mode)
         });
@@ -778,6 +782,59 @@ fn a_low_battery_lands_without_a_radio() {
     rig.hover();
     rig.param("BATT_CAPACITY", 100.);
     the_battery_lands_it(&rig);
+}
+
+fn returning_outside_both_limits(instance: u8) -> Rig {
+    let rig = Rig::start(instance, "RTL_LOIT_TIME 15000\n", |_| {});
+    rig.ready();
+    rig.hover();
+    rig.hands([0., 0.5, 0., 0.7]);
+    rig.until("outside the future fence", 30, |s| {
+        away(s) > 25. && height(s) > 14.
+    });
+    rig.hands([0.; 4]);
+    rig.mode(RTL);
+    rig.until("return reported by Cometa", 5, |s| {
+        s.fc_mode.as_deref() == Some("Volviendo a casa")
+    });
+    rig.session
+        .set_safety(Some(40), Some(10.), Some(10.), Some(true));
+    rig.param("BATT_CAPACITY", 100.);
+    rig.until("low battery outside the fence during RTL", 30, |s| {
+        s.battery_percent().is_some_and(|p| p <= 40)
+            && height(s) > 12.
+            && s.fc_mode.as_deref() == Some("Volviendo a casa")
+            && !s.dry
+    });
+    rig
+}
+
+fn land_requests(rig: &Rig) -> usize {
+    rig.sent(|m| matches!(m, apm::MavMessage::COMMAND_LONG(c) if c.command == apm::MavCmd::MAV_CMD_NAV_LAND))
+}
+
+#[test]
+#[ignore = "needs ArduCopter SITL"]
+fn the_copter_keeps_returning_across_both_landing_limits() {
+    let rig = returning_outside_both_limits(12);
+    rig.until("back over home", 40, |s| {
+        away(s) < 3. && rig.truth() == Some((RTL, true))
+    });
+    rig.on_the_ground(100);
+    assert_eq!(land_requests(&rig), 0);
+}
+
+#[test]
+#[ignore = "needs ArduCopter SITL"]
+fn an_interrupted_return_reactivates_automatic_landing() {
+    let rig = returning_outside_both_limits(13);
+    assert_eq!(rig.truth(), Some((RTL, true)));
+    assert_eq!(land_requests(&rig), 0);
+    // Send this once: repeating it could itself cancel the landing.
+    rig.request_mode(LOITER);
+    rig.lands();
+    assert!(land_requests(&rig) > 0);
+    rig.on_the_ground(100);
 }
 
 #[test]

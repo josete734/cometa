@@ -12,7 +12,7 @@ pub(super) fn hiker(guide: &Guide, drone: [f64; 2]) -> Option<[f64; 4]> {
     let [e, n] = match guide.task() {
         Task::Follow => guide.target(),
         Task::Watch => guide.visitor_at(guide.elapsed())?,
-        Task::Search => return None,
+        Task::Search | Task::Orbit => return None,
     };
     let samples = guide.samples();
     let from = match samples {

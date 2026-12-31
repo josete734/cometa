@@ -37,6 +37,13 @@ pub const TYPE_FLIGHT_MODE: u8 = 0x21;
 pub const TYPE_DEVICE_INFO: u8 = 0x29;
 pub const TYPE_ELRS_STATUS: u8 = 0x2E;
 pub const TYPE_RADIO_ID: u8 = 0x3A;
+pub const TYPE_DEVICE_PING: u8 = 0x28;
+pub const TYPE_PARAM_WRITE: u8 = 0x2D;
+/// The two questions of the ELRS script of any radio, from the radio (0xEA) to
+/// the module (0xEE). They answer 0x29 and 0x2E. Field 0 is no setting: writing
+/// to it only asks for the status.
+pub const ASK_NAME: (u8, &[u8]) = (TYPE_DEVICE_PING, &[0xEE, 0xEA]);
+pub const ASK_STATUS: (u8, &[u8]) = (TYPE_PARAM_WRITE, &[0xEE, 0xEA, 0, 0]);
 
 /// Centro de un canal CRSF (1500 µs).
 pub const CH_CENTER: u16 = 992;
@@ -212,11 +219,13 @@ pub fn decode_battery(payload: &[u8]) -> Option<(f64, f64, u32, u8)> {
 /// Estadísticas de enlace 0x14 de ELRS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LinkStats {
-    /// RSSI de subida en dBm negativos (1 = -1 dBm).
+    /// Raw active antenna byte. CRSF uses magnitude, some ELRS TXs send signed dBm.
     pub uplink_rssi_dbm: u8,
     /// Calidad de enlace de subida en %.
     pub uplink_lq: u8,
     pub uplink_snr: i8,
+    /// Packet rate, as an index whose meaning depends on the version of ELRS.
+    pub rf_mode: u8,
     /// Potencia de transmisión del módulo: índice del enum de ELRS.
     pub tx_power_idx: u8,
     pub downlink_lq: u8,
@@ -225,7 +234,9 @@ pub struct LinkStats {
 impl LinkStats {
     /// dBm real (negativo), como lo espera el resto de la app.
     pub fn rssi_dbm(&self) -> i16 {
-        -(self.uplink_rssi_dbm as i16)
+        // ELRS 4.x negates the seven-bit OTA magnitude at the transmitter.
+        // Widen before abs so the signed boundary cannot overflow.
+        -i16::from(self.uplink_rssi_dbm as i8).abs()
     }
 
     /// Potencia en mW según el enum de ELRS (0 = 0 mW y no «10 mW»).
@@ -254,8 +265,46 @@ pub fn decode_link_stats(payload: &[u8]) -> Option<LinkStats> {
         uplink_rssi_dbm: payload[usize::from(payload[4] == 1)],
         uplink_lq: payload[2],
         uplink_snr: payload[3] as i8,
+        rf_mode: payload[5],
         tx_power_idx: payload[6],
         downlink_lq: payload[8],
+    })
+}
+
+/// Name and firmware of an ELRS module (0x29). None for any other device: the
+/// receiver answers the same frame, and only ELRS signs it like this.
+pub fn decode_module_name(payload: &[u8]) -> Option<(String, [u8; 3])> {
+    let text = payload.strip_prefix(&[0xEA, 0xEE])?;
+    let end = text.iter().position(|b| *b == 0)?;
+    let (name, rest) = (&text[..end], &text[end + 1..]);
+    let printable = |b: &u8| b.is_ascii_graphic() || *b == b' ';
+    if rest.len() < 12 || &rest[..4] != b"ELRS" || !name.iter().all(printable) {
+        return None;
+    }
+    Some((
+        String::from_utf8_lossy(name).into_owned(),
+        [rest[9], rest[10], rest[11]],
+    ))
+}
+
+/// What an ELRS module read from USB in its last whole second (0x2E).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleStatus {
+    /// Frames that did not add up.
+    pub bad: u8,
+    pub good: u16,
+    /// 1 linked · 4 another model · 8 armed · 32 and up: errors.
+    pub flags: u8,
+}
+
+pub fn decode_module_status(payload: &[u8]) -> Option<ModuleStatus> {
+    let &[0xEA, 0xEE, bad, high, low, flags, ..] = payload else {
+        return None;
+    };
+    Some(ModuleStatus {
+        bad,
+        good: u16::from_be_bytes([high, low]),
+        flags,
     })
 }
 
@@ -471,6 +520,27 @@ mod tests {
     }
 
     #[test]
+    fn link_stats_accept_both_rssi_sign_conventions_on_either_antenna() {
+        for db in 1..=127u8 {
+            for antenna in [0, 1] {
+                for wire in [db, db.wrapping_neg()] {
+                    let mut packet = [0, 0, 99, 13, antenna, 27, 8, 0, 100, 0];
+                    packet[antenna as usize] = wire;
+                    let stats = decode_link_stats(&packet).unwrap();
+                    assert_eq!(stats.rssi_dbm(), -i16::from(db));
+                    assert_eq!(stats.uplink_lq, 99);
+                }
+            }
+        }
+        assert_eq!(
+            decode_link_stats(&[128, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+                .unwrap()
+                .rssi_dbm(),
+            -128
+        );
+    }
+
+    #[test]
     fn link_stats_translate_power_and_rssi() {
         let p = [62, 75, 98, 9, 0, 1, 3, 67, 90, 2];
         let mut bytes = frame(TYPE_LINK_STATS, &p);
@@ -484,8 +554,34 @@ mod tests {
         assert_eq!(s.rssi_dbm(), -62);
         assert_eq!(s.uplink_lq, 98);
         assert_eq!(s.uplink_snr, 9);
+        assert_eq!(s.rf_mode, 1);
         assert_eq!(s.tx_power_mw(), 100);
         assert_eq!(s.downlink_lq, 90);
+    }
+
+    #[test]
+    fn the_module_says_its_firmware_and_how_many_frames_it_missed() {
+        // Laid out as sendDeviceInformationPacket and sendELRSstatus of ELRS 4.1.0.
+        let mut named = b"\xEA\xEEMicro TX\0ELRS\0\0\0\0\0\x04\x01\0".to_vec();
+        named.extend([40, 0]);
+        let told = Some(("Micro TX".to_string(), [4, 1, 0]));
+        assert_eq!(decode_module_name(&named), told);
+        let receiver = [&b"\xEA\xEC"[..], &named[2..]].concat();
+        let other_maker = [&named[..11], b"TBS1", &named[15..]].concat();
+        for wrong in [&receiver, &other_maker, &named[..18].to_vec(), &vec![]] {
+            assert_eq!(decode_module_name(wrong), None, "{wrong:?}");
+        }
+        let status = [0xEA, 0xEE, 2, 0x01, 0x2C, 0b101, 0];
+        assert_eq!(
+            decode_module_status(&status),
+            Some(ModuleStatus {
+                bad: 2,
+                good: 300,
+                flags: 5
+            })
+        );
+        assert_eq!(decode_module_status(&status[..5]), None);
+        assert_eq!(decode_module_status(&[0xEA, 0xEC, 2, 1, 44, 5]), None);
     }
 
     #[test]

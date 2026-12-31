@@ -124,6 +124,43 @@ fn without_a_mavlink_aircraft_nothing_is_reviewed_or_sent() {
 }
 
 #[test]
+fn a_review_counts_the_points_beyond_the_geofence() {
+    let mut app = blank();
+    app.settings.geofence_dist_m = 30.;
+    app.settings.geofence_alt_m = 30.;
+    app.settings.geofence_land = true;
+    // Over the take-off, 100 m away and over the take-off again but too high.
+    add(&mut app, 40., -3.);
+    add(&mut app, 40.0009, -3.);
+    add(&mut app, 40., -3.);
+    for (index, alt) in [(0, 20), (1, 20), (2, 35)] {
+        run(
+            &mut app,
+            "plan.point",
+            json!({ "index": index, "alt": alt }),
+        )
+        .unwrap();
+    }
+    let mut fence = |home: Option<[f64; 2]>| {
+        app.snapshot.home = home.map(|[lat, lon]| cometa_core::flight::HomePoint {
+            lat,
+            lon,
+            ..cometa_core::demo::demo_snapshot().home.unwrap()
+        });
+        app.map_studio.survey.done = None;
+        settle(&mut app);
+        assert!(app.map_studio.review(home, &None));
+        plan(&mut app)["review"]["fence"].clone()
+    };
+    assert_eq!(
+        fence(Some([40., -3.])),
+        json!({ "out": 2, "far": 30., "high": 30., "lands": true })
+    );
+    // Without the take-off point only the heights can be judged.
+    assert_eq!(fence(None)["out"], 1);
+}
+
+#[test]
 fn a_file_becomes_an_unsaved_plan_and_says_what_it_lacks() {
     let mut app = blank();
     add(&mut app, 40., -3.);
@@ -228,6 +265,30 @@ fn reading(buttons: u16) -> GamepadReading {
         packet: 1,
         slot: Some(0),
     }
+}
+
+#[test]
+fn returning_focus_requires_a_new_accept_press() {
+    let mut app = blank();
+    let out = Arc::new(Outbox::default());
+    app.page.out = Some(Arc::clone(&out));
+    app.map_studio.open = true;
+    app.keys.focused = true;
+    app.apply_pad_reading(Some(reading(0)), false);
+    app.keys.focused = false;
+    app.apply_pad_reading(Some(reading(0)), false);
+    let old = Instant::now();
+    app.keys.focused = true;
+    app.apply_pad_reading_at(Some(reading(0)), false, Some(old));
+    app.apply_pad_reading_at(Some(reading(0)), false, Some(old));
+    app.apply_pad_reading(Some(reading(XINPUT_A)), false);
+    app.apply_pad_reading(Some(reading(XINPUT_A)), false);
+    assert!(out.said().is_empty());
+    app.apply_pad_reading(Some(reading(0)), false);
+    app.apply_pad_reading(Some(reading(XINPUT_A)), false);
+    let events = out.said();
+    assert_eq!(events.len(), 1);
+    assert!(events[0].contains("ok"));
 }
 
 #[test]
@@ -339,4 +400,18 @@ fn settle_alone(app: &mut CometaApp) {
         assert!(start.elapsed().as_secs() < 10);
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn an_interrupted_upload_stops_waiting_without_retrying() {
+    let mut app = blank();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.map_studio.upload_rx = Some(rx);
+    tick(&mut app);
+    assert_eq!(upload_state(&app), "sending");
+    drop(tx);
+    tick(&mut app);
+    assert_eq!(upload_state(&app), "other");
+    assert!(app.map_studio.upload_rx.is_none());
+    assert!(app.map_studio.survey.review.is_none());
 }

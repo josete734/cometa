@@ -1,6 +1,8 @@
+import { useState } from 'preact/hooks'
 import { ask, useSlice } from '../bridge/client'
 import { Challenges } from '../cockpit/Challenges'
 import { FlightOptions } from '../cockpit/FlightOptions'
+import { recordedLean } from '../cockpit/hover'
 import DRONES from '../connect/drones.json'
 import { Button, Choices, Segmented, Slider, Switch } from '../kit/controls'
 import { Row, Section } from '../kit/layout'
@@ -61,9 +63,18 @@ function Craft({ sim }: { sim: SimSetup }) {
 }
 
 export default function Simulator() {
+  const [landed, setLanded] = useState(false)
+  const seed = recordedLean.value
+  const [roll, setRoll] = useState(0)
+  const [pitch, setPitch] = useState(0)
+  function preset(angle: number) {
+    setRoll(angle)
+    setPitch(0)
+  }
   const sim = useSlice('sim_setup')
   if (!sim) return null
   const off = !sim.running
+  const pack = sim.meteor?.pack
   const qualities = [
     { value: '50', label: t('Baja') },
     { value: '75', label: t('Media') },
@@ -80,8 +91,158 @@ export default function Simulator() {
         </p>
       )}
       <FlightOptions />
+      {pack && (
+        <Section title={t('Batería del simulador')}>
+          <Row
+            id="pack"
+            title={t('Carga inicial')}
+            detail={t('Se aplica al reiniciar el vuelo libre en El Encinar.')}
+            wide
+          >
+            <Slider
+              label={t('Carga inicial')}
+              value={pack.charge}
+              min={50}
+              max={100}
+              step={5}
+              format={(charge) => `${figure(charge)} %`}
+              onChange={(to) => ask('sim.pack', { to })}
+            />
+          </Row>
+          <div class="grid gap-3 pt-4">
+            <div class="grid grid-cols-2 gap-3" aria-live="polite">
+              {[
+                [t('Gas en estacionario'), `${figure(pack.hover, 1)} %`],
+                [t('Tensión en estacionario'), `${figure(pack.volts, 2)} V`],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  class="grid content-between gap-1 border-line border-l-2 pl-3 first:border-ice"
+                >
+                  <span class="text-paper-2 text-sm">{label}</span>
+                  <span class="display text-d2 tabular-nums">{value}</span>
+                </div>
+              ))}
+            </div>
+            <p class="max-w-prose text-paper-2 text-sm">
+              {t('Estimación inicial con el dron nivelado y sin viento. La altura sigue en tus manos.')}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <Button icon="plane-takeoff" onClick={() => ask('sim.packStart', { landed: true })}>
+                {t('Empezar en tierra')}
+              </Button>
+              <Button icon="rotate-ccw" onClick={() => ask('sim.packStart', { landed: false })}>
+                {t('Empezar de nuevo en el aire')}
+              </Button>
+            </div>
+            <div class="grid gap-2 border-line border-t pt-4">
+              <h3 class="font-semibold">{t('Control de deriva')}</h3>
+              <p class="max-w-prose text-paper-2 text-sm">
+                {t(
+                  'Mantén el punto dentro del círculo durante 5 s, a 3 m de altura. Margen lateral de 50 cm y vertical de 25 cm.',
+                )}
+              </p>
+              <p class="max-w-prose text-paper-2 text-sm">
+                {t(
+                  'Elige un lado para simular una inclinación de 0,8° o Centro para practicar sin ese sesgo.',
+                )}
+              </p>
+              {seed && (
+                <div class="grid gap-2 bg-plate-2 p-3 text-sm">
+                  <strong>
+                    {t('Caja negra')}
+                    {seed.ordinal && (
+                      <>
+                        {' '}
+                        · {t('Vuelo')} {seed.ordinal}
+                      </>
+                    )}
+                  </strong>
+                  <span class="tabular-nums">
+                    {t('Alabeo')} {figure(seed.roll / 10, 1, true)}° · {t('Cabeceo')}{' '}
+                    {figure(seed.pitch / 10, 1, true)}°
+                  </span>
+                  <div class="flex flex-wrap gap-2">
+                    <Button
+                      data-hover-load
+                      pressed={landed && roll === seed.roll && pitch === seed.pitch}
+                      onClick={() => {
+                        setRoll(seed.roll)
+                        setPitch(seed.pitch)
+                        setLanded(true)
+                      }}
+                    >
+                      {t('Usar en tierra')}
+                    </Button>
+                    <Button
+                      kind="quiet"
+                      onClick={() => {
+                        recordedLean.value = null
+                      }}
+                    >
+                      {t('Quitar')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div class="flex items-center justify-between gap-2">
+                <span>{t('Empezar en tierra')}</span>
+                <Switch label={t('Empezar en tierra')} on={landed} onChange={setLanded} />
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <Button onClick={() => preset(-8)}>{t('Izquierda')}</Button>
+                <Button onClick={() => preset(0)}>{t('Centro')}</Button>
+                <Button onClick={() => preset(8)}>{t('Derecha')}</Button>
+              </div>
+              <div class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+                <span>{t('Alabeo')}</span>
+                <Slider
+                  label={t('Alabeo')}
+                  value={roll}
+                  min={-20}
+                  max={20}
+                  format={(v) => `${figure(v / 10, 1, true)}°`}
+                  onChange={setRoll}
+                />
+                <span>{t('Cabeceo')}</span>
+                <Slider
+                  label={t('Cabeceo')}
+                  value={pitch}
+                  min={-20}
+                  max={20}
+                  format={(v) => `${figure(v / 10, 1, true)}°`}
+                  onChange={setPitch}
+                />
+              </div>
+              <Button
+                kind="primary"
+                icon="play"
+                data-hover-start
+                onClick={() => ask('sim.hoverStart', { landed, roll, pitch })}
+              >
+                {t('Empezar')}
+              </Button>
+            </div>
+          </div>
+        </Section>
+      )}
       {sim.meteor && (
         <Section title={t('Aire y respuesta')}>
+          {!sim.workshop && !sim.attempt && (
+            <Row
+              id="soft"
+              title={t('Gas suave')}
+              detail={t(
+                'Sube y baja el gas por igual. A fondo cambia 20 puntos por segundo. Al soltar, el gas queda fijo. La altura es manual.',
+              )}
+            >
+              <Switch
+                label={t('Gas suave')}
+                on={sim.meteor.soft}
+                onChange={(on) => ask('sim.soft', { on })}
+              />
+            </Row>
+          )}
           <Row
             id="angle"
             title={t('Respuesta progresiva en ANGLE')}

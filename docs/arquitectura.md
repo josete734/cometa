@@ -38,9 +38,9 @@ docs/                 documentación
 | `drivers/neo_firefight` | Banco `--firefight`: casos de failsafe contra el motor real |
 | `drivers/neo_flight_report` | Informe de vuelo `informe-*.md` al parar la sesión |
 | `drivers/crsf`, `crsf` | ELRS/CRSF por puerto serie (sticks por canales, telemetría) |
-| `drivers/betaflight*`, `drivers/mavlink` | Controladoras simuladas en pruebas. La app ofrece banco USB de lectura y telemetría y misiones MAVLink por UDP. |
+| `drivers/betaflight*`, `drivers/mavlink` | Controladoras simuladas en pruebas. El banco USB de Betaflight es independiente del driver de vuelo. MAVLink ofrece telemetría y misiones por UDP. |
 | `drivers/capture` | Vídeo externo por capturadora HDMI-USB (FFmpeg) |
-| `bench` | Banco USB de solo lectura para placas Betaflight: comprobaciones, pruebas guiadas de ejes y de failsafe, caja negra |
+| `bench` | Banco USB para placas Betaflight con comprobaciones, pruebas guiadas de ejes y de failsafe, caja negra y calibración del acelerómetro con doble confirmación. |
 | `drivers/test_driver` | Driver de banca sobre la sesión real con loopback UDP |
 | `driver` | Traits `DroneDriver` / `DriverSession` y `Capabilities` |
 | `session` | Alias de `drivers::neo` (`pub use drivers::neo::*`); el código vive en `drivers/neo.rs` |
@@ -164,7 +164,8 @@ Variantes:
 - **Conectar a mano** (red y clave, o «Ya estoy en su red»), y `--no-wifi` para gestionar la red uno mismo.
 - **Reintento en frío** (hasta 2 veces, con 2 s de espera) si el dron arranca en modo SDR sin vídeo ni telemetría. El motor intenta negociar la conmutación Wi-Fi WLM paso a paso (`0x07/0x93`, `0x51/0x1C`, `0x51/0x41`, `0x51/02→08→06`). **Experimental:** no se ha probado con el dron real.
 - **ELRS/CRSF** no usa BLE ni Wi-Fi: `ConnectKind::Crsf` abre el puerto serie y crea un `CrsfDriver`. Sin reintento en frío.
-- **Conexión › Betaflight** es el banco USB de solo lectura, sin pilotaje. **Conexión › MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar el seguro: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil, el seguro se queda puesto. No está validado en vuelo.
+- **Conexión › Betaflight** abre el [banco USB](banco-usb.md) sin pilotaje. Al conectar, Cometa mide el nivel sin escribir en la placa. La única escritura posible es la calibración del acelerómetro en la `BETAFPVG473` con Betaflight 4.5.3 y MSP v2. Requiere dos confirmaciones y un permiso de un solo uso.
+- **Conexión › MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar el seguro. Tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil, el seguro se queda puesto. No está validado en vuelo.
 
 ## 6. Ruta de decodificación
 

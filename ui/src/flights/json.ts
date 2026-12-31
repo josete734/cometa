@@ -1,16 +1,35 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 
-/** What the core lends at `address`. A reply that arrives after a newer address is dropped. */
-export function useJson<T>(address: string | null | undefined): T | undefined {
-  const [got, setGot] = useState<T>()
+/** A failed request can be retried. Never display a reply for a previous flight. */
+export function useJson<T>(address: string | null | undefined) {
+  const [attempt, setAttempt] = useState(0)
+  const request = useMemo(() => ({ address, attempt }), [address, attempt])
+  const [result, setResult] = useState<{ request: typeof request; value?: T }>()
   useEffect(() => {
-    if (!address) return
-    const gone = new AbortController()
-    fetch(address, { signal: gone.signal })
-      .then((answer) => (answer.ok ? answer.json() : undefined))
-      .then((value) => value !== undefined && setGot(() => value as T))
-      .catch(() => {})
-    return () => gone.abort()
-  }, [address])
-  return got
+    if (!request.address) return
+    const controller = new AbortController()
+    const timeout = setTimeout(() => {
+      controller.abort()
+      setResult({ request })
+    }, 15000)
+    fetch(request.address, { signal: controller.signal })
+      .then((reply) => (reply.ok ? reply.json() : undefined))
+      .then((value) => {
+        if (!controller.signal.aborted) setResult({ request, value: value ?? undefined })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ request })
+      })
+      .finally(() => clearTimeout(timeout))
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [request])
+  const ready = result?.request === request
+  return {
+    value: ready ? result.value : undefined,
+    failed: ready && result.value === undefined,
+    retry: () => setAttempt((n) => n + 1),
+  }
 }

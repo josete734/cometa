@@ -27,9 +27,14 @@ cd ui
 pnpm install --frozen-lockfile
 pnpm check && pnpm test && pnpm build
 pnpm screens      # every screen in seven languages; needs Chrome
+node scripts/rehearsal.mjs  # offline map controls, interruptions and command isolation
+node scripts/bench-test.mjs # USB bench fixtures and permitted UI commands, no serial connection
+node scripts/lab-test.mjs   # Incident lab, map practice and local Blackbox comparison
 ```
 
 On a Mac, `scripts/verify.sh` runs everything above plus the FFmpeg-free core, a release build, the self-test and the demo window. The [flight review check](docs/flight-review.md) needs FFprobe and FFmpeg with libx264 and libx265; on Windows use `py -3`.
+
+For an optional live map check, set `COMETA_FLYBY_TEST` to an empty temporary directory named `flyby-test` and `COMETA_LANDMARK` to a JSON array with the latitude and longitude of a public landmark in Spain. The providers receive the selected area. Add `COMETA_FLYBY_LIDAR=1` to include the IGN surface models. From the repository root, run `cargo test --locked -p cometa real_flyby_extract -- --ignored`. Keep the coordinates, logs and resulting maps out of Git.
 
 ## Pull requests
 
@@ -82,9 +87,14 @@ cd ui
 pnpm install --frozen-lockfile
 pnpm check && pnpm test && pnpm build
 pnpm screens      # todas las pantallas en siete idiomas; necesita Chrome
+node scripts/rehearsal.mjs  # controles del mapa local, interrupciones y aislamiento de órdenes
+node scripts/bench-test.mjs # banco USB simulado y órdenes permitidas, sin conexión serie
+node scripts/lab-test.mjs   # incidentes, ensayo en el mapa y comparación local con Blackbox
 ```
 
 En Mac, `scripts/verify.sh` hace todo lo anterior y además prueba el núcleo sin FFmpeg, compila en release, pasa el autodiagnóstico y abre la demo. La [prueba de revisión de vuelos](docs/flight-review.md) necesita FFprobe y FFmpeg con libx264 y libx265; en Windows usa `py -3`.
+
+Para comprobar la descarga con los servicios reales, indica en `COMETA_FLYBY_TEST` una carpeta temporal vacía llamada `flyby-test` y en `COMETA_LANDMARK` un array JSON con la latitud y la longitud de un monumento público de España. Los proveedores reciben la zona elegida. Añade `COMETA_FLYBY_LIDAR=1` para incluir los modelos de superficie del IGN. Desde la raíz del repositorio ejecuta `cargo test --locked -p cometa real_flyby_extract -- --ignored`. Las coordenadas, los registros y los mapas resultantes quedan fuera de Git.
 
 ## Enviar cambios
 

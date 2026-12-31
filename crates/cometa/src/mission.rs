@@ -134,7 +134,20 @@ impl Mission {
             .filter(|f| f.confidence.is_some())
             .count()
     }
+    pub(crate) fn mixed_altitudes(&self) -> bool {
+        let mut refs = self
+            .samples
+            .iter()
+            .filter(|s| !s.stale() && s.altitude.is_some())
+            .map(|s| s.altitude_ref);
+        refs.next()
+            .is_some_and(|first| refs.any(|next| next != first))
+    }
+
     pub fn max_alt(&self) -> Option<f64> {
+        if self.mixed_altitudes() {
+            return None;
+        }
         self.samples
             .iter()
             .filter(|s| !s.stale())

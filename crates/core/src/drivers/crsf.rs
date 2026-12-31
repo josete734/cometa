@@ -23,19 +23,139 @@ use serialport::SerialPortType;
 use crate::crsf;
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
 use crate::flight::apply_deadzone;
+use crate::link_health::{LinkHealth, LinkQuality};
 use crate::session::{LogSink, SessionConfig, Shared, Snapshot, Stage};
+
+mod level;
+mod monitor;
+mod power;
+pub use level::AngleLevel;
+pub use monitor::{Balance, LevelReport, RollPulse};
+pub use power::{acknowledge_inspection, inspection_ready, Power};
 
 /// Intervalo de envío de canales. El módulo acepta hasta el ritmo del paquete
 /// de radio (hasta 500 Hz); 100 Hz deja margen sin ahogar el puerto.
 const SEND_INTERVAL_MS: u64 = 10;
 /// Longest gap the progressive gas integrates. Real elapsed time keeps the
-/// documented +20 %/s and -35 %/s after a late tick; the cap stops a long
+/// selected slew rate after a late tick; the cap stops a long
 /// stall (suspend, debugger) from jumping the throttle.
 const MAX_TICK_DT: Duration = Duration::from_millis(100);
+
+/// Accumulate every successful pilot write between log lines. Sampling a
+/// single frame at 4 Hz otherwise hides momentary deflections and gas changes.
+#[derive(Default)]
+struct ChannelWindow {
+    count: u32,
+    min: [u16; 3],
+    max: [u16; 3],
+    // Both signs of each axis, so steering on one cannot mask a kick on the other.
+    lateral: [LateralTrace; 4],
+}
+
+#[derive(Default)]
+struct LateralTrace {
+    peak: Option<LateralPeak>,
+    max_age_ms: u128,
+    writes: u32,
+    polls: u32,
+    states: u32,
+    last_poll: Option<(Instant, u32)>,
+}
+
+struct LateralPeak {
+    t_ms: u128,
+    age_ms: u128,
+    packet: u32,
+    pad: [f64; 4],
+    aetr: [u16; 4],
+}
+
+impl ChannelWindow {
+    fn record(&mut self, channels: &[u16; 16], pilot: &Pilot, t0: Instant, sent_at: Instant) {
+        for (i, &v) in channels[..3].iter().enumerate() {
+            if self.count == 0 {
+                self.min[i] = v;
+                self.max[i] = v;
+            } else {
+                self.min[i] = self.min[i].min(v);
+                self.max[i] = self.max[i].max(v);
+            }
+        }
+        self.count += 1;
+        let Some((at, packet)) = pilot.trace_poll else {
+            return;
+        };
+        for (axis, &value) in channels[..2].iter().enumerate() {
+            if value == crsf::CH_CENTER {
+                continue;
+            }
+            let trace = &mut self.lateral[2 * axis + usize::from(value > crsf::CH_CENTER)];
+            trace.writes += 1;
+            let age_ms = sent_at.saturating_duration_since(at).as_millis();
+            trace.max_age_ms = trace.max_age_ms.max(age_ms);
+            // The same poll can feed several writes. A fresh XInput poll can
+            // also report the same packet number while the stick is held.
+            if trace.last_poll.is_none_or(|(last, _)| at > last) {
+                trace.polls += 1;
+                if trace.last_poll.is_none_or(|(_, n)| packet != n) {
+                    trace.states += 1;
+                }
+                trace.last_poll = Some((at, packet));
+            }
+            // Retain the first write of an equal peak, including its poll age.
+            if trace.peak.as_ref().is_none_or(|p| {
+                value.abs_diff(crsf::CH_CENTER) > p.aetr[axis].abs_diff(crsf::CH_CENTER)
+            }) {
+                trace.peak = Some(LateralPeak {
+                    t_ms: sent_at.saturating_duration_since(t0).as_millis(),
+                    age_ms,
+                    packet,
+                    pad: pilot.axes,
+                    aetr: [channels[0], channels[1], channels[2], channels[3]],
+                });
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for ChannelWindow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a0, e0, t_min] = self.min;
+        let [a1, e1, t_max] = self.max;
+        write!(
+            f,
+            "writes={} roll={a0}..{a1} pitch={e0}..{e1} gas={t_min}..{t_max}",
+            self.count
+        )?;
+        let labels = ["roll_neg", "roll_pos", "pitch_neg", "pitch_pos"];
+        for (label, trace) in labels.into_iter().zip(&self.lateral) {
+            let Some(p) = &trace.peak else { continue };
+            let [lx, ly, rx, ry] = p.pad;
+            let [a, e, t, r] = p.aetr;
+            write!(
+                f,
+                " {label}_t_ms={} {label}_pad={lx:.5},{ly:.5},{rx:.5},{ry:.5} \
+                 {label}_aetr={a},{e},{t},{r} {label}_age_ms={} {label}_packet={} \
+                 {label}_writes={} {label}_polls={} {label}_states={} {label}_max_age_ms={}",
+                p.t_ms,
+                p.age_ms,
+                p.packet,
+                trace.writes,
+                trace.polls,
+                trace.states,
+                trace.max_age_ms
+            )?;
+        }
+        Ok(())
+    }
+}
+
 /// Sin ninguna trama del módulo en este tiempo, el enlace se marca perdido.
 const LINK_LOST: Duration = Duration::from_millis(500);
 /// Sin tramas durante este tiempo se cierra la sesión (el módulo se apagó).
 const LINK_GONE: Duration = Duration::from_secs(3);
+/// Below half of the packets the aircraft still obeys, close to its failsafe.
+const LQ_POOR: u8 = 50;
 /// Margen hasta la primera trama: abrir el puerto puede reiniciar el ESP32
 /// del módulo (DTR/RTS) y, tras arrancar, aún tiene que fijar el baudio.
 pub const FIRST_FRAME_GRACE: Duration = Duration::from_secs(10);
@@ -237,10 +357,10 @@ const CUT_BUTTONS: u16 = crate::sticks::XINPUT_LEFT_SHOULDER | crate::sticks::XI
 /// Count only consecutive polls of the same controller. A delayed USB write
 /// or a stalled controller thread is not evidence that both buttons stayed down.
 #[derive(Default)]
-struct CutHold(Option<(Instant, Instant)>);
+pub struct CutHold(Option<(Instant, Instant)>);
 
 impl CutHold {
-    fn update(&mut self, buttons: u16, stamp: Instant) -> bool {
+    pub fn update(&mut self, buttons: u16, stamp: Instant) -> bool {
         if buttons & CUT_BUTTONS != CUT_BUTTONS {
             self.0 = None;
             return false;
@@ -259,6 +379,7 @@ impl CutHold {
 #[derive(Default)]
 struct Pilot {
     slot: Option<Option<u8>>,
+    refusal: Option<PadRefusal>,
     level: f64,
     enabled: bool,
     ready: bool,
@@ -267,8 +388,10 @@ struct Pilot {
     last_tick: Option<Instant>,
     hold: CutHold,
     axes: [f64; 4],
+    trace_poll: Option<(Instant, u32)>,
     cut: bool,
     angle_curve: bool,
+    soft_gas: bool,
 }
 
 impl Pilot {
@@ -277,7 +400,7 @@ impl Pilot {
             confirmed: self.fc_ready,
             enabled: self.enabled,
             ready: self.ready && !self.enabled,
-            percent: (self.level * 100.).round() as u8,
+            percent: throttle_percent(self.level),
             awaiting_disarm: false,
             holding_cut: self.hold.0.is_some(),
             angle_curve: self.enabled && self.angle_curve,
@@ -293,9 +416,9 @@ impl Pilot {
     }
 
     fn tick(&mut self, now: Instant, gas: f64, deadzone: f64, centred: bool) -> f64 {
-        // Full down bypasses the rate limiter and latches minimum even after
-        // the stick springs back.
-        if gas <= -0.95 || !gas.is_finite() {
+        // A valid stick always asks for a rate, including at the end stop.
+        // An invalid reading must never coast through the normal ramp.
+        if !(-1.0..=1.0).contains(&gas) {
             self.lock_gas();
             return -1.;
         }
@@ -316,7 +439,12 @@ impl Pilot {
             }
         }
         if self.enabled {
-            self.level = progressive_level(self.level, throttle_input(gas, deadzone), dt);
+            self.level =
+                progressive_level(self.level, throttle_input(gas, deadzone), dt, self.soft_gas);
+            // Only a physical bottom stop may latch the encoded minimum.
+            if gas <= -0.95 && throttle_at_minimum(self.level) {
+                self.lock_gas();
+            }
         }
         2. * self.level - 1.
     }
@@ -330,6 +458,11 @@ pub fn request_progressive_throttle(shared: &Shared) -> bool {
 
 /// Opt-in, per session. The FC must explicitly report armed ANGLE at unlock.
 pub fn request_throttle_profile(shared: &Shared, angle_curve: bool) -> bool {
+    request_throttle_options(shared, angle_curve, false)
+}
+
+/// Both curves are fixed for the duration of a manual throttle unlock.
+pub fn request_throttle_options(shared: &Shared, angle_curve: bool, soft_gas: bool) -> bool {
     {
         let s = crate::sync::lock(&shared.snapshot);
         if s.method != "crsf"
@@ -351,6 +484,7 @@ pub fn request_throttle_profile(shared: &Shared, angle_curve: bool) -> bool {
         .push(crate::drivers::neo::Action::CrsfEnableThrottle(
             Instant::now(),
             angle_curve,
+            soft_gas,
         ));
     true
 }
@@ -378,28 +512,45 @@ fn build_channels(
         )
     };
     let mut ch = safe_channels(arm_channel);
+    // Reject and consume an arm request, never change an active flight.
+    if !dry && pilot.slot.is_none() && crate::sync::lock(&shared.snapshot).crsf_power.inspect {
+        crate::sync::lock(&shared.controls).dry = true;
+        *pilot = Pilot::default();
+        return ch;
+    }
     if dry {
         *pilot = Pilot::default();
         return ch;
     }
     // La muestra validada es la misma que se transmite. Nunca releer el mando
     // entre la comprobación de gas y el empaquetado.
-    let Some(sample) = shared.gamepad.read_sample().filter(|s| match pilot.slot {
-        None => {
-            confirmed
-                && !land_hold
-                && s.cut_buttons & CUT_BUTTONS == 0
-                && ready_to_arm(&s.reading, control_mode == 1, invert[0])
-        }
-        Some(slot) => s.reading.slot == slot,
+    let sample = shared.gamepad.read_sample();
+    let refusal = if pilot.slot.is_none() {
+        sample_refusal(sample, control_mode == 1, invert[0])
+    } else {
+        None
+    };
+    let Some(sample) = sample.filter(|s| {
+        let p = s.reading;
+        [p.lx, p.ly, p.rx, p.ry, p.lt, p.rt]
+            .into_iter()
+            .all(|v| (-1.0..=1.0).contains(&v))
+            && match pilot.slot {
+                None => confirmed && !land_hold && refusal.is_none(),
+                Some(slot) => p.slot == slot,
+            }
     }) else {
-        *pilot = Pilot::default();
+        *pilot = Pilot {
+            refusal,
+            ..Default::default()
+        };
         crate::sync::lock(&shared.controls).dry = true;
         return ch;
     };
     let pad = sample.reading;
     pilot.slot = Some(pad.slot);
     pilot.axes = [pad.lx, pad.ly, pad.rx, pad.ry];
+    pilot.trace_poll = Some((sample.at, pad.packet));
     if pilot.hold.update(sample.cut_buttons, sample.at) {
         *pilot = Pilot {
             cut: true,
@@ -410,19 +561,21 @@ fn build_channels(
         controls.pending.clear();
         return ch;
     }
-    if land_hold {
+    let stick = gas_stick(&pad, control_mode == 1, invert[0]);
+    // Keep the original bottom cut on transmitters without the dedicated
+    // Legion reader. Some custom radios have no physical shoulder buttons.
+    if land_hold || (!shared.gamepad.full_travel_descent() && stick <= -0.95) {
         pilot.lock_gas();
     }
-    let centred = [pad.lx, pad.ly, pad.rx, pad.ry, pad.lt, pad.rt]
+    // At unlock, every axis that will be transmitted must actually produce
+    // centre. A configured deadzone below 10% needs a tighter neutral check.
+    let pitch = if control_mode == 1 { pad.ly } else { pad.ry };
+    let centred = [pad.lx, pad.rx, pitch]
         .iter()
-        .all(|v| v.abs() <= 0.10)
+        .all(|v| v.abs() <= deadzone.min(0.10))
+        && [stick, pad.lt, pad.rt].iter().all(|v| v.abs() <= 0.10)
         && pad.buttons == 0;
-    let gas = pilot.tick(
-        Instant::now(),
-        gas_stick(&pad, control_mode == 1, invert[0]),
-        deadzone,
-        centred,
-    );
+    let gas = pilot.tick(Instant::now(), stick, deadzone, centred);
     ch[arm_channel] = crsf::axis_to_channel(1.0);
     if !pilot.enabled {
         return ch;
@@ -458,20 +611,90 @@ fn safe_channels(arm_channel: usize) -> [u16; 16] {
 /// CRSF landing has no motor bit: it requires armed control, a live link,
 /// gas at minimum and the remaining axes centred. No `motors_running` here.
 pub fn land_ready(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
-    ready_to_arm(p, mode_one, inverted)
+    pad_refusal(p, mode_one, inverted).is_none()
 }
 
-fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
+/// Read-only check shared by the offline controller test, cockpit and TX.
+/// A clear result describes only this sample and never authorizes a later one.
+pub fn input_refusal(
+    sample: Option<crate::sticks::PadSample>,
+    mode_one: bool,
+    inverted: bool,
+) -> Option<&'static str> {
+    sample_refusal(sample, mode_one, inverted).map(|r| r.diagnosis().1)
+}
+
+fn sample_refusal(
+    sample: Option<crate::sticks::PadSample>,
+    mode_one: bool,
+    inverted: bool,
+) -> Option<PadRefusal> {
+    match sample {
+        None => Some(PadRefusal::Missing),
+        Some(s) if s.cut_buttons & CUT_BUTTONS != 0 => Some(PadRefusal::Shoulders),
+        Some(s) => pad_refusal(&s.reading, mode_one, inverted),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PadRefusal {
+    Missing,
+    Shoulders,
+    Throttle,
+    Axes,
+    Triggers,
+    Buttons,
+}
+
+impl PadRefusal {
+    fn diagnosis(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Missing => ("no_pad", "No se ha armado · Sin lectura válida del mando"),
+            Self::Shoulders => (
+                "sticks_not_ready detail=shoulders",
+                "No se ha armado · LB o RB pulsado",
+            ),
+            Self::Throttle => (
+                "sticks_not_ready detail=throttle",
+                "No se ha armado · El gas no está al mínimo",
+            ),
+            Self::Axes => (
+                "sticks_not_ready detail=axes",
+                "No se ha armado · Hay un eje fuera del centro",
+            ),
+            Self::Triggers => (
+                "sticks_not_ready detail=triggers",
+                "No se ha armado · Hay un gatillo pulsado",
+            ),
+            Self::Buttons => (
+                "sticks_not_ready detail=buttons",
+                "No se ha armado · Hay un botón pulsado",
+            ),
+        }
+    }
+}
+
+fn pad_refusal(
+    p: &crate::sticks::GamepadReading,
+    mode_one: bool,
+    inverted: bool,
+) -> Option<PadRefusal> {
     let pitch = if mode_one { p.ly } else { p.ry };
-    gas_stick(p, mode_one, inverted) <= -0.95
-        && [p.lx, p.rx, pitch, p.lt, p.rt]
-            .into_iter()
-            .all(|v| v.abs() <= 0.10)
-        && p.buttons == 0
+    if !(-1.0..=-0.95).contains(&gas_stick(p, mode_one, inverted)) {
+        Some(PadRefusal::Throttle)
+    } else if ![p.lx, p.rx, pitch].into_iter().all(|v| v.abs() <= 0.10) {
+        Some(PadRefusal::Axes)
+    } else if ![p.lt, p.rt].into_iter().all(|v| v.abs() <= 0.10) {
+        Some(PadRefusal::Triggers)
+    } else if p.buttons != 0 {
+        Some(PadRefusal::Buttons)
+    } else {
+        None
+    }
 }
 
 /// Shared by the ELRS transmitter and the Meteor practice profile.
-/// The throttle component is raw: the cut latch must run before the deadzone.
+/// The throttle stays raw so that inversion and the end stop use physical travel.
 pub fn pilot_axes(
     [lx, ly, rx, ry]: [f64; 4],
     mode: u8,
@@ -496,9 +719,34 @@ pub(crate) fn throttle_input(gas: f64, deadzone: f64) -> f64 {
     apply_deadzone(gas, deadzone.max(0.10))
 }
 
-pub(crate) fn progressive_level(level: f64, input: f64, dt: f64) -> f64 {
-    let rate = if input > 0. { 0.20 } else { 0.35 };
-    (level + input * rate * dt).clamp(0., 1.)
+pub(crate) fn progressive_level(level: f64, input: f64, dt: f64, soft: bool) -> f64 {
+    // A spring stick sets a rate. Equal opposite pulses should cancel, even
+    // at full deflection. Never add thrust after release or infer altitude.
+    let rate = if soft {
+        apply_expo(input, 0.5) * 0.20
+    } else {
+        input * if input > 0. { 0.20 } else { 0.35 }
+    };
+    let next = (level + rate * dt).clamp(0., 1.);
+    // Opposite pulses can leave roundoff above zero and skip the floor latch.
+    if next < level && next <= 1e-12 {
+        0.
+    } else {
+        next
+    }
+}
+
+/// The wire, the displayed zero and the spring-return latch share one boundary.
+pub(crate) fn throttle_at_minimum(level: f64) -> bool {
+    crsf::axis_to_channel(2. * level - 1.) == crsf::axis_to_channel(-1.)
+}
+
+pub(crate) fn throttle_percent(level: f64) -> u8 {
+    if throttle_at_minimum(level) {
+        0
+    } else {
+        ((level * 100.).round() as u8).clamp(1, 100)
+    }
 }
 
 /// Use the same response for the disarmed preview and the actual AETR encoder.
@@ -680,14 +928,14 @@ const ARM_REFUSED: &str =
     "No se ha armado · Gas abajo del todo, las demás palancas centradas, sin botones pulsados y con telemetría.";
 /// Why Cometa will not arm for a given Betaflight flight-mode text. The sticks
 /// message would be wrong here: the cause is the flight controller's state.
-fn mode_refusal(raw: &str) -> &'static str {
+pub fn mode_refusal(raw: &str) -> &'static str {
     use crsf::FcArm::*;
     let mode = crsf::FcMode::parse(raw);
     match mode.arm {
         Inhibited => "Betaflight no deja armar · El motivo sale en Betaflight Configurator, en «Arming disabled».",
         RescueUnavailable => "Aún sin rescate por GPS · Espera a tener satélites.",
         Failsafe => "Betaflight está en failsafe · Así no se puede armar.",
-        Ready if mode.name == "WAIT" => "Betaflight espera posición GPS · No se arma hasta tenerla.",
+        Ready if mode.name == "WAIT" => "Sin posición GPS · Cometa no arma hasta tenerla.",
         Ready | Unknown => "Cometa no arma en este modo · Usa Acro, Angle, Horizon o Air.",
         Armed => ARM_REFUSED,
     }
@@ -842,6 +1090,55 @@ impl DisarmCheck {
     }
 }
 
+/// Which firmware the module runs and whether every frame reaches it over USB.
+/// Only for the log. A module that does not answer changes nothing.
+#[derive(Default)]
+struct ModuleTalk {
+    known: bool,
+    asked: Option<Instant>,
+    flags: Option<u8>,
+}
+
+impl ModuleTalk {
+    fn question(&mut self, now: Instant) -> Option<(u8, &'static [u8])> {
+        if self
+            .asked
+            .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(1))
+        {
+            return None;
+        }
+        self.asked = Some(now);
+        Some(if self.known {
+            crsf::ASK_STATUS
+        } else {
+            crsf::ASK_NAME
+        })
+    }
+
+    fn hear(&mut self, pkt: &crsf::Packet, log: &LogSink) {
+        if pkt.ftype == crsf::TYPE_DEVICE_INFO && !self.known {
+            if let Some((name, [major, minor, patch])) = crsf::decode_module_name(&pkt.payload) {
+                self.known = true;
+                log.info(&format!(
+                    "[crsf] module name=\"{name}\" elrs={major}.{minor}.{patch}"
+                ));
+            }
+        } else if pkt.ftype == crsf::TYPE_ELRS_STATUS {
+            let Some(st) = crsf::decode_module_status(&pkt.payload) else {
+                return;
+            };
+            // 100 frames a second go out. The rest of the time there is nothing to tell.
+            if self.flags != Some(st.flags) || st.bad > 0 || st.good < 90 {
+                log.info(&format!(
+                    "[crsf] module_usb good={} bad={} flags={:#04x}",
+                    st.good, st.bad, st.flags
+                ));
+            }
+            self.flags = Some(st.flags);
+        }
+    }
+}
+
 /// Lazo del enlace sobre cualquier transporte `Read + Write`. En producción es
 /// el puerto serie; en las pruebas, un socketpair: así se ejercita el protocolo
 /// entero sin hardware y sin depender de PTYs.
@@ -869,6 +1166,8 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     let mut disarm = DisarmCheck::default();
     let mut next_send = Instant::now();
     let mut next_trace = t0;
+    let mut trace = ChannelWindow::default();
+    let mut module = ModuleTalk::default();
 
     // Consecutive write stalls tolerated before the link counts as lost (~0.5 s).
 
@@ -898,14 +1197,29 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         } else if pkt.ftype == crsf::TYPE_FLIGHT_MODE {
                             // Betaflight's own arm state: ARM high alone proves nothing.
                             let Some(mode) = crsf::decode_flight_mode(&pkt.payload) else {
+                                crate::sync::lock(&shared.snapshot).crsf_power.clear_tilt();
                                 telemetry.flight_mode = None;
+                                telemetry.level = level::Window::default();
+                                telemetry.monitor = monitor::Monitor::default();
                                 feedback.disarmed_at = None;
                                 continue;
                             };
+                            if !telemetry.angle(now) || !matches!(mode.as_str(), "STAB*" | "ANGL*")
+                            {
+                                telemetry.level = level::Window::default();
+                            }
+                            if !crsf::FcMode::parse(&mode).can_start(true)
+                                || !telemetry.angle_for_load(now)
+                            {
+                                crate::sync::lock(&shared.snapshot).crsf_power.clear_tilt();
+                            }
+                            if !crsf::FcMode::parse(&mode).can_start(true)
+                                || !telemetry.armed_angle(now)
+                            {
+                                telemetry.monitor = monitor::Monitor::default();
+                            }
                             telemetry.flight_mode = Some((now, mode));
-                        } else if ingest(shared, &pkt) {
-                            telemetry.record(pkt.ftype, now);
-                        } else {
+                        } else if !ingest(shared, &pkt, &mut telemetry, now) {
                             // Las tramas propias del módulo prueban que el USB y
                             // el baudio funcionan, no que haya enlace con el dron.
                             if matches!(
@@ -916,6 +1230,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                             ) {
                                 telemetry.module = Some(now);
                             }
+                            module.hear(&pkt, log);
                             continue;
                         }
                         rx_packets.fetch_add(1, Ordering::Relaxed);
@@ -948,6 +1263,12 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             .filter(|(t, _)| now.duration_since(*t) <= LINK_LOST)
             .map(|(_, st)| st);
         let confirmed = telemetry.confirmed(now, fresh_stats);
+        if !confirmed || !telemetry.armed_angle(now) {
+            telemetry.monitor = monitor::Monitor::default();
+        }
+        if !confirmed || !telemetry.angle(now) || pilot.slot.is_some() {
+            telemetry.level = level::Window::default();
+        }
 
         // --- Comandos pendientes (aterrizar = gas abajo hasta tocar).
         // L/F exigen control armado, Stage::Live, gas mínimo y ejes centrados;
@@ -962,7 +1283,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         };
         let live_stage = crate::sync::lock(&shared.snapshot).stage == Stage::Live;
         for a in actions {
-            if let crate::drivers::neo::Action::CrsfEnableThrottle(at, curve) = a {
+            if let crate::drivers::neo::Action::CrsfEnableThrottle(at, curve, soft) = a {
                 if !dry
                     && pilot.slot.is_some()
                     && !pilot.enabled
@@ -972,6 +1293,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 {
                     pilot.enable_at = Some(at);
                     pilot.angle_curve = curve;
+                    pilot.soft_gas = soft && shared.gamepad.full_travel_descent();
                 }
                 continue;
             }
@@ -1029,11 +1351,21 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             }
             let requested = !crate::sync::lock(&shared.controls).dry;
             let enabled_before = pilot.enabled;
+            let hold_before = pilot.hold.0.map(|(start, _)| start);
+            let awaiting_disarm = disarm.high || disarm.sent_low.is_some();
+            // Validate again on the TX thread. Never use attitude to cut a live
+            // uplink, adjust an axis, or retry a previously rejected request.
+            let level_block = telemetry
+                .angle_status(shared, now)
+                .and_then(AngleLevel::block);
             let ch = build_channels(
                 shared,
                 arm_channel,
                 land_hold,
-                confirmed && !disarm.high && disarm.sent_low.is_none() && telemetry.can_arm(now),
+                confirmed
+                    && !awaiting_disarm
+                    && telemetry.can_arm(now)
+                    && (was_armed || level_block.is_none()),
                 &mut pilot,
             );
             // Write the stop packet before logging, rumble, or UI state changes.
@@ -1041,8 +1373,33 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
             let written = port.write_all(&frame);
             let sent_at = Instant::now();
+            // Read only what has already gone to the module. Neither a warning
+            // nor the loss of this optional observation can affect the uplink.
+            if written.is_ok()
+                && pilot.slot.is_some()
+                && pilot.enabled
+                && pilot.fc_ready
+                && ch[2] > crsf::CH_CENTER - crsf::CH_SPAN
+                && telemetry.armed_angle(sent_at)
+            {
+                let centered = [ch[0], ch[1], ch[3]].map(|v| v as i16 - crsf::CH_CENTER as i16);
+                let sample = pilot.trace_poll.map(|(at, _)| (at, pilot.axes[2]));
+                if let Some(trace) = telemetry.monitor.written(sent_at, centered, sample) {
+                    log.info(&trace.log_line(sent_at.saturating_duration_since(t0)));
+                }
+            } else {
+                telemetry.monitor = monitor::Monitor::default();
+            }
             if written.is_ok() {
                 disarm.written(pilot.slot.is_some(), sent_at);
+                // Nothing but channels goes to the module with the control on, or
+                // until the aircraft confirms the disarm.
+                if pilot.slot.is_none() && disarm.sent_low.is_none() {
+                    if let Some((kind, ask)) = module.question(sent_at) {
+                        // Losing it, or half of it, costs one line of the log.
+                        let _ = port.write_all(&crsf::frame(kind, ask));
+                    }
+                }
             } else if !was_armed && pilot.slot.is_some() {
                 // An initial write can fail after a partial transfer. Do not retry
                 // ARM high automatically. Wait for a successful low and FC report.
@@ -1053,11 +1410,33 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 snapshot.dry = true;
                 snapshot.crsf_gas.awaiting_disarm = true;
             }
+            // Diagnostics follow the write, never change AUX or delay a cut.
+            let hold_now = pilot.hold.0.map(|(start, _)| start);
+            if hold_before != hold_now && !pilot.cut {
+                if hold_before.is_some() {
+                    log.info("[crsf] disarm_gesture interrupted=true");
+                }
+                if hold_now.is_some() {
+                    log.info("[crsf] disarm_gesture started=true");
+                }
+            }
             if enabled_before != pilot.enabled {
+                if pilot.enabled {
+                    log.info(&format!(
+                        "[crsf] response soft_gas={} angle_curve={}",
+                        pilot.soft_gas, pilot.angle_curve
+                    ));
+                }
                 log.info(if pilot.enabled {
                     "[crsf] progressive_throttle enabled=true gas=min"
+                } else if pilot.slot.is_none() {
+                    "[crsf] progressive_throttle enabled=false gas=min reason=disarm"
+                } else if land_hold {
+                    "[crsf] progressive_throttle enabled=false gas=min reason=minimum_requested"
+                } else if !shared.gamepad.full_travel_descent() {
+                    "[crsf] progressive_throttle enabled=false gas=min reason=stick_cut"
                 } else {
-                    "[crsf] progressive_throttle enabled=false gas=min"
+                    "[crsf] progressive_throttle enabled=false gas=min reason=ramp_complete"
                 });
             }
             match (was_armed, pilot.slot.is_some()) {
@@ -1082,17 +1461,28 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 }
                 // Control requested but refused: build_channels turned dry back on.
                 (false, false) if requested => {
-                    let pad = shared.gamepad.read_full();
-                    let reason = if !confirmed {
-                        "no_telemetry"
+                    // Report the exact rejected poll, even if the pilot has
+                    // already released the controls by the time the write ends.
+                    let inspect = crate::sync::lock(&shared.snapshot).crsf_power.inspect;
+                    let (reason, fallback) = if inspect {
+                        ("inspection", "Revisa los motores antes de volver a armar")
+                    } else if !confirmed {
+                        ("no_telemetry", ARM_REFUSED)
                     } else if !telemetry.can_arm(now) {
-                        "mode_not_ready"
+                        ("mode_not_ready", ARM_REFUSED)
                     } else if land_hold {
-                        "land_hold"
-                    } else if pad.is_none() {
-                        "no_pad"
+                        ("land_hold", ARM_REFUSED)
+                    } else if awaiting_disarm {
+                        (
+                            "awaiting_disarm",
+                            "No se ha armado · Esperando confirmación de desarmado",
+                        )
+                    } else if let Some(reason) = level_block {
+                        ("angle_level", reason)
                     } else {
-                        "sticks_not_ready"
+                        pilot
+                            .refusal
+                            .map_or(("unavailable", ARM_REFUSED), PadRefusal::diagnosis)
                     };
                     log.warn(&format!("[crsf] arm_refused reason={reason}"));
                     let text = match (reason, &telemetry.flight_mode) {
@@ -1101,7 +1491,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         {
                             mode_refusal(raw)
                         }
-                        _ => ARM_REFUSED,
+                        _ => fallback,
                     };
                     crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
                 }
@@ -1117,21 +1507,68 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 let mut s = crate::sync::lock(&shared.snapshot);
                 let a = &ch;
                 s.last_sticks = [a[0], a[1], a[2], a[3]];
+                if pilot.slot.is_none() {
+                    s.crsf_power.break_run();
+                } else if a[2] != crsf::axis_to_channel(-1.) {
+                    s.crsf_power.leave_floor();
+                } else {
+                    s.crsf_power.clear_tilt();
+                }
                 s.dry = pilot.slot.is_none();
                 s.crsf_gas = pilot.status();
                 s.crsf_gas.awaiting_disarm = disarm.sent_low.is_some();
+                let power = s.crsf_power;
+                let current_ma = s.batt.map_or(-1, |b| b.current_ma);
                 drop(s);
                 // A limited sample of successfully written commands, independent of HDMI.
                 // No coordinates, raw mode strings or device identifiers.
-                if pilot.slot.is_some() && now >= next_trace {
-                    next_trace = now + Duration::from_millis(250);
-                    let age_ms = telemetry.last_aircraft().map_or(-1, |at| {
-                        now.saturating_duration_since(at).as_millis() as i64
-                    });
-                    let lq = fresh_stats.map_or(-1, |st| i32::from(st.uplink_lq));
-                    let [lx, ly, rx, ry] = pilot.axes;
-                    log.info(&format!("[crsf] sample t_ms={} pad={lx:.3},{ly:.3},{rx:.3},{ry:.3} aetr={},{},{},{} lq={lq} telemetry_ms={age_ms} ready={}",
-                        now.saturating_duration_since(t0).as_millis(), ch[0],ch[1],ch[2],ch[3], pilot.fc_ready));
+                if pilot.slot.is_some() {
+                    trace.record(&ch, &pilot, t0, sent_at);
+                }
+                if trace.count > 0 && (now >= next_trace || pilot.slot.is_none()) {
+                    let window = std::mem::take(&mut trace);
+                    if pilot.slot.is_none() {
+                        log.info(&format!("[crsf] tail {window}"));
+                        next_trace = now;
+                    } else {
+                        next_trace = now + Duration::from_millis(250);
+                        let age_ms = telemetry.last_aircraft().map_or(-1, |at| {
+                            now.saturating_duration_since(at).as_millis() as i64
+                        });
+                        let attitude_ms = telemetry.attitude.map_or(-1, |at| {
+                            now.saturating_duration_since(at).as_millis() as i64
+                        });
+                        let signal = fresh_stats.map_or("lq=-1".into(), |st| {
+                            format!(
+                                "lq={} rssi={} snr={} mw={} rf={}",
+                                st.uplink_lq,
+                                st.rssi_dbm(),
+                                st.uplink_snr,
+                                st.tx_power_mw(),
+                                st.rf_mode
+                            )
+                        });
+                        let [lx, ly, rx, ry] = pilot.axes;
+                        log.info(&format!(
+                            "[crsf] sample t_ms={} pad={lx:.3},{ly:.3},{rx:.3},{ry:.3} \
+                             aetr={},{},{},{} {signal} telemetry_ms={age_ms} ready={} {window} \
+                             attitude_seq={} attitude_ms={attitude_ms} \
+                             current_ma={current_ma} battery_ms={} steep={} high={}",
+                            now.saturating_duration_since(t0).as_millis(),
+                            ch[0],
+                            ch[1],
+                            ch[2],
+                            ch[3],
+                            pilot.fc_ready,
+                            telemetry.attitude_seq,
+                            power
+                                .at
+                                .map_or(-1, |t| now.saturating_duration_since(t).as_millis()
+                                    as i64),
+                            power.steep(now),
+                            power.high(now)
+                        ));
+                    }
                 }
             } else if written.as_ref().is_err_and(|e| {
                 matches!(
@@ -1210,6 +1647,11 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         s.land_ready = false;
         s.link_health = None;
         s.fc_mode = None;
+        s.batt = None;
+        s.battery_age_s = None;
+        s.crsf_power.forget_battery();
+        s.crsf_power.clear_tilt();
+        s.crsf_monitor = LevelReport::default();
         s.crsf_gas = GasStatus {
             awaiting_disarm: disarm.high || disarm.sent_low.is_some(),
             ..Default::default()
@@ -1218,6 +1660,11 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             s.stage = Stage::Disconnected;
             s.status_text = "Desconectado".into();
         }
+    }
+    // A stop or port error can end the loop between samples. Only include
+    // successful pilot writes, never the best-effort neutral above.
+    if trace.count > 0 {
+        log.info(&format!("[crsf] tail {trace}"));
     }
     log.info("[crsf] engine_stopped neutral_requested=true");
 }
@@ -1233,30 +1680,68 @@ fn neutral_osd() -> crate::flight::Osd {
 }
 
 /// Aplica una trama recibida al snapshot.
-fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
+fn ingest(
+    shared: &Arc<Shared>,
+    pkt: &crsf::Packet,
+    telemetry: &mut TelemetryAge,
+    now: Instant,
+) -> bool {
     let mut s = crate::sync::lock(&shared.snapshot);
     match pkt.ftype {
         crsf::TYPE_ATTITUDE => {
             let Some((pitch, roll, yaw)) = crsf::decode_attitude(&pkt.payload) else {
+                s.crsf_power.clear_tilt();
+                telemetry.level = level::Window::default();
+                telemetry.monitor.forget_angles();
                 return false;
             };
+            if telemetry.monitor_tilt(&s, now) {
+                s.crsf_power.attitude(now, roll, pitch);
+            } else {
+                s.crsf_power.clear_tilt();
+            }
+            if telemetry.armed_angle(now) {
+                telemetry.monitor.attitude(now, [roll, pitch]);
+            }
+            if telemetry.angle(now) && shared.gamepad.check_angle_level() {
+                telemetry.level.sample(now, [roll, pitch]);
+            }
             let osd = s.osd.get_or_insert_with(neutral_osd);
             osd.pitch = pitch;
             osd.roll = roll;
             osd.yaw = yaw;
+            // A snapshot can be read before publish_crsf. Expose the new
+            // angles, sequence and age under the same lock.
+            s.osd_age_s = Some(0.);
         }
         crsf::TYPE_BATTERY => {
-            let Some((v, amps, _mah, pct)) = crsf::decode_battery(&pkt.payload) else {
+            let Some((v, amps, mah, pct)) = crsf::decode_battery(&pkt.payload) else {
+                s.crsf_power.forget_battery();
                 return false;
             };
+            let armed = !s.dry
+                && s.stage == Stage::Live
+                && s.crsf_gas.confirmed
+                && telemetry.flight_mode.as_ref().is_some_and(|(at, mode)| {
+                    now.saturating_duration_since(*at) <= MODE_INTERVAL
+                        && crsf::FcMode::parse(mode).armed() == Some(true)
+                });
+            let armed_floor = armed && s.last_sticks[2] == crsf::axis_to_channel(-1.);
+            if !telemetry.monitor_tilt(&s, now) {
+                s.crsf_power.clear_tilt();
+            }
+            let mv = (v * 1000.).round() as u32;
+            let ma = (amps * 1000.).round() as i32;
+            s.crsf_power.sample(now, mah, mv, ma, armed_floor);
+            s.battery_age_s = Some(0.);
             // BF 4.5.3 with bat_capacity=0 subtracts the cell minimum in
             // unsigned arithmetic. A depleted 1S pack can report 100% below
             // 3.30 V. Correct this impossible pair before HUD, logs or alerts.
             let invalid_full = pct == 100 && v <= 3.3;
             s.percent_seen |= pct > 0;
             s.batt = Some(crate::flight::Battery {
-                voltage_mv: (v * 1000.0) as u32,
-                current_ma: (amps * 1000.0).round() as i32,
+                voltage_mv: mv,
+                current_ma: ma,
                 full_mah: 0,
                 remain_mah: 0,
                 temp_raw: 0,
@@ -1284,6 +1769,8 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
         }
         _ => return false,
     }
+    telemetry.record(pkt.ftype, now);
+    s.crsf_attitude_seq = telemetry.attitude_seq;
     true
 }
 
@@ -1292,7 +1779,11 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
 /// despacio que la actitud, pero no amplían la ventana para activar control.
 #[derive(Default)]
 struct TelemetryAge {
+    level: level::Window,
+    monitor: monitor::Monitor,
     attitude: Option<Instant>,
+    /// Valid 0x1E frames in this session, even with identical angles or timestamps.
+    attitude_seq: u64,
     gps: Option<Instant>,
     battery: Option<Instant>,
     /// Última trama del propio módulo (0x29, 0x2E, 0x3A). Mantiene viva la
@@ -1303,6 +1794,41 @@ struct TelemetryAge {
 }
 
 impl TelemetryAge {
+    // The mode can arrive at 1 Hz. Actual attitude samples must be much
+    // fresher and are timed independently by the passive load monitor.
+    fn monitor_tilt(&self, s: &Snapshot, now: Instant) -> bool {
+        !s.dry
+            && s.stage == Stage::Live
+            && s.crsf_gas.enabled
+            && s.last_sticks[2] > crsf::axis_to_channel(-1.)
+            && self.angle_for_load(now)
+    }
+    fn angle_for_load(&self, now: Instant) -> bool {
+        self.flight_mode.as_ref().is_some_and(|(at, raw)| {
+            now.checked_duration_since(*at)
+                .is_some_and(|age| age <= MODE_INTERVAL)
+                && crsf::FcMode::parse(raw).can_start(true)
+        })
+    }
+
+    fn armed_angle(&self, now: Instant) -> bool {
+        self.flight_mode.as_ref().is_some_and(|(at, raw)| {
+            now.saturating_duration_since(*at) <= LINK_LOST
+                && crsf::FcMode::parse(raw).can_start(true)
+        })
+    }
+
+    fn angle(&self, now: Instant) -> bool {
+        self.flight_mode.as_ref().is_some_and(|(at, raw)| {
+            now.saturating_duration_since(*at) <= MODE_INTERVAL
+                && matches!(raw.as_str(), "STAB*" | "ANGL*")
+        })
+    }
+
+    fn angle_status(&self, shared: &Shared, now: Instant) -> Option<AngleLevel> {
+        (shared.gamepad.check_angle_level() && self.angle(now)).then(|| self.level.status(now))
+    }
+
     fn failsafe(&self, now: Instant) -> bool {
         self.flight_mode.as_ref().is_some_and(|(at, mode)| {
             now.duration_since(*at) <= LINK_GONE && mode.starts_with("!FS!")
@@ -1317,7 +1843,10 @@ impl TelemetryAge {
 
     fn record(&mut self, kind: u8, now: Instant) {
         match kind {
-            crsf::TYPE_ATTITUDE => self.attitude = Some(now),
+            crsf::TYPE_ATTITUDE => {
+                self.attitude = Some(now);
+                self.attitude_seq = self.attitude_seq.saturating_add(1);
+            }
             crsf::TYPE_GPS => self.gps = Some(now),
             crsf::TYPE_BATTERY => self.battery = Some(now),
             _ => {}
@@ -1358,6 +1887,7 @@ impl TelemetryAge {
         let age = |when: Option<Instant>| when.map(|t| now.duration_since(t));
         let attitude = age(self.attitude).filter(|dt| *dt <= LINK_LOST);
         let gps = age(self.gps).is_some_and(|dt| dt <= LINK_GONE);
+        s.crsf_attitude_seq = self.attitude_seq;
         s.osd_age_s = attitude.map(|dt| dt.as_secs_f64());
         s.gps_age_s = age(self.gps).map(|dt| dt.as_secs_f64());
         s.battery_age_s = age(self.battery).map(|dt| dt.as_secs_f64());
@@ -1371,6 +1901,7 @@ impl TelemetryAge {
         }
         if age(self.battery).is_none_or(|dt| dt > LINK_GONE) {
             s.batt = None;
+            s.crsf_power.forget_battery();
         }
         if !gps {
             s.speed_ms = None;
@@ -1413,6 +1944,8 @@ fn publish_crsf(
     s.input_source = input_source;
     s.pad_connected = pad.is_some();
     telemetry.expire(&mut s, now);
+    s.crsf_level = telemetry.angle_status(shared, now);
+    s.crsf_monitor = LevelReport::default();
     s.link_health = None;
     s.land_ready = false;
     if s.stage == Stage::Error {
@@ -1457,6 +1990,9 @@ fn publish_crsf(
             return;
         }
         s.stage = Stage::Live;
+        if !s.dry && s.crsf_gas.confirmed && s.crsf_gas.enabled && telemetry.armed_angle(now) {
+            s.crsf_monitor = telemetry.monitor.report(now);
+        }
         s.status_text = format!("ELRS {:.0} % · {} dBm", stats.uplink_lq, stats.rssi_dbm());
         if let Some(mode) = s.fc_mode.as_deref() {
             s.status_text = format!("{} · {}", s.status_text, fc_mode_text(mode));
@@ -1464,7 +2000,7 @@ fn publish_crsf(
         // Salud del enlace con los datos que este transporte sí tiene: edad de
         // la última trama y calidad del módulo (LQ) como si fuera la cadencia.
         // Sin vídeo: los campos de vídeo/cola van a 0 a propósito.
-        s.link_health = Some(crate::link_health::LinkHealth::evaluate(
+        let mut health = LinkHealth::evaluate(
             s.link_age_s,
             Some(stats.uplink_lq as f32),
             None,
@@ -1475,7 +2011,12 @@ fn publish_crsf(
             0,
             None,
             None,
-        ));
+        );
+        // A percentage is not a rate: 12 % passed there for a healthy 12 Hz.
+        if stats.uplink_lq < LQ_POOR {
+            health.quality = LinkQuality::Poor;
+        }
+        s.link_health = Some(health);
     } else if telemetry.module.is_some() {
         // ELRS 3.x solo manda estadísticas (0x14) con el receptor enlazado.
         s.stage = Stage::Connecting;
@@ -1546,7 +2087,9 @@ mod tests {
             &crsf::Packet {
                 ftype: crsf::TYPE_ATTITUDE,
                 payload: p
-            }
+            },
+            &mut TelemetryAge::default(),
+            Instant::now(),
         ));
         let osd = sess.shared.snapshot.lock().unwrap().osd.clone().unwrap();
         assert!(
@@ -1556,6 +2099,32 @@ mod tests {
         );
         assert!(osd.roll > 11.0, "roll {}", osd.roll);
         assert!(osd.yaw > 5.0, "yaw {}", osd.yaw);
+    }
+
+    #[test]
+    fn attitude_sequence_counts_identical_frames_but_rejects_bad_crc_and_short_payloads() {
+        let sess = session();
+        let t = Instant::now();
+        let mut ages = TelemetryAge::default();
+        let level = crsf::frame(crsf::TYPE_ATTITUDE, &[0; 6]);
+        let short = crsf::frame(crsf::TYPE_ATTITUDE, &[0; 5]);
+        let mut corrupt = level.clone();
+        *corrupt.last_mut().unwrap() ^= 1;
+        let packets = crsf::Parser::new().push(&[level.clone(), level, short, corrupt].concat());
+        assert_eq!(packets.len(), 3);
+        assert_eq!(sess.snapshot().crsf_attitude_seq, 0);
+        for (index, packet) in packets[..2].iter().enumerate() {
+            assert!(ingest(&sess.shared, packet, &mut ages, t));
+            let snap = sess.snapshot();
+            assert_eq!(snap.crsf_attitude_seq, index as u64 + 1);
+            assert_eq!(snap.osd_age_s, Some(0.));
+        }
+        let later = t + Duration::from_millis(125);
+        assert!(!ingest(&sess.shared, &packets[2], &mut ages, later));
+        let mut snap = sess.snapshot();
+        ages.expire(&mut snap, later);
+        assert_eq!(snap.crsf_attitude_seq, 2);
+        assert_eq!(snap.osd_age_s, Some(0.125));
     }
 
     #[test]
@@ -1574,9 +2143,10 @@ mod tests {
                 &crsf::Packet {
                     ftype: kind,
                     payload
-                }
+                },
+                &mut ages,
+                t,
             ));
-            ages.record(kind, t);
         }
         let count = AtomicU64::new(1);
         let publish = |now, ages: &TelemetryAge| {
@@ -1596,6 +2166,7 @@ mod tests {
             shared.snapshot.lock().unwrap().clone()
         };
         let live = publish(t, &ages);
+        assert_eq!(live.crsf_attitude_seq, 1);
         assert!(live.link_health.is_some() && live.osd_age_s.is_some());
         let lost = publish(t + Duration::from_secs(1), &ages);
         assert_eq!(lost.stage, Stage::Connecting);
@@ -1604,15 +2175,18 @@ mod tests {
         let later = t + Duration::from_secs(4);
         let expired = publish(later, &ages);
         assert!(expired.osd.is_none() && expired.batt.is_none());
-        ages.record(crsf::TYPE_ATTITUDE, later);
+        assert_eq!(expired.crsf_attitude_seq, 1);
         assert!(ingest(
             shared,
             &crsf::Packet {
                 ftype: crsf::TYPE_ATTITUDE,
                 payload: vec![1; 6]
-            }
+            },
+            &mut ages,
+            later,
         ));
         let back = publish(later, &ages);
+        assert_eq!(back.crsf_attitude_seq, 2);
         assert!(back.osd_age_s.is_some() && back.batt.is_none());
         assert_eq!(back.osd.unwrap().sats, 0);
     }
@@ -1779,6 +2353,290 @@ mod tests {
     }
 
     #[test]
+    fn soft_gas_is_monotone_symmetric_and_holds_on_release() {
+        let mut prev = 0.;
+        for step in -1000..=1000 {
+            let raw = f64::from(step) / 1000.;
+            let input = throttle_input(raw, 0.20);
+            let soft = progressive_level(0.5, input, 1., true);
+            let old = progressive_level(0.5, input, 1., false);
+            assert!(soft >= prev && (soft - 0.5).abs() <= (old - 0.5).abs());
+            if raw == 1. || raw.abs() <= 0.2 {
+                assert_eq!(soft, old);
+            }
+            assert!((progressive_level(soft, -input, 1., true) - 0.5).abs() < 1e-12);
+            prev = soft;
+        }
+        let mut pilot = Pilot {
+            soft_gas: true,
+            enabled: true,
+            level: 0.4,
+            ..Default::default()
+        };
+        let t = Instant::now();
+        pilot.tick(t, 0., 0.2, true);
+        pilot.tick(t + Duration::from_millis(10), 0.6, 0.2, false);
+        assert!((pilot.level - 0.400625).abs() < 1e-10);
+        let held = pilot.level;
+        pilot.tick(t + Duration::from_millis(20), 0., 0.2, true);
+        assert_eq!(pilot.level, held);
+        pilot.level = 0.003;
+        // One 10 ms tick removes 0.002. Latch only on reaching zero.
+        pilot.tick(t + Duration::from_millis(30), -1., 0.2, false);
+        assert!((pilot.level - 0.001).abs() < 1e-10 && pilot.enabled);
+        assert_eq!(
+            pilot.tick(t + Duration::from_millis(40), -1., 0.2, false),
+            -1.
+        );
+        assert!(!pilot.enabled);
+        assert_eq!(
+            pilot.tick(t + Duration::from_millis(50), 1., 0.2, false),
+            -1.
+        );
+    }
+
+    #[test]
+    fn only_a_bottom_stop_at_the_encoded_floor_requires_a_fresh_request() {
+        for soft_gas in [true, false] {
+            for up_ms in 10..=21 {
+                let mut pilot = Pilot {
+                    soft_gas,
+                    fc_ready: true,
+                    ..Default::default()
+                };
+                let now = Instant::now();
+                pilot.enable_at = Some(now);
+                let mut tick =
+                    |ms, gas| pilot.tick(now + Duration::from_millis(ms), gas, 0.2, gas == 0.);
+                tick(0, 0.);
+                tick(up_ms, 1.);
+                let out = tick(up_ms + 10, -1.);
+                let floor = crsf::axis_to_channel(out) == 172;
+                assert_eq!(pilot.status().percent == 0, floor);
+                assert_eq!(pilot.enabled, !floor);
+                assert_eq!(pilot.level == 0., floor);
+                pilot.tick(now + Duration::from_millis(up_ms + 20), 0., 0.2, true);
+                let next = pilot.tick(now + Duration::from_millis(up_ms + 30), 1., 0.2, false);
+                assert_eq!(crsf::axis_to_channel(next) == 172, floor);
+            }
+        }
+        let mut p = Pilot {
+            level: 0.00030,
+            enabled: true,
+            ..Default::default()
+        };
+        p.tick(Instant::now(), -0.94, 0.2, false);
+        assert!(p.enabled);
+    }
+
+    #[test]
+    fn exact_soft_return_locks_the_floor_even_with_unequal_ticks() {
+        let mut pilot = Pilot {
+            enabled: true,
+            soft_gas: true,
+            fc_ready: true,
+            ..Default::default()
+        };
+        let mut at = Instant::now();
+        pilot.tick(at, 0., 0.2, true);
+        for gas in [1., -1.] {
+            for ms in [10, 11] {
+                at += Duration::from_millis(ms);
+                pilot.tick(at, gas, 0.2, false);
+            }
+        }
+        assert!(!pilot.enabled);
+        assert_eq!(pilot.level, 0.);
+        at += Duration::from_millis(10);
+        pilot.tick(at, 0., 0.2, true);
+        assert_eq!(
+            pilot.tick(at + Duration::from_millis(10), 1., 0.2, false),
+            -1.
+        );
+        assert!(!pilot.enabled);
+    }
+
+    #[test]
+    fn near_zero_is_not_the_floor_when_the_transmitted_channel_has_risen() {
+        for (level, expected) in [
+            (0., 0),
+            (0.00030, 0),
+            (0.00031, 1),
+            (0.002, 1),
+            (0.35, 35),
+            (1., 100),
+        ] {
+            let pilot = Pilot {
+                level,
+                enabled: true,
+                ..Default::default()
+            };
+            assert_eq!(pilot.status().percent, expected);
+        }
+        assert_eq!(progressive_level(5e-13, 0., 0.02, true), 5e-13);
+        assert_eq!(progressive_level(5e-13, -1., 0., true), 5e-13);
+        assert!(progressive_level(0.00201, -1., 0.01, true) > 0.);
+    }
+
+    #[test]
+    fn opposite_full_pulses_restore_soft_throttle_without_a_rebound() {
+        for soft_gas in [true, false] {
+            let mut pilot = Pilot {
+                soft_gas,
+                enabled: true,
+                level: 0.34,
+                ..Default::default()
+            };
+            let mut at = Instant::now();
+            pilot.tick(at, 0., 0.2, true);
+            for (raw, ticks, soft, legacy) in [
+                (-1., 30, 0.28, 0.235),
+                (0., 50, 0.28, 0.235),
+                (1., 30, 0.34, 0.295),
+                (0., 100, 0.34, 0.295),
+            ] {
+                for _ in 0..ticks {
+                    at += Duration::from_millis(10);
+                    pilot.tick(at, raw, 0.2, raw == 0.);
+                }
+                let expected = if soft_gas { soft } else { legacy };
+                assert!((pilot.level - expected).abs() < 1e-10);
+            }
+            pilot.lock_gas();
+            assert_eq!(
+                pilot.tick(at + Duration::from_millis(10), 1., 0.2, false),
+                -1.
+            );
+        }
+    }
+
+    #[test]
+    fn steep_load_only_warns_during_live_manual_angle_and_never_queues_a_cut() {
+        for (mode, dry, age, enabled, expected) in [
+            ("STAB", false, 700, true, true),
+            ("ANGL", false, 0, true, true),
+            ("ACRO", false, 0, true, false),
+            ("STAB*", false, 0, true, false),
+            ("STAB", true, 0, true, false),
+            ("STAB", false, 1600, true, false),
+            ("STAB", false, 0, false, false),
+        ] {
+            let s = session();
+            let t = Instant::now();
+            let mut ages = TelemetryAge {
+                flight_mode: Some((t - Duration::from_millis(age), mode.into())),
+                ..Default::default()
+            };
+            {
+                let mut snap = s.shared.snapshot.lock().unwrap();
+                snap.dry = dry;
+                snap.stage = Stage::Live;
+                snap.crsf_gas.enabled = enabled;
+                snap.last_sticks[2] = crsf::axis_to_channel(-0.45);
+            }
+            for ms in [0, 150, 300] {
+                let now = t + Duration::from_millis(ms);
+                for (ftype, payload) in [
+                    (crsf::TYPE_ATTITUDE, vec![0x1f, 0x40, 0, 0, 0, 0]),
+                    (crsf::TYPE_BATTERY, vec![0, 35, 0, 138, 0, 1, 7, 17]),
+                ] {
+                    assert!(ingest(
+                        &s.shared,
+                        &crsf::Packet { ftype, payload },
+                        &mut ages,
+                        now
+                    ));
+                }
+                let snap = s.shared.snapshot.lock().unwrap();
+                assert_eq!(snap.crsf_power.inspect, expected && ms == 300, "{mode}");
+                assert_eq!(snap.dry, dry);
+                assert_eq!(snap.last_sticks[2], crsf::axis_to_channel(-0.45));
+            }
+            assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+        }
+    }
+
+    #[test]
+    fn current_incident_blocks_only_the_next_arm_and_never_queues_a_retry() {
+        let s = session_with_pad(Arc::new(SimPad(Mutex::new(centered_pad()))));
+        let mut pilot = Pilot::default();
+        s.set_dry(false);
+        let ch = build_channels(&s.shared, 4, false, true, &mut pilot);
+        assert!(ch[4] > crsf::CH_CENTER);
+        let t = Instant::now() - Duration::from_millis(400);
+        let mut telemetry = TelemetryAge::default();
+        {
+            let mut snap = s.shared.snapshot.lock().unwrap();
+            snap.dry = false;
+            snap.stage = Stage::Live;
+            snap.crsf_gas.confirmed = true;
+            snap.last_sticks = [ch[0], ch[1], ch[2], ch[3]];
+        }
+        for ms in [0, 150, 300] {
+            let now = t + Duration::from_millis(ms);
+            telemetry.flight_mode = Some((now, "STAB".into()));
+            assert!(ingest(
+                &s.shared,
+                &crsf::Packet {
+                    ftype: crsf::TYPE_BATTERY,
+                    payload: vec![0, 35, 0, 151, 0, 1, 7, 17]
+                },
+                &mut telemetry,
+                now
+            ));
+        }
+        assert_eq!(s.snapshot().crsf_power.drawn_mah, Some(263));
+        assert!(s.snapshot().crsf_power.inspect);
+        assert!(!acknowledge_inspection(&s.shared));
+        assert_eq!(build_channels(&s.shared, 4, false, true, &mut pilot), ch);
+        s.set_dry(true);
+        assert_eq!(
+            build_channels(&s.shared, 4, false, true, &mut pilot),
+            safe_channels(4)
+        );
+        s.set_dry(false);
+        assert_eq!(
+            build_channels(&s.shared, 4, false, true, &mut pilot),
+            safe_channels(4)
+        );
+        assert!(s.shared.controls.lock().unwrap().dry);
+        {
+            let mut snap = s.shared.snapshot.lock().unwrap();
+            snap.dry = true;
+            snap.fc_mode = Some("STAB*".into());
+            snap.link_health = Some(LinkHealth::evaluate(
+                Some(0.),
+                Some(100.),
+                None,
+                1,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+            ));
+            snap.crsf_power.at = Some(Instant::now());
+            assert!(!inspection_ready(&snap, Instant::now()));
+            snap.batt.as_mut().unwrap().current_ma = 800;
+            snap.crsf_gas.awaiting_disarm = true;
+            assert!(!inspection_ready(&snap, Instant::now()));
+            snap.crsf_gas.awaiting_disarm = false;
+            assert!(!inspection_ready(
+                &snap,
+                Instant::now() + Duration::from_secs(2)
+            ));
+        }
+        assert!(acknowledge_inspection(&s.shared));
+        assert_eq!(
+            build_channels(&s.shared, 4, false, true, &mut pilot),
+            safe_channels(4)
+        );
+        s.set_dry(false);
+        assert!(build_channels(&s.shared, 4, false, true, &mut pilot)[4] > crsf::CH_CENTER);
+    }
+
+    #[test]
     fn meteor_low_voltage_wrap_never_reports_a_full_pack() {
         let s = session();
         for (dv, pct, expected) in [
@@ -1797,7 +2655,9 @@ mod tests {
                 &crsf::Packet {
                     ftype: crsf::TYPE_BATTERY,
                     payload: vec![0, dv, 0, 127, 0, 0, 0, pct],
-                }
+                },
+                &mut TelemetryAge::default(),
+                Instant::now(),
             ));
             let b = s.shared.snapshot.lock().unwrap().batt.unwrap();
             assert_eq!(b.soc, expected);
@@ -1815,7 +2675,9 @@ mod tests {
                 &crsf::Packet {
                     ftype: crsf::TYPE_BATTERY,
                     payload: vec![0, dv, 0, 0, 0, 0, 0, pct],
-                }
+                },
+                &mut TelemetryAge::default(),
+                Instant::now(),
             ));
             s.snapshot().battery_percent()
         };
@@ -1878,6 +2740,9 @@ mod tests {
         }
     }
     impl crate::sticks::GamepadProvider for SimPad {
+        fn full_travel_descent(&self) -> bool {
+            true
+        }
         fn read_full(&self) -> Option<crate::sticks::GamepadReading> {
             Some(*self.0.lock().unwrap())
         }
@@ -1993,6 +2858,58 @@ mod tests {
     }
 
     #[test]
+    fn refused_poll_is_preserved_and_never_arms_on_a_later_reading() {
+        use PadRefusal::*;
+        let valid = centered_pad();
+        let pad = Arc::new(SimPad(Mutex::new(valid)));
+        let s = session_with_pad(pad.clone());
+        let arm = s.arm_channel;
+        let mut pilot = Pilot::default();
+        let mut p = valid;
+        for expected in [Throttle, Axes, Triggers, Buttons, Shoulders] {
+            match expected {
+                Throttle => p.ly = -0.949,
+                Axes => p.rx = 0.101,
+                Triggers => p.lt = 0.101,
+                Buttons => p.buttons = crate::sticks::XINPUT_A,
+                Shoulders => p.buttons = CUT_BUTTONS,
+                Missing => unreachable!(),
+            }
+            *pad.0.lock().unwrap() = p;
+            s.set_dry(false);
+            assert_eq!(
+                build_channels(&s.shared, arm, false, true, &mut pilot),
+                safe_channels(arm)
+            );
+            *pad.0.lock().unwrap() = valid;
+            assert_eq!(pilot.refusal, Some(expected));
+            assert!(s.shared.controls.lock().unwrap().dry);
+            assert_eq!(
+                build_channels(&s.shared, arm, false, true, &mut pilot),
+                safe_channels(arm)
+            );
+            p = valid;
+        }
+        p.ly = 0.;
+        p.ry = 0.95;
+        p.lx = -0.1;
+        assert_eq!(pad_refusal(&p, true, true), None);
+        assert_eq!(pad_refusal(&p, true, false), Some(Throttle));
+        p.ry = f64::NAN;
+        assert_eq!(pad_refusal(&p, true, true), Some(Throttle));
+        p.ry = 1.;
+        p.lx = f64::NAN;
+        assert_eq!(pad_refusal(&p, true, true), Some(Axes));
+        let no_pad = session();
+        no_pad.set_dry(false);
+        assert_eq!(
+            build_channels(&no_pad.shared, arm, false, true, &mut pilot),
+            safe_channels(arm)
+        );
+        assert_eq!(pilot.refusal, Some(Missing));
+    }
+
+    #[test]
     fn crsf_landing_requires_armed_live_ready_pad_and_never_motors_running() {
         let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
         let s = session_with_pad(pad.clone());
@@ -2037,7 +2954,12 @@ mod tests {
             payload[10..12].copy_from_slice(&27_000u16.to_be_bytes());
             payload[14] = 12;
             let ftype = crsf::TYPE_GPS;
-            assert!(ingest(&s.shared, &crsf::Packet { ftype, payload }));
+            assert!(ingest(
+                &s.shared,
+                &crsf::Packet { ftype, payload },
+                &mut TelemetryAge::default(),
+                Instant::now(),
+            ));
             s.shared.snapshot.lock().unwrap().clone()
         };
         let snap = fly(360);
@@ -2069,7 +2991,9 @@ mod tests {
             &crsf::Packet {
                 ftype: crsf::TYPE_GPS,
                 payload: vec![2; 15],
-            }
+            },
+            &mut TelemetryAge::default(),
+            Instant::now(),
         ));
         let snap = s.shared.snapshot.lock().unwrap().clone();
         assert_eq!(
@@ -2136,6 +3060,130 @@ mod tests {
         assert_eq!(channels(&mut pilot), safe_channels(4));
         assert_eq!(pilot.status(), GasStatus::default());
         assert!(s.shared.controls.lock().unwrap().dry);
+    }
+
+    #[test]
+    fn trace_includes_deflections_between_two_neutral_samples() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut pilot = Pilot::default();
+        let mut trace = ChannelWindow::default();
+        let mut ch = safe_channels(4);
+        trace.record(&ch, &pilot, t0, t0);
+        pilot.axes = [0.01, -0.02, 0.6, -0.6];
+        pilot.trace_poll = Some((at(7), 42));
+        ch[..3].copy_from_slice(&[1310, 674, 746]);
+        trace.record(&ch, &pilot, t0, at(10));
+        pilot.axes = [0.; 4];
+        pilot.trace_poll = Some((at(19), 43));
+        trace.record(&safe_channels(4), &pilot, t0, at(20));
+        assert_eq!(trace.count, 3);
+        assert_eq!(trace.min, [992, 674, 172]);
+        assert_eq!(trace.max, [1310, 992, 746]);
+        let line = std::mem::take(&mut trace).to_string();
+        assert!(line.starts_with("writes=3 roll=992..1310 pitch=674..992 gas=172..746 "));
+        for label in ["roll_pos", "pitch_neg"] {
+            assert!(line.contains(&format!(
+                "{label}_t_ms=10 {label}_pad=0.01000,-0.02000,0.60000,-0.60000 \
+                 {label}_aetr=1310,674,746,992 {label}_age_ms=3 {label}_packet=42 \
+                 {label}_writes=1 {label}_polls=1 {label}_states=1"
+            )));
+        }
+        trace.record(&safe_channels(4), &pilot, t0, at(30));
+        assert_eq!(trace.min, trace.max);
+        assert_eq!(trace.count, 1);
+        assert_eq!(
+            trace.to_string(),
+            "writes=1 roll=992..992 pitch=992..992 gas=172..172"
+        );
+    }
+
+    #[test]
+    fn trace_separates_reused_polls_held_packets_and_opposite_peaks() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut pilot = Pilot::default();
+        let mut trace = ChannelWindow::default();
+        let mut ch = safe_channels(4);
+        // A raw twitch that stays inside the deadzone is not a transmitted pulse.
+        pilot.axes[2] = 0.01;
+        pilot.trace_poll = Some((at(1), 8));
+        trace.record(&ch, &pilot, t0, at(2));
+        assert!(!trace.to_string().contains("_pad="));
+        for (sent, poll, packet, raw, roll) in [
+            (10, 7, 9, 0.3, 1100),
+            (20, 7, 9, 0.3, 1100),
+            (30, 29, 9, 0.3, 1100),
+            (40, 35, 10, 0.9, 1400),
+            (50, 35, 10, 0.9, 1400),
+            (60, 59, 11, -0.8, 620),
+        ] {
+            pilot.axes[2] = raw;
+            pilot.trace_poll = Some((at(poll), packet));
+            ch[0] = roll;
+            trace.record(&ch, &pilot, t0, at(sent));
+        }
+        let line = trace.to_string();
+        assert!(line.contains("roll_pos_writes=5 roll_pos_polls=3 roll_pos_states=2"));
+        assert!(line.contains("roll_pos_max_age_ms=15"));
+        assert!(line.contains("roll_pos_t_ms=40"));
+        assert!(
+            line.contains("roll_pos_aetr=1400,992,172,992 roll_pos_age_ms=5 roll_pos_packet=10")
+        );
+        assert!(line.contains("roll_neg_t_ms=60"));
+        assert!(line.contains("roll_neg_aetr=620,992,172,992 roll_neg_age_ms=1 roll_neg_packet=11"));
+        assert!(!line.contains("pitch_neg"));
+        assert!(!line.contains("pitch_pos"));
+    }
+
+    #[test]
+    fn trace_keeps_the_oldest_write_age_when_the_first_peak_is_reused() {
+        let t0 = Instant::now();
+        let mut ch = safe_channels(4);
+        ch[0] = 672;
+        let pilot = Pilot {
+            trace_poll: Some((t0, 18)),
+            ..Default::default()
+        };
+        let mut trace = ChannelWindow::default();
+        for i in 0..14 {
+            trace.record(&ch, &pilot, t0, t0 + Duration::from_millis(1 + 10 * i));
+        }
+        let line = trace.to_string();
+        assert!(line.contains("roll_neg_age_ms=1 "));
+        assert!(line.contains(
+            "roll_neg_writes=14 roll_neg_polls=1 roll_neg_states=1 roll_neg_max_age_ms=131"
+        ));
+    }
+
+    #[test]
+    fn trace_keeps_the_accepted_poll_even_if_the_pad_changes_before_write_completion() {
+        let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+        let session = session_with_pad(pad.clone());
+        session.set_dry(false);
+        let mut pilot = Pilot::default();
+        let channels = |p: &mut Pilot| build_channels(&session.shared, 4, false, true, p);
+        channels(&mut pilot);
+        pad.0.lock().unwrap().ly = 0.;
+        pilot.fc_ready = true;
+        pilot.enable_at = Some(Instant::now());
+        channels(&mut pilot);
+        {
+            let mut p = pad.0.lock().unwrap();
+            p.rx = 1.;
+            p.packet = 131;
+        }
+        let ch = channels(&mut pilot);
+        assert_ne!(ch[0], crsf::CH_CENTER);
+        *pad.0.lock().unwrap() = centered_pad();
+        let mut trace = ChannelWindow::default();
+        let t0 = pilot.trace_poll.unwrap().0;
+        trace.record(&ch, &pilot, t0, t0 + Duration::from_millis(6));
+        let line = trace.to_string();
+        assert!(line.contains("_pad=0.00000,0.00000,1.00000,0.00000"));
+        assert!(line.contains(&format!("_aetr={},{}", ch[0], ch[1])));
+        assert!(line.contains("_age_ms=6"));
+        assert!(line.contains("_packet=131"));
     }
 
     #[test]
@@ -2224,9 +3272,198 @@ mod tests {
         let raised = p.level;
         step(&mut p, 5010, -0.8);
         assert!(p.level < raised);
-        assert_eq!(step(&mut p, 5020, -1.), -1.);
-        assert_eq!(step(&mut p, 5030, 1.), -1.);
+        let before = p.level;
+        assert!(step(&mut p, 5020, -1.) > -1.);
+        assert!((before - p.level - 0.0035).abs() < 1e-9);
+        let held = step(&mut p, 5030, 0.);
+        assert!(p.enabled);
+        assert_eq!(step(&mut p, 5040, 0.), held);
+        for i in 1..=100 {
+            step(&mut p, 5040 + i * 10, -1.);
+        }
+        assert_eq!(step(&mut p, 6050, 1.), -1.);
         assert!(!p.enabled);
+    }
+
+    #[test]
+    fn unlocking_never_sends_a_residual_lateral_or_yaw_command() {
+        for mode in [1, 2] {
+            for deadzone in [0.03_f64, 0.08, 0.10, 0.20, 0.25] {
+                let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+                let s = session_with_pad(pad.clone());
+                s.set_control_profile(0.3, [false; 4], mode, deadzone, 0.);
+                s.set_dry(false);
+                for value in [-0.10, -0.08, 0., 0.03, 0.10, 0.11] {
+                    {
+                        let mut p = pad.0.lock().unwrap();
+                        p.lx = value;
+                        p.rx = -value;
+                        (p.ly, p.ry) = if mode == 1 { (value, 0.) } else { (0., value) };
+                    }
+                    let mut pilot = Pilot {
+                        fc_ready: true,
+                        slot: Some(Some(0)),
+                        enable_at: Some(Instant::now()),
+                        ..Default::default()
+                    };
+                    let ch = build_channels(&s.shared, 4, false, true, &mut pilot);
+                    assert_eq!(pilot.enabled, value.abs() <= deadzone.min(0.10));
+                    assert_eq!([ch[0], ch[1], ch[3]], [crsf::CH_CENTER; 3]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn other_transmitters_keep_the_manual_bottom_cut() {
+        struct Radio;
+        impl crate::sticks::GamepadProvider for Radio {
+            fn read_full(&self) -> Option<crate::sticks::GamepadReading> {
+                Some(centered_pad())
+            }
+            fn rumble(&self, _: f64, _: u32) {}
+        }
+        let mut cfg = SessionConfig::new(
+            Arc::new(LogSink::new(&std::env::temp_dir())),
+            Arc::new(Radio),
+        );
+        cfg.settings.mode = 2;
+        let s = CrsfSession::for_test(cfg);
+        s.set_dry(false);
+        let mut pilot = Pilot {
+            enabled: true,
+            slot: Some(Some(0)),
+            level: 0.4,
+            ..Default::default()
+        };
+        let ch = build_channels(&s.shared, 4, false, true, &mut pilot);
+        assert_eq!(ch[2], crsf::axis_to_channel(-1.));
+        assert!(ch[4] > crsf::CH_CENTER && !pilot.enabled);
+    }
+
+    #[test]
+    fn full_descent_has_no_cliff_across_the_end_stop_threshold() {
+        let now = Instant::now();
+        for level in [0.31, 0.35, 1.0] {
+            for stick in [-0.949, -0.95, -0.951, -1.] {
+                let mut p = Pilot {
+                    enabled: true,
+                    level,
+                    last_tick: Some(now),
+                    ..Default::default()
+                };
+                p.tick(now + Duration::from_millis(10), stick, 0.2, false);
+                let expected = level + throttle_input(stick, 0.2) * 0.35 * 0.01;
+                assert!(p.enabled && (p.level - expected).abs() < 1e-9);
+                p.tick(now + Duration::from_secs(2), -1., 0.2, false);
+                assert!((p.level - (expected - 0.035)).abs() < 1e-9);
+                let held = p.level;
+                p.tick(now + Duration::from_secs(3), 0., 0.2, true);
+                assert_eq!(p.level, held);
+            }
+        }
+    }
+
+    #[test]
+    fn descent_preserves_steering_but_explicit_minimum_and_bad_samples_stop_immediately() {
+        for mode in [1, 2] {
+            for inverted in [false, true] {
+                let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+                let s = session_with_pad(pad.clone());
+                s.set_control_profile(0.3, [inverted, false, false, false], mode, 0.2, 0.);
+                s.set_dry(false);
+                let low = crsf::axis_to_channel(-1.);
+                let mut pilot = Pilot {
+                    enabled: true,
+                    slot: Some(pad.0.lock().unwrap().slot),
+                    level: 0.35,
+                    last_tick: Some(Instant::now() - Duration::from_millis(10)),
+                    ..Default::default()
+                };
+                {
+                    let mut reading = pad.0.lock().unwrap();
+                    let down = if inverted { 1. } else { -1. };
+                    (reading.ly, reading.ry) = if mode == 1 { (0., down) } else { (down, 0.) };
+                    reading.rx = 0.75;
+                }
+                let ch = build_channels(&s.shared, 4, false, true, &mut pilot);
+                assert!(ch[0] > crsf::CH_CENTER && ch[2] > low && ch[4] > crsf::CH_CENTER);
+                assert!(pilot.level < 0.35 && pilot.level >= 0.31);
+                pad.0.lock().unwrap().rx = 0.;
+                let ch = build_channels(&s.shared, 4, true, true, &mut pilot);
+                assert_eq!(ch[2], low);
+                assert!(ch[4] > crsf::CH_CENTER && !pilot.enabled);
+                for bad in [f64::NAN, f64::INFINITY, -1.001, 1.001] {
+                    pilot.level = 0.4;
+                    pilot.enabled = true;
+                    pilot.slot = Some(pad.0.lock().unwrap().slot);
+                    s.set_dry(false);
+                    pad.0.lock().unwrap().ly = bad;
+                    assert_eq!(
+                        build_channels(&s.shared, 4, false, true, &mut pilot),
+                        safe_channels(4)
+                    );
+                    assert!(!pilot.enabled && s.shared.controls.lock().unwrap().dry);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_module_is_asked_who_it_is_before_how_it_is_doing() {
+        let log = LogSink::new(&std::env::temp_dir());
+        let t = Instant::now();
+        let s = Duration::from_secs(1);
+        let mut talk = ModuleTalk::default();
+        assert_eq!(talk.question(t), Some(crsf::ASK_NAME));
+        assert_eq!(talk.question(t + s / 2), None, "once a second");
+        let status = crsf::Packet {
+            ftype: crsf::TYPE_ELRS_STATUS,
+            payload: vec![0xEA, 0xEE, 0, 0, 101, 1, 0],
+        };
+        talk.hear(&status, &log);
+        assert_eq!((talk.known, talk.flags), (false, Some(1)));
+        assert_eq!(talk.question(t + s), Some(crsf::ASK_NAME));
+        let name = crsf::Packet {
+            ftype: crsf::TYPE_DEVICE_INFO,
+            payload: b"\xEA\xEETX\0ELRS\0\0\0\0\0\x04\x01\0\x28\0".to_vec(),
+        };
+        talk.hear(&name, &log);
+        assert!(talk.known);
+        assert_eq!(talk.question(t + 2 * s), Some(crsf::ASK_STATUS));
+    }
+
+    #[test]
+    fn half_of_the_packets_lost_is_a_poor_link_however_recent_the_last_one() {
+        let sess = session();
+        let t = Instant::now();
+        let count = AtomicU64::new(1);
+        let ages = TelemetryAge {
+            flight_mode: Some((t, "ANGL".into())),
+            ..Default::default()
+        };
+        for (lq, quality) in [
+            (100, LinkQuality::Good),
+            (50, LinkQuality::Good),
+            (49, LinkQuality::Poor),
+            (12, LinkQuality::Poor),
+        ] {
+            let stats = crsf::LinkStats {
+                uplink_lq: lq,
+                ..Default::default()
+            };
+            publish_crsf(
+                &sess.shared,
+                &count,
+                &count,
+                t,
+                t,
+                Some(t),
+                (Some(stats), &ages),
+            );
+            let health = sess.shared.snapshot.lock().unwrap().link_health.unwrap();
+            assert_eq!(health.quality, quality, "{lq} %");
+        }
     }
 
     #[test]

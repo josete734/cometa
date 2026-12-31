@@ -189,7 +189,13 @@ impl CometaApp {
 
     /// Someone needs the pixels on this side.
     pub fn need_gpu_readback(&self) -> bool {
-        self.recorder.active() || self.settings.detect || self.stream.emit_phase().is_some()
+        self.recorder.active()
+            || self.settings.detect
+            || self.stream.emit_phase().is_some()
+            || self
+                .demo
+                .as_ref()
+                .is_some_and(|d| d.visual_open && d.free_brake_profile())
     }
 
     /// Once a turn: hands the camera to whoever can paint.

@@ -179,6 +179,9 @@ fn safety(app: &mut CometaApp) -> Value {
                 "reminder": p.full_for_two_days(),
                 "min_cell": p.min_cell_mv.map(|mv| f64::from(mv) / 1000.),
                 "health": text(p.health().label()),
+                "resistance": p.resistance().map(|(mohm, change)| json!({"mohm": mohm, "change": change})),
+                "runs": p.runs,
+                "measurements": p.measurements,
                 "tone": match p.health() {
                     BatteryHealth::Good => "ok",
                     BatteryHealth::Watch => "warn",
@@ -191,6 +194,7 @@ fn safety(app: &mut CometaApp) -> Value {
     json!({
         "no_gps": app.settings.allow_no_gps_flight,
         "batteries": batteries,
+        "battery_locked": app.battery_locked(),
         "demo": app.demo.is_some(),
     })
 }
@@ -224,6 +228,10 @@ fn video(app: &mut CometaApp) -> Value {
             (!app.video_live).then(|| text("Esperando señal de vídeo")),
         ),
     })
+}
+
+fn pack_practice(d: &DemoState) -> bool {
+    d.sim.profile() == SimProfile::MeteorElrs && !d.sim.workshop() && d.free_brake_profile()
 }
 
 fn simulator(app: &mut CometaApp) -> Value {
@@ -265,6 +273,7 @@ fn simulator(app: &mut CometaApp) -> Value {
         "crafts": crafts.iter().map(|(_, id, name)| json!({"id": id, "name": text(name)})).collect::<Vec<_>>(),
         "detail": text(detail),
         "workshop": app.demo_workshop,
+        "woodsCredit": cometa_core::demo_world::SCENE_CREDIT,
         "sound": app.demo_sound,
         "wind": !app.demo_workshop && demo.map_or(
             app.demo_wind[usize::from(craft == SimProfile::MeteorElrs)],
@@ -272,7 +281,12 @@ fn simulator(app: &mut CometaApp) -> Value {
         ),
         "attempt": demo.is_some_and(|d| d.challenge.active() || d.challenge.finished()),
         "meteor": demo.filter(|d| d.sim.profile() == SimProfile::MeteorElrs).map(|d| {
-            json!({"wind": d.sim.meteor_wind, "angle": d.sim.meteor_angle_curve})
+            let pack = pack_practice(d).then(|| {
+                let (volts, hover) = cometa_core::demo_sim::Sim::meteor_hover(d.meteor_charge);
+                json!({"charge":d.meteor_charge, "volts":volts, "hover":hover})
+            });
+            json!({"wind": d.sim.meteor_wind, "angle": d.sim.meteor_angle_curve,
+                   "soft": d.sim.meteor_soft_gas, "pack": pack})
         }),
         "camera": demo.filter(|d| d.sim.profile().is_whoop()).map(|d| {
             json!({"tilt": d.sim.whoop_cam_tilt(), "fov": d.sim.whoop_fov()})
@@ -337,6 +351,10 @@ fn battery(app: &mut CometaApp, name: &str, args: &Args) -> Result<(), String> {
         return Ok(());
     }
     let dir = cometa_core::cred::config_dir();
+    if app.battery_locked() {
+        app.toast(t("Desarma antes de cambiar la batería"), Tone::Warn);
+        return Ok(());
+    }
     // A failed disk write must not leave the UI claiming a mark was saved.
     let mut store = app.batteries.clone();
     match name {
@@ -373,6 +391,14 @@ fn battery(app: &mut CometaApp, name: &str, args: &Args) -> Result<(), String> {
                 store.active_id = Some(id.to_owned());
             }
         }
+        "battery.measure" => {
+            let id = args.str("id")?;
+            let pack = store.packs.iter_mut().find(|p| p.id == id).ok_or("id")?;
+            let mah = args.num("mah")?;
+            if mah.fract() != 0. || !pack.measure(mah as u32) {
+                return Err("mah".into());
+            }
+        }
         "battery.cycle" => {
             store.log_cycle(args.str("id")?, None);
         }
@@ -388,6 +414,10 @@ fn battery(app: &mut CometaApp, name: &str, args: &Args) -> Result<(), String> {
         );
     } else {
         app.batteries = store;
+        app.retry_battery_save = None;
+        if name == "battery.charge" {
+            app.power.forget(args.str("id")?);
+        }
     }
     Ok(())
 }
@@ -416,7 +446,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         }
         "profile.apply" | "profile.save" | "profile.delete" => profile(app, name, args)?,
         "battery.add" | "battery.use" | "battery.cycle" | "battery.remove" | "battery.charge"
-        | "battery.chemistry" => battery(app, name, args)?,
+        | "battery.chemistry" | "battery.measure" => battery(app, name, args)?,
         // Only ever takes the permission away: granting it is part of taking off.
         "safety.require_gps" => app.edit_settings(|s| s.allow_no_gps_flight = false),
         "safety.sound" => {
@@ -479,6 +509,48 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
                 }
             }
         }
+        "sim.pack" => {
+            let charge = args.num("to")?;
+            if !(50.0..=100.0).contains(&charge) || charge % 5. != 0. {
+                return Err("to".into());
+            }
+            if let Some(d) = app.demo.as_mut().filter(|d| pack_practice(d)) {
+                d.meteor_charge = charge as u8;
+            }
+        }
+        "sim.hoverStart" => {
+            let angle = |key: &str| -> Result<i8, String> {
+                let v = args.num(key)?;
+                if !(-20.0..=20.0).contains(&v) || v.fract() != 0. {
+                    return Err(key.into());
+                }
+                Ok(v as i8)
+            };
+            let (roll, pitch) = (angle("roll")?, angle("pitch")?);
+            let landed = args.bool("landed")?;
+            if app.menu_open && app.demo.as_ref().is_some_and(pack_practice) {
+                app.restart_demo(landed);
+                if let Some(d) = app.demo.as_mut() {
+                    d.sim.start_hover(roll, pitch);
+                }
+                app.show_cockpit();
+            }
+        }
+        "sim.packStart" => {
+            let landed = args.bool("landed")?;
+            if app.demo.as_ref().is_some_and(pack_practice) && app.menu_open {
+                app.restart_demo(landed);
+                app.show_cockpit();
+            }
+        }
+        "sim.soft" => {
+            let on = args.bool("on")?;
+            if let Some(demo) = &mut app.demo {
+                if !demo.sim.workshop() && !demo.challenge.active() && !demo.challenge.finished() {
+                    demo.sim.meteor_soft_gas = on;
+                }
+            }
+        }
         "sim.angle" => {
             let on = args.bool("on")?;
             if let Some(demo) = &mut app.demo {
@@ -519,6 +591,89 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn hover_exercise_starts_only_from_outdoor_manual_settings() {
+        let mut app = isolated_app();
+        let launch = |app: &mut CometaApp, roll: f64| {
+            command(
+                app,
+                "sim.hoverStart",
+                &Args::of(json!({"roll":roll,"pitch":4,"landed":false})),
+            )
+        };
+        launch(&mut app, -8.).unwrap();
+        assert!(app.demo.is_none());
+        app.toggle_demo();
+        app.set_demo_profile(SimProfile::MeteorElrs);
+        app.menu_open = false;
+        launch(&mut app, 8.).unwrap();
+        assert!(app.demo.as_ref().unwrap().sim.hover_reading().is_none());
+        app.menu_open = true;
+        assert!(launch(&mut app, 21.).is_err());
+        assert!(launch(&mut app, 0.5).is_err());
+        command(&mut app, "sim.pack", &Args::of(json!({"to":60}))).unwrap();
+        launch(&mut app, -8.).unwrap();
+        let sample = app.demo.as_ref().unwrap().sim.hover_reading().unwrap();
+        assert_eq!(sample.bias, [-0.8, 0.4]);
+        assert!(sample.gas > 30. && !sample.running);
+        assert_eq!(app.snapshot.batt.unwrap().soc, 60);
+        assert!(!app.menu_open && app.sticks_hold);
+        app.menu_open = true;
+        command(
+            &mut app,
+            "sim.hoverStart",
+            &Args::of(json!({"roll":8,"pitch":0,"landed":true})),
+        )
+        .unwrap();
+        let ground = app.demo.as_ref().unwrap().sim.hover_reading().unwrap();
+        assert!(ground.landed && ground.height_error == -3.);
+        app.restart_demo(false);
+        assert!(app.demo.as_ref().unwrap().sim.hover_reading().is_none());
+        app.change_workshop(true);
+        app.menu_open = true;
+        launch(&mut app, 0.).unwrap();
+        assert!(app.demo.as_ref().unwrap().sim.hover_reading().is_none());
+    }
+
+    #[test]
+    fn pack_selection_is_local_to_manual_practice_and_only_applied_on_restart() {
+        let mut app = isolated_app();
+        let select = Args::of(json!({"to": 75}));
+        let air = Args::of(json!({"landed":false}));
+        command(&mut app, "sim.packStart", &air).unwrap();
+        assert!(app.demo.is_none());
+        app.toggle_demo();
+        app.set_demo_profile(SimProfile::MeteorElrs);
+        app.menu_open = true;
+        for to in [0., 45., 52.5, 101.] {
+            assert!(command(&mut app, "sim.pack", &Args::of(json!({"to":to}))).is_err());
+        }
+        assert_eq!(simulator(&mut app)["meteor"]["pack"]["charge"], 100);
+        command(&mut app, "sim.pack", &select).unwrap();
+        let pack = simulator(&mut app)["meteor"]["pack"].clone();
+        assert_eq!(pack["charge"], 75);
+        assert_eq!(app.snapshot.batt.unwrap().soc, 100);
+        command(&mut app, "sim.packStart", &air).unwrap();
+        assert!(!app.menu_open && app.sticks_hold);
+        assert_eq!(app.snapshot.batt.unwrap().soc, 75);
+        let d = app.demo.as_ref().unwrap();
+        assert!(d.sim.airborne());
+        assert_eq!(d.sim.meteor_stick_percent(), pack["hover"].as_f64());
+        app.menu_open = true;
+        command(&mut app, "sim.packStart", &Args::of(json!({"landed":true}))).unwrap();
+        assert_eq!(app.snapshot.batt.unwrap().soc, 75);
+        assert_eq!(app.demo.as_ref().unwrap().sim.meteor_throttle(), Some(0));
+        app.change_workshop(true);
+        assert!(simulator(&mut app)["meteor"]["pack"].is_null());
+        assert_eq!(app.snapshot.batt.unwrap().soc, 100);
+        app.menu_open = true;
+        command(&mut app, "sim.packStart", &air).unwrap();
+        assert!(!app.demo.as_ref().unwrap().sim.airborne());
+        app.toggle_demo();
+        app.toggle_demo();
+        assert_eq!(app.demo.as_ref().unwrap().meteor_charge, 100);
+    }
+
+    #[test]
     fn a_crosswind_attempt_keeps_its_weather_until_returning_to_free_flight() {
         let mut app = isolated_app();
         let off = Args::of(json!({"on":false}));
@@ -547,6 +702,7 @@ mod tests {
             ),
             ("battery.chemistry", json!({"id":id, "chemistry":"lihv"})),
             ("battery.charge", json!({"id":id, "charge":"full"})),
+            ("battery.measure", json!({"id":id, "mah":400})),
             ("battery.use", json!({"id":app.batteries.packs[1].id})),
             ("battery.cycle", json!({"id":id})),
             ("battery.remove", json!({"id":id})),

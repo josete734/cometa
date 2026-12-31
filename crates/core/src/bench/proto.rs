@@ -218,7 +218,9 @@ pub fn status(d: &[u8]) -> Option<Status> {
     let _ex_or_gyro_cycle = r.u16()?;
     let extra = (r.u8()? & 0x0F) as usize;
     r.take(extra)?;
-    s.arming_flag_count = r.u8()?;
+    // Every Betaflight declares how many it has. Without them the reply says
+    // nothing, and an all-zero one would pass for disarmed and linked.
+    s.arming_flag_count = r.u8().filter(|n| (1..=32).contains(n))?;
     s.arming_flags = r.u32()?;
     s.reboot_required = r.u8().is_some_and(|c| c & 1 != 0);
     s.cpu_temp_c = r.u16();
@@ -362,6 +364,12 @@ pub fn analog(d: &[u8]) -> Option<Analog> {
     })
 }
 
+/// What the board thinks of the battery (`battery.h`). 3 is "not there".
+pub const BATTERY_OK: u8 = 0;
+pub const BATTERY_CRITICAL: u8 = 2;
+pub const BATTERY_NOT_PRESENT: u8 = 3;
+pub const BATTERY_INIT: u8 = 4;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct BatteryState {
     /// 0 = no hay batería.
@@ -401,6 +409,21 @@ pub struct BatteryConfig {
     pub max_cell_cv: u16,
     pub warning_cell_cv: u16,
     pub capacity_mah: u16,
+    /// What measures each (`voltage.h` and `current.h`): 0 is nothing.
+    pub voltage_source: u8,
+    pub current_source: u8,
+}
+
+impl BatteryConfig {
+    /// Without a meter it says 0 V, whatever is plugged in.
+    pub fn measures_voltage(&self) -> bool {
+        self.voltage_source != 0
+    }
+
+    /// The virtual meter (2) works the current out from the throttle.
+    pub fn measures_current(&self) -> bool {
+        !matches!(self.current_source, 0 | 2)
+    }
 }
 
 /// `MSP_BATTERY_CONFIG` (`msp.c:898-908`): tres `u8` legados en 0,1 V y,
@@ -409,13 +432,15 @@ pub fn battery_config(d: &[u8]) -> Option<BatteryConfig> {
     let mut r = Rd(d);
     let legacy = [r.u8()?, r.u8()?, r.u8()?];
     let capacity_mah = r.u16()?;
-    let _sources = (r.u8()?, r.u8()?);
+    let (voltage_source, current_source) = (r.u8()?, r.u8()?);
     let [min, max, warn] = legacy.map(|v| v as u16 * 10);
     Some(BatteryConfig {
         min_cell_cv: r.u16().unwrap_or(min),
         max_cell_cv: r.u16().unwrap_or(max),
         warning_cell_cv: r.u16().unwrap_or(warn),
         capacity_mah,
+        voltage_source,
+        current_source,
     })
 }
 
@@ -514,6 +539,11 @@ pub fn dataflash_read_reply(d: &[u8]) -> Option<DataflashChunk> {
     let address = r.u32()?;
     let len = r.u16()? as usize;
     let compress = r.u8()?;
+    // Betaflight pads only legacy replies. A v2 read declares its exact
+    // payload length (serializeDataflashReadReply, msp.c).
+    if d.len() != 7 + len {
+        return None;
+    }
     let data = r.take(len)?.to_vec();
     Some(DataflashChunk {
         address,
@@ -927,6 +957,16 @@ mod tests {
     }
 
     #[test]
+    fn battery_config_says_what_measures_it() {
+        let mut d = vec![33, 44, 35, 0x2C, 0x01, 1, 2];
+        let old = battery_config(&d).unwrap();
+        assert!(old.measures_voltage() && !old.measures_current());
+        assert_eq!((old.min_cell_cv, old.capacity_mah), (330, 300));
+        d.extend([0x4A, 0x01, 0xB8, 0x01, 0x59, 0x01]);
+        assert_eq!(battery_config(&d).unwrap().warning_cell_cv, 345);
+    }
+
+    #[test]
     fn flash_summary_of_the_backup() {
         // W25Q128: 16 MiB, 1 269 760 B usados (cli-flash_info.txt).
         let mut d = vec![3];
@@ -1074,6 +1114,8 @@ mod tests {
         assert_eq!(chunk.data, b"H Pro");
         // Truncado antes de completar los 5 bytes declarados -> None.
         assert!(dataflash_read_reply(&reply[..reply.len() - 1]).is_none());
+        reply.push(0);
+        assert!(dataflash_read_reply(&reply).is_none());
     }
 
     #[test]
@@ -1092,19 +1134,24 @@ mod tests {
             }
             attitude(&d).unwrap()
         };
+        // A pose is held for the readings it takes to believe it.
+        let hold = |t: &mut AxisTest, at| (0..16).for_each(|_| t.update(at, 0.04));
         let mut t = AxisTest::default();
         t.start(msp(0, 0, 0));
-        t.update(msp(250, 0, 0), 0.1);
-        t.update(msp(0, 0, 0), 0.1);
-        t.update(msp(-250, 0, 0), 0.1);
+        hold(&mut t, msp(0, 0, 0));
+        hold(&mut t, msp(250, 0, 0));
+        hold(&mut t, msp(0, 0, 0));
+        hold(&mut t, msp(-250, 0, 0));
         assert_eq!(t.phase, AxisTestPhase::Running(AxisStep::PitchUp));
         // Nose raised 25 deg: BF reports -250.
         let up = msp(0, -250, 0);
         assert_eq!(up.pitch_deg, 25.0);
-        t.update(up, 0.1);
+        hold(&mut t, msp(0, 0, 0));
+        hold(&mut t, up);
         assert_eq!(t.outcomes[2], AxisStepOutcome::Pass);
         // Nose lowered 25 deg: BF reports +250.
-        t.update(msp(0, 250, 0), 0.1);
+        hold(&mut t, msp(0, 0, 0));
+        hold(&mut t, msp(0, 250, 0));
         assert_eq!(t.outcomes[3], AxisStepOutcome::Pass);
     }
 }

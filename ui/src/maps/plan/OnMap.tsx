@@ -6,6 +6,7 @@ import { t } from '../../lib/t'
 import { useMap, useMapValue } from '../../map/MapView'
 import { Pin } from '../../map/Pin'
 import { around } from '../../map/route'
+import { Flyby } from '../Flyby'
 import { goTo } from '../mode'
 import { Dialogs } from './Dialogs'
 import { area, center, hover, profile, route, usePlanData, view } from './state'
@@ -74,7 +75,7 @@ export default function OnMap() {
           </span>
         </div>
       ) : (
-        <div class="absolute top-4 left-4 flex flex-col gap-2">
+        <div class="absolute top-4 left-4 flex flex-col items-start gap-2">
           <Button
             icon="map-pin"
             label={t('Poner un punto en el centro del mapa')}
@@ -89,6 +90,7 @@ export default function OnMap() {
             disabled={!points.length}
             onClick={() => goTo({ bounds: around(places()) })}
           />
+          {plan && <Flyby plan={plan} />}
         </div>
       )}
       {plan && <Dialogs plan={plan} />}

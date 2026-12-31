@@ -20,18 +20,38 @@ const SCREENS = [
   'flying,observer',
   'flying,observer,viewer',
   'flying,observer,meteor',
+  'sim,meteor,flow',
+  'sim,meteor,flow,collecting',
+  'sim,meteor,flow,repeated',
   'flying,paused',
   'flying,paused,workshop,observer',
+  'workshop,crossing,offer',
+  'workshop,crossing',
+  'workshop,crossing,viewer',
+  'workshop,crossing,paused',
+  'workshop,crossing,failed',
+  'workshop,crossing,done',
+  'workshop,crossing,retry',
+  'workshop,crossing,done,ghost',
+  'workshop,crossing,failed,ghost',
+  'workshop,crossing,paused,ghost',
   'flying,orbit',
   'flying,orbit,viewer',
   'flying,orbit,paused',
   'flying,orbit,debrief',
+  'flying,orbit,debrief,ghost',
+  'flying,orbit,debrief,newbest',
+  'flying,orbit,paused,ghost',
+  'flying,orbit,debrief,rehearsal,ghost',
   'flying,clip',
   'flying,lesson',
   'flying,drill',
   'flying,crashed',
   'flying,route,zone,hold',
+  'flying,gusts',
   'whoop',
+  'whoop,hot',
+  'whoop,lost',
   'whoop,novideo',
   'neo,novideo',
   'mav,maps',
@@ -45,6 +65,36 @@ const SCREENS = [
   'off&page=connect',
   'ground&page=maps',
   'ground,maps&page=maps',
+  'off,maps&page=maps',
+  'off,maps,plan&page=maps',
+  'off,maps,here&page=maps',
+  'off,maps,flyby&page=maps',
+  'off,maps,flyby,saver&page=maps',
+  'off,maps,flyby,saver,urban&page=maps',
+  'off,maps,flyby,saver,urban,sticks&page=maps',
+  'off,maps,flyby,controller&page=maps',
+  'off,maps,flyby,thumbs&page=maps',
+  'off,maps,flyby,orbit&page=maps',
+  'off,maps,flyby,sweep&page=maps',
+  'off,maps,flyby,orbit,stops&page=maps',
+  'off,maps,flyby,sweep,stops,practise&page=maps',
+  'off,maps,plan,flyby&page=maps',
+  'off,maps,plan,circuit,none,flyby&page=maps',
+  'off,maps,plan,circuit,none,flyby,practise&page=maps',
+  'off,maps,plan,circuit,none,flyby,practise,thumbs&page=maps',
+  'off,maps,plan,circuit,none,flyby,practise,pausecourse&page=maps',
+  'off,maps,plan,gaps,flyby&page=maps',
+  'off,maps,nodata,flyby&page=maps',
+  'off&page=connect&family=sim',
+  'off,benchlesson&page=connect&family=sim',
+  'off,benchlesson,wrong&page=connect&family=sim',
+  'off,blackbox&page=connect&family=sim',
+  'off,blackbox,example&page=connect&family=sim',
+  'off,simcut&page=connect&family=sim',
+  'off,simcut,blackbox&page=connect&family=sim',
+  'off,simerror&page=connect&family=sim',
+  'off,simfailed&page=connect&family=sim',
+  'off,simcut,simfailed&page=connect&family=sim',
   'maps,here,long,traffic,many&page=maps',
   'nosaved,noplace,nodata,here&page=maps',
   'maps,reading&page=maps',
@@ -52,6 +102,10 @@ const SCREENS = [
   'maps,download,downloading&page=maps',
   'maps,download,failed,nofit&page=maps',
   'maps,download,route&page=maps',
+  'off,maps,download,centered&page=maps',
+  'off,maps,download,centered,done,flyby&page=maps',
+  'off,maps,download,centered,lidar&page=maps',
+  'off,maps,lidar,flyby&page=maps',
   'maps,plan&page=maps',
   'maps,plan,empty&page=maps',
   'maps,plan,plans&page=maps',
@@ -83,6 +137,8 @@ const SCREENS = [
   'ground,thousands&page=flights',
   'ground,recording,journaloff,recovering&page=flights',
   'ground,open,novideo&page=flights',
+  'ground,open,mixed&page=flights',
+  'ground,open,mixed,table&page=flights',
   'ground,open,nogps&page=flights',
   'ground,open,blank&page=flights',
   'ground,failed&page=flights',
@@ -147,6 +203,7 @@ const SCREENS = [
   'linked,elrs&page=settings&at=flight',
   'linked,elrs&page=settings&at=video',
   'linked,elrs&page=settings&at=safety',
+  'flying,elrs&page=settings&at=safety',
   'linked,mav&page=settings&at=flight',
   'linked,mav&page=settings&at=safety',
   'ground,quiet&page=settings&at=video',
@@ -167,11 +224,17 @@ const SCREENS = [
   'flying,maps,offline&page=autopilot',
   'flying,maps,astray&page=autopilot',
   'flying,maps,search&page=autopilot',
+  'flying,maps,search,windtrial&page=autopilot',
+  'flying,maps,search,windtrial,lag,fullcell&page=autopilot',
+  'flying,maps,incidents&page=autopilot',
+  'flying,maps,incidents,result&page=autopilot',
+  'flying,maps,search,incidents,result&page=autopilot',
   'flying,maps,search,warning&page=autopilot',
   'flying,maps,shape&page=autopilot',
   'flying,maps,draw&page=autopilot',
   'flying,maps,bad&page=autopilot',
   'flying,maps,watch&page=autopilot',
+  'flying,maps,circle&page=autopilot',
   'flying,maps,drill,kept&page=autopilot',
   'flying,maps,blocked&page=autopilot',
   'flying,maps,connected&page=autopilot',
@@ -179,12 +242,29 @@ const SCREENS = [
   'flying,maps,review&page=autopilot',
   'flying,maps,review,search&page=autopilot',
   'flying,maps,review,watch&page=autopilot',
+  'flying,maps,review,circle&page=autopilot',
+  'flying,maps,review,circle,halfway&page=autopilot',
+  'flying,maps,review,circle,noscene&page=autopilot',
+  'flying,maps,review,search,halfway&page=autopilot',
   'flying,maps,review,refloss&page=autopilot',
+  'flying,maps,review,trial&page=autopilot',
+  'flying,maps,offline,windtrial&page=autopilot',
   'ground,live&page=connect&family=usb',
   'ground,live,axes&page=connect&family=usb&tab=axes',
+  'ground,live,centering&page=connect&family=usb&tab=axes',
+  'ground,live,headinghome&page=connect&family=usb&tab=axes',
+  'ground,live,holding&page=connect&family=usb&tab=axes',
+  'ground,live,axespass&page=connect&family=usb&tab=axes',
+  'ground,live,armed&page=connect&family=usb&tab=axes',
+  'ground,live,noarmstate&page=connect&family=usb&tab=axes',
+  'ground,live,tilted&page=connect&family=usb&tab=axes',
   'ground,live,moved&page=connect&family=usb&tab=axes',
   'ground,live,axesdone&page=connect&family=usb&tab=axes',
   'ground,live&page=connect&family=usb&tab=rc',
+  'ground,live,alerts&page=connect&family=usb&tab=rc',
+  'ground,live,noarmstate&page=connect&family=usb&tab=rc',
+  'ground,live,failsafe&page=connect&family=usb&tab=failsafe',
+  'ground,live,unsure&page=connect&family=usb&tab=failsafe',
   'ground,live,nolink&page=connect&family=usb&tab=failsafe',
   'ground,live,passed&page=connect&family=usb&tab=failsafe',
   'ground,live,failed&page=connect&family=usb&tab=failsafe',
@@ -236,7 +316,14 @@ const asked = process.argv.slice(2).filter((text) => !isSize(text))
 const screens = asked.some((text) => text.includes('page='))
   ? asked
   : SCREENS.filter((screen) => screen.includes(asked[0] ?? ''))
-const server = await createServer({ logLevel: 'error', server: { port: 0 } })
+// Screens are fixtures. Never inherit a development proxy to a live cockpit or
+// reload the page part way through a language sweep.
+delete process.env.COMETA_UI
+const server = await createServer({
+  logLevel: 'error',
+  server: { port: 0, host: '127.0.0.1', hmr: false, watch: null },
+})
+if (server.config.server.proxy) throw new Error('Screens require an isolated mock server')
 await server.listen()
 const base = server.resolvedUrls.local[0]
 const chrome = await openChrome()
@@ -249,6 +336,145 @@ async function look(screen, size) {
   try {
     await page.ask('Page.navigate', { url: `${base}?mock=${screen}` })
     await page.run(READY)
+    if (screen.includes(',simcut') || screen.includes(',simfailed') || screen.includes(',simerror')) {
+      if (
+        !(await page.run(
+          "!!document.querySelector('[data-blackbox-open]') && !document.querySelector('[data-bench-lesson]')",
+        ))
+      )
+        throw new Error('The local log reader should be available without training controls')
+    }
+    if (screen.includes(',flow')) {
+      const reading = await page.run("document.querySelector('[data-motion-progress]')?.textContent")
+      const expected = screen.includes(',collecting') ? '175/400' : '400/400'
+      const empty = ['repeated', 'lost', 'nocues'].some((state) => screen.includes(`,${state}`))
+      if (empty ? reading !== '' : !reading?.includes(expected))
+        throw new Error('Unexpected image evidence in the motion panel')
+    }
+    if (screen.includes(',mixed,table')) {
+      await page.run('document.querySelector("[data-flight-values]").click()')
+      await page.run(READY)
+      if (!(await page.run(`document.querySelector('dialog[open]')?.innerText.includes('sobre despegue')`)))
+        throw new Error('Missing altitude reference in the flight table')
+    }
+    if (screen.includes(',blackbox')) {
+      await page.run('document.querySelector("[data-blackbox-open]").click()')
+      await page.run(READY)
+      if (screen.includes(',example')) {
+        await page.run('document.querySelector("[data-log-example]").click()')
+        await page.run(READY)
+        await page.run('document.querySelector("[data-log-align]").click()')
+        await page.run(READY)
+        if (!(await page.run('document.querySelector("[data-log-offset]")?.dataset.logOffset === "150"')))
+          throw new Error('The delayed sensor reference did not align')
+      }
+    }
+    if (screen.includes(',incidents')) {
+      await page.run('document.querySelector("[data-incident-lab]").click()')
+      await page.run(READY)
+      if (screen.includes(',result')) {
+        await page.run(`document.querySelector('[data-incident="delay"] [role=switch]').click()`)
+        await page.run('document.querySelector("[data-incident-run]").click()')
+        await page.run(READY)
+        if (!(await page.run('!!document.querySelector("[data-incident-result]")')))
+          throw new Error('The incident comparison did not open')
+      }
+    }
+    if (screen.includes(',benchlesson')) {
+      await page.run('document.querySelector("[data-bench-lesson]").click()')
+      await page.run(READY)
+      if (screen.includes(',wrong')) {
+        await page.run(`document.querySelector('[data-bench-answer="failed"]').click()`)
+        await page.run(READY)
+        if (!(await page.run(`!!document.querySelector('[data-bench-verdict="passed"]')`)))
+          throw new Error('Missing bench explanation')
+      }
+    }
+    if (screen.includes(',ghost') || screen.includes(',newbest')) {
+      await page.run('document.querySelector("[data-challenge-review]").click()')
+      await page.run(READY)
+      const visible = await page.run('!!document.querySelector("dialog[open] [data-prior-path]")')
+      if (visible === screen.includes(',rehearsal')) throw new Error(`Unexpected comparison in ${screen}`)
+    }
+    if (screen.includes(',windtrial')) {
+      await page.run('document.querySelector("[data-wind-trial]").click()')
+      await page.run(READY)
+      if (!(await page.run('!!document.querySelector("dialog[open] [data-wind-plot]")')))
+        throw new Error('The wind comparison did not open')
+      if (screen.includes(',lag')) {
+        await page.run('document.querySelector(\'[data-wind-delay="400"]\').click()')
+        await page.run(READY)
+        if (!(await page.run('document.querySelector("dialog[open] table").textContent.includes("+400 ms")')))
+          throw new Error('The control delay comparison did not open')
+      }
+    }
+    if (screen.includes(',noscene')) {
+      await page.run('document.querySelector("[data-replay-view] label:last-of-type").click()')
+      await page.run(READY)
+      if (!(await page.run(`!!document.querySelector('[data-replay-view="map"] [role="status"]')`)))
+        throw new Error('Review did not fall back to the map')
+    }
+    if (screen.includes(',flyby')) {
+      await page.run('document.querySelector("[data-flyby]").click()')
+      await page.run(READY)
+      if (!(await page.run('!!document.querySelector("dialog[open]")')))
+        throw new Error('The local map viewer did not open')
+      if (screen.includes(',urban')) {
+        await page.run('document.querySelector("[data-urban-enter]").click()')
+        await page.run(READY)
+        if (!(await page.run('!!document.querySelector("[data-urban-start]")')))
+          throw new Error('City exercise did not reach the start')
+        if (screen.includes(',sticks')) {
+          await page.run('document.querySelector("[data-urban-start]").click()')
+          await page.run('document.querySelector("[data-urban-touch]").click()')
+          await page.run(READY)
+          if ((await page.run('document.querySelectorAll("[data-camera-pad]").length')) !== 2)
+            throw new Error('Missing city exercise sticks')
+        }
+      }
+      for (const move of ['orbit', 'sweep']) {
+        if (!screen.includes(`,${move}`)) continue
+        await page.run(`document.querySelector('[data-move=${move}]').click()`)
+        await page.run(READY)
+        if (!(await page.run(`document.querySelector('[data-move=${move}]').ariaPressed === "true"`)))
+          throw new Error('The camera movement did not open')
+      }
+      if (screen.includes(',circuit') || screen.includes(',stops')) {
+        await page.run('document.querySelector("[data-practice-open]").click()')
+        await page.run(READY)
+        if (screen.includes(',practise')) {
+          // Without a graphics card every frame is late, and the exercise would pause by itself.
+          await page.run(`(() => {
+            const next = requestAnimationFrame
+            let now = performance.now()
+            window.requestAnimationFrame = (draw) => next(() => draw((now += 16)))
+          })()`)
+          await page.run('document.querySelector("[data-practice-resume]").click()')
+          await page.run(READY)
+          if (screen.includes(',pausecourse')) {
+            await page.run('document.querySelector("[data-practice-pause]").click()')
+            await page.run(READY)
+          }
+        }
+      }
+      if (screen.includes(',controller')) {
+        await page.run(`(async () => {
+          const { setSlice } = await import('/src/bridge/client.ts')
+          const sample = () => setSlice('cameraPad', { slot: 1, generation: 1, at: Date.now(), sticks: [0.6,0,0,0] })
+          sample()
+          setInterval(sample, 50)
+        })()`)
+        await page.run(READY)
+        await page.run('document.querySelector("[data-camera-controller]").click()')
+        await page.run(READY)
+      }
+      if (screen.includes(',thumbs')) {
+        await page.run('document.querySelector("[data-camera-touch]").click()')
+        await page.run(READY)
+        if ((await page.run('document.querySelectorAll("[data-camera-pad]").length')) !== 2)
+          throw new Error('The touch pads did not open')
+      }
+    }
     for (const lang of LANGUAGES) {
       await page.run(`inLanguage('${lang}')`)
       for (const problem of [...page.problems.splice(0), ...(await page.run(PROBE))]) {

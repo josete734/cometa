@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks'
 import relief from '../assets/relief.svg'
 import Bench from '../bench/Bench'
+import { BenchLesson } from '../bench/BenchLesson'
+import { Blackbox } from '../bench/Blackbox'
 import { StickTest } from '../bench/StickTest'
 import { ask, slice, useSlice } from '../bridge/client'
 import { Challenges } from '../cockpit/Challenges'
@@ -11,6 +13,8 @@ import { Leave } from '../kit/Leave'
 import { Note, TEXT } from '../kit/layout'
 import { cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
+import { mode } from '../maps/mode'
+import { PadWarning } from '../settings/PadWarning'
 import DRONES from './drones.json'
 import { Steps } from './Steps'
 import type { Connect, Family, Grabber } from './types'
@@ -135,28 +139,54 @@ function Fpv({ fpv, video }: Connect) {
 }
 
 /** Only on the ground, with the telemetry alive: the curve belongs to this connection. */
-function Angle({ on, level }: { on: boolean; level: Connect['fpv']['level'] }) {
+function PilotResponse({ angle, soft, level, reach }: Connect['fpv']) {
   return (
     <div class="grid gap-1 border-line border-t pt-3">
+      {soft != null && (
+        <Pick
+          label={t('Gas suave')}
+          detail={t(
+            'Sube y baja el gas por igual. A fondo cambia 20 puntos por segundo. Al soltar, el gas queda fijo. La altura es manual.',
+          )}
+          row
+        >
+          <Switch label={t('Gas suave')} on={soft} onChange={(soft) => ask('connect.fpv', { soft })} />
+        </Pick>
+      )}
       <Pick
         label={t('Respuesta progresiva en ANGLE')}
-        detail={t(
-          'Suave en el centro y completa al final. Solo en esta conexión; no cambia el gas ni el giro.',
-        )}
+        detail={t('Esta curva puede aumentar la respuesta al final del recorrido. No activa el autonivel.')}
         row
       >
         <Switch
           label={t('Respuesta progresiva en ANGLE')}
-          on={on}
+          on={angle === true}
           onChange={(angle) => ask('connect.fpv', { angle })}
         />
       </Pick>
+      {reach && reach[1] > reach[0] + 0.05 && (
+        <p class="text-paper-2 text-sm tabular-nums">
+          {t(
+            'Mando máximo de alabeo y cabeceo. Normal ~ %, progresivo ~ %.',
+            figure(reach[0], 1),
+            figure(reach[1], 1),
+          )}
+        </p>
+      )}
+      <p class="text-paper-2 text-sm">
+        {t('ANGLE nivela el dron al soltar las palancas. Puede seguir desplazándose.')}
+      </p>
       {level && (
         <p class="text-paper-2 text-sm tabular-nums">
           {t(
             'En una mesa nivelada, los dos se acercan a 0°: alabeo ~, cabeceo ~.',
             ...level.map((angle) => `${figure(angle, 1)}°`),
           )}
+        </p>
+      )}
+      {level?.some((value) => Math.abs(value) >= 1) && (
+        <p class="text-amber text-sm">
+          {t('Antes de volar, comprueba el nivel en el banco USB sin hélices.')}
         </p>
       )}
     </div>
@@ -403,6 +433,7 @@ export default function ConnectPage() {
             </div>
             <Leave />
           </header>
+          {!live && !busy && <PadWarning />}
           {connect.problem && (
             <Note tone={connect.problem.tone} title={connect.problem.title}>
               {connect.problem.detail}
@@ -431,7 +462,12 @@ export default function ConnectPage() {
             {connect.offers.length > 0 && (
               <div class="flex flex-wrap gap-2">
                 {connect.offers.map((offer) => (
-                  <Button key={offer.does} onClick={() => ask(offer.does)}>
+                  <Button
+                    key={offer.does}
+                    data-connect-offer={offer.does}
+                    class="h-auto! min-h-11 max-w-full whitespace-normal! py-2"
+                    onClick={() => ask(offer.does)}
+                  >
                     {offer.label}
                   </Button>
                 ))}
@@ -440,15 +476,34 @@ export default function ConnectPage() {
           </div>
           {connect.steps.length > 0 && <Steps steps={connect.steps} />}
           {playground && (
-            <>
+            <div class="grid gap-3">
               <Challenges disabled={!live && !go?.can} />
+              {!live && (
+                <div class="grid grid-cols-2 gap-2 [&>button]:h-auto! [&>button]:min-h-12 [&>button]:gap-2 [&>button]:whitespace-normal! [&>button]:px-2! [&>button]:py-1.5 [&>button]:text-sm">
+                  {go?.can && !connect.offers.some((offer) => offer.does === 'connect.dismiss') && (
+                    <>
+                      <Button
+                        icon="map"
+                        onClick={() => {
+                          mode.value = 'explore'
+                          ask('page', { to: 'maps' })
+                        }}
+                      >
+                        {t('Sobrevolar un mapa')}
+                      </Button>
+                      <BenchLesson />
+                    </>
+                  )}
+                  <Blackbox />
+                </div>
+              )}
               <Sim {...connect} />
-            </>
+            </div>
           )}
           {!live && !busy && Options && <Options {...connect} />}
           {fpv.angle != null && (
             <div>
-              <Angle on={fpv.angle} level={fpv.level} />
+              <PilotResponse {...fpv} />
               <DryRun />
             </div>
           )}
@@ -485,7 +540,7 @@ export default function ConnectPage() {
               )}
               <span class="min-w-0">
                 <span class="block truncate font-semibold">{t(family.name)}</span>
-                <span class="block truncate text-paper-2 text-sm compact:text-xs tight:whitespace-normal tight:text-balance">
+                <span class="block break-words text-paper-2 text-sm compact:text-xs tight:text-balance">
                   {t(family.how)}
                 </span>
               </span>

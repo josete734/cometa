@@ -20,6 +20,13 @@ fn main() {
     let mut files: Vec<_> = std::fs::read_dir(assets.join("ui"))
         .expect("recursos de la interfaz: ejecuta `pnpm build` en ui/")
         .map(|entry| entry.expect("recurso").path())
+        .inspect(|path| {
+            assert!(
+                path.is_file(),
+                "UI bundles must be flat: {}",
+                path.display()
+            )
+        })
         // The licences are text for the About page, not something the page loads.
         .filter(|path| path.extension().is_some_and(|ext| ext != "md"))
         .map(|path| {
@@ -33,7 +40,13 @@ fn main() {
     files.sort();
     let mut table = String::from("pub(super) static EMBEDDED: &[(&str, &[u8])] = &[\n");
     for (name, path) in files {
-        writeln!(table, "    ({name:?}, include_bytes!({path:?})),").expect("tabla");
+        // A shared Cargo cache may outlive an extracted source tree.
+        // Resolve paths in the crate being compiled, never in the old checkout.
+        let relative = path.strip_prefix(&assets).expect("asset path");
+        writeln!(
+            table,
+            r#"    ({name:?}, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/", {relative:?}))),"#
+        ).expect("tabla");
     }
     table.push_str("];\n");
     let out = std::env::var("OUT_DIR").expect("cargo");

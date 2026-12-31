@@ -5,7 +5,7 @@ import { has } from './words'
 
 /**
  * What this page would receive from the core. Words for `?mock=`: `nodata`, `reading`, `thousands`,
- * `recording`, `journaloff`, `open`, `novideo`, `nogps`, `blank`, `failed`, `opening`, `report`.
+ * `recording`, `journaloff`, `open`, `novideo`, `nogps`, `blank`, `voltage`, `failed`, `opening`, `report`.
  */
 const json = (value: unknown) => `data:application/json,${encodeURIComponent(JSON.stringify(value))}`
 
@@ -68,18 +68,20 @@ const samples: Sample[] = Array.from({ length: LENGTH + 1 }, (_, s) => {
   const alt = Math.max(0, Math.sin(Math.PI * x) * 26 + 5 * Math.sin(x * 14) * x)
   return [
     s,
-    stale || hole ? null : Math.round(alt * 10) / 10,
-    stale || hole ? null : Math.round((3 + 2.4 * Math.sin(s / 11)) * 10) / 10,
+    has('voltage') || stale || hole ? null : Math.round(alt * 10) / 10,
+    has('voltage') || stale || hole ? null : Math.round((3 + 2.4 * Math.sin(s / 11)) * 10) / 10,
     stale || hole ? null : Math.round(96 - x * 41),
     stale ? 1400 + s : Math.round(18 + 9 * Math.abs(Math.sin(s / 7))),
     gps ? Math.round(x * 640) : null,
     gps && !hole ? HOME[1] + 0.0016 * Math.sin(x * Math.PI * 2) : null,
     gps && !hole ? HOME[0] + 0.0022 * Math.sin(x * Math.PI) + 0.0009 * Math.sin(x * 9) * x : null,
     null,
+    has('voltage') && !stale && !hole ? (s === 132 ? 3.14 : 4.2 - x * 0.7) : null,
   ]
 }).filter((r) => !((r[0] as number) > 150 && (r[0] as number) < 172)) as Sample[]
 
 const video = !has('novideo') && !has('blank')
+const datum = (at: number) => (at < 65 ? 'sobre despegue' : 'MSL')
 
 const data: Data = {
   name: has('failed') ? 'vuelo.csv' : null,
@@ -87,26 +89,29 @@ const data: Data = {
   source: 'DJI Neo',
   length: LENGTH,
   distance: has('nogps') || has('blank') ? null : 640,
-  alt: 27.4,
-  speed: 5.4,
+  alt: has('voltage') || has('mixed') ? null : 27.4,
+  altitudeRefs: has('mixed') ? samples.map((row) => (row[1] == null ? null : datum(row[0]))) : null,
+  speed: has('voltage') ? null : 5.4,
   battery: 55,
   samples: samples.length,
   skipped: has('report') ? 3 : 0,
   every: 1,
   rows: samples,
   cuts: [samples.findIndex((r) => (r[0] as number) >= 172)],
-  trace: Array.from({ length: 320 }, (_, i) => {
-    const s = (i / 319) * LENGTH
-    const found = samples.find((r) => (r[0] as number) >= s)
-    return s > 150 && s < 172 ? null : (found?.[1] ?? null)
-  }),
+  trace: has('mixed')
+    ? []
+    : Array.from({ length: 320 }, (_, i) => {
+        const s = (i / 319) * LENGTH
+        const found = samples.find((r) => (r[0] as number) >= s)
+        return s > 150 && s < 172 ? null : (found?.[1] ?? null)
+      }),
   events: has('blank')
     ? []
     : [
         { kind: 'no_video', from: 0, to: 6, at: 0 },
         { kind: 'stale_telemetry', from: 91, to: 97, at: 91 },
         { kind: 'recorder_drop', from: 118, to: 118, at: 118 },
-        { kind: 'no_telemetry', from: 150, to: 172, at: 161 },
+        { kind: 'no_telemetry', from: 150, to: 172, at: 161, includeStart: false, includeEnd: false },
       ],
   truncated: false,
   unreadable: 0,
@@ -159,6 +164,7 @@ function instant(at: number): Film {
     at,
     length: LENGTH,
     playing: false,
+    repeat: null,
     speed: 1,
     video: !video ? 'absent' : at < 6 ? 'gap' : has('flying') ? 'flying' : has('broken') ? 'error' : 'shown',
     why: has('broken') ? 'No se puede leer esta grabación' : null,
@@ -171,6 +177,7 @@ function instant(at: number): Film {
         ? null
         : {
             alt: found[1],
+            datum: has('mixed') && found[1] != null ? datum(found[0]) : null,
             speed: found[2],
             battery: found[3],
             sats: found[1] == null ? null : 14,
@@ -188,9 +195,21 @@ function show(change: Partial<Film>) {
   setSlice('film', film)
 }
 function go(at: number, keep = false) {
+  let repeat = film.repeat
+  if (repeat) {
+    const [a, b] = repeat
+    if (keep && at >= b) at = a + ((at - a) % (b - a))
+    if (at < a || at >= b) repeat = null
+  }
   const to = Math.min(LENGTH, Math.max(0, at))
-  show({ ...instant(to), speed: film.speed, hud: film.hud, playing: keep && film.playing })
-  if (!keep) clearInterval(playing)
+  show({
+    ...instant(to),
+    repeat,
+    speed: film.speed,
+    hud: film.hud,
+    playing: keep && film.playing && to < LENGTH,
+  })
+  if (!film.playing) clearInterval(playing)
 }
 
 export const slices = { flights, review, film } satisfies Partial<Slices>
@@ -203,6 +222,13 @@ export function answer(name: string, args: Record<string, unknown>): unknown {
     flights.journal = { ...flights.journal, on: args.on as boolean }
     setSlice('flights', { ...flights })
   }
+  if (name === 'film.loop') {
+    const from = args.from as number
+    go(from)
+    show({ repeat: [from, args.to as number] })
+    answer('film.play', { on: true })
+  }
+  if (name === 'film.unloop') show({ repeat: null })
   if (name === 'film.seek') go(args.to as number)
   if (name === 'film.step') go(film.at + (args.by as number))
   if (name === 'film.event') go(data.events[args.n as number]?.at ?? film.at)
@@ -210,6 +236,7 @@ export function answer(name: string, args: Record<string, unknown>): unknown {
   if (name === 'film.hud') show({ hud: args.on as boolean })
   if (name === 'film.play') {
     clearInterval(playing)
+    if (args.on && film.at >= LENGTH) go(0)
     show({ playing: args.on as boolean })
     if (args.on) playing = setInterval(() => go(film.at + 0.2 * film.speed, true), 200)
   }

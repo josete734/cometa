@@ -1,7 +1,7 @@
 import type { Tone } from '../bridge/types'
 import type { Place } from '../map/MapView'
 
-export type Task = 'follow' | 'watch' | 'search' | 'drill'
+export type Task = 'follow' | 'watch' | 'search' | 'orbit' | 'drill'
 
 export interface Fact {
   label: string
@@ -30,6 +30,14 @@ export interface Area {
   handles: { edge: 'width' | 'depth' | 'corner'; at: Place }[]
 }
 
+export interface Orbit {
+  /** Metres from the drone to the point it goes round. */
+  radius: number
+  radii: number[]
+  /** Seen from above, as on the map. */
+  clockwise: boolean
+}
+
 export interface Draft {
   grid: [Place, Place][]
   vertices: Place[]
@@ -50,9 +58,15 @@ export interface Plan extends Scene {
   /** From here it hits something; from the clearing it would not. */
   fix: 'clearing' | null
   start: Place
+  /** Degrees from north: where the nose points when it starts. */
+  heading: number
   /** The far mark of the manual exercise. */
   mark: Place | null
+  /** Which way an orbit turns, and the point it goes round. */
+  arrows: Place[][]
+  centre: Place | null
   area: Area | null
+  orbit: Orbit | null
   draw: Draft | null
 }
 
@@ -82,24 +96,40 @@ export interface Moment {
   time: string
 }
 
+/** A pass of the search or a quarter of the orbit. */
+export interface Pass {
+  label: string
+  time: string
+  line: Place[]
+  /** When it was really entered and completed. Null if that never happened. */
+  from: number | null
+  to: number | null
+}
+
 export interface Review extends Scene {
   task: Task
   title: string
   end: { text: string; tone: Tone }
   length: number
+  /** Recorded only when the simulator triggered the scheduled loss. */
+  lossAt?: number | null
   heights: number[]
   top: number
   moments: Moment[]
   facts: Fact[]
   followed: string
-  strips: [Place, Place][]
+  passes: Pass[]
   note: string | null
 }
 
 export interface Playhead {
   at: number
   playing: boolean
+  /** Times as fast as it was flown. */
+  speed: number
   drone: Place
+  /** Degrees from north: where the nose pointed, not where it was going. */
+  heading: number
   reference: Place | null
   visitor: Place | null
   now: string

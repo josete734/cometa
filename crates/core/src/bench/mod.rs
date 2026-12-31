@@ -1,13 +1,11 @@
-//! Banco USB: revisión de solo lectura de una FC Betaflight por el VCP.
-//!
-//! Decisión de José (13-dic-2026): lectura pura. El banco no escribe nada en
-//! la FC: ni `MSP_SET_ARMING_DISABLED`, ni CLI, ni canales RC, ni motores, ni
-//! reinicios, calibraciones o borrados. Lo garantiza la lista blanca de
-//! [`link::ALLOWED`]. No es una sesión de vuelo: vive en su propio hilo, al
-//! lado del `Controller`, y publica un [`BenchState`].
+//! USB diagnostics are read-only. The sole opt-in exception is a guarded
+//! accelerometer calibration, outside the generic MSP allowlist. No RC,
+//! motor control, erase, CLI, firmware or arm commands.
 
 pub mod axes;
 pub mod blackbox;
+mod calibration;
+pub use calibration::{Level, LevelState};
 pub mod checks;
 pub mod failsafe;
 pub mod firmware;
@@ -15,15 +13,18 @@ pub mod link;
 #[cfg(any(test, debug_assertions))]
 pub mod mock;
 pub mod proto;
+pub mod radio;
 
 pub use axes::{AxisStep, AxisStepOutcome, AxisTest, AxisTestPhase};
 pub use blackbox::{BblLogSummary, BlackboxDownload, BlackboxState};
 pub use checks::{Check, Estado, Profile, Reading, METEOR75_PRO, NOTICE};
+pub use failsafe::{FailsafeResult, FailsafeStep, FailsafeTest, FailsafeWhy};
 pub use firmware::{FirmwareCheckState, FirmwareChecker, ReleaseCatalog};
 pub use link::{list_ports, BenchPort, OpenError};
 
 use link::{FcLink, LinkError, Transport, REPLY_TIMEOUT};
 use proto::cmd;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -53,18 +54,65 @@ pub struct BenchState {
     pub reading: Reading,
     pub checks: Vec<Check>,
     pub blackbox: BlackboxState,
+    pub level: Level,
+    /// The board was told to calibrate. Unplugging it does not take that back.
+    pub calibration_sent: bool,
     /// Peticiones enviadas y rechazadas por la lista blanca.
     pub sent: u64,
     pub refused: u64,
     pub reconnects: u32,
 }
 
+/// Identifies the live board while a native save dialog is open. The worker's
+/// stop flag is unique to an explicit connection. Automatic reopens share the
+/// worker, so even the same board must have the same reconnect count.
+pub struct BlackboxSession {
+    stop: Arc<AtomicBool>,
+    reconnects: u32,
+    uid_hash: Option<String>,
+}
+
+impl BlackboxSession {
+    fn matches(&self, state: &BenchState) -> bool {
+        !self.stop.load(Ordering::Relaxed)
+            && state.phase == Phase::Live
+            && self.reconnects == state.reconnects
+            && self.uid_hash == state.reading.uid_hash
+            && !matches!(state.blackbox, BlackboxState::Downloading { .. })
+    }
+}
+
 enum BenchCmd {
+    ConfirmLevel {
+        ticket: u64,
+        requested: Instant,
+    },
+    CancelLevel(u64),
     StartAxisTest,
     ResetAxisTest,
-    SkipAxisStep,
-    DownloadBlackbox { output_path: PathBuf },
+    /// Only for the step that was on screen.
+    SkipAxisStep(AxisTestPhase),
+    StartFailsafeTest,
+    ResetFailsafeTest,
+    ResetRadio,
+    DownloadBlackbox {
+        session: BlackboxSession,
+        output_path: PathBuf,
+    },
     SetFirmwareCheck(FirmwareCheckState),
+}
+
+impl BenchCmd {
+    /// Orders about the board as it was when they were given.
+    fn needs_a_live_board(&self) -> bool {
+        matches!(
+            self,
+            Self::StartAxisTest
+                | Self::SkipAxisStep(_)
+                | Self::StartFailsafeTest
+                | Self::DownloadBlackbox { .. }
+        )
+    }
 }
 
 type Opener =
@@ -91,6 +139,8 @@ const RETRY: Duration = Duration::from_millis(300);
 #[derive(Default)]
 pub struct Bench {
     state: Arc<Mutex<BenchState>>,
+    /// Only unresolved failures outlive a worker. Never in a snapshot or on disk.
+    pending: Arc<Mutex<HashMap<String, FailsafeWhy>>>,
     stop: Arc<AtomicBool>,
     cancel_bb: Arc<AtomicBool>,
     cmd_tx: Option<mpsc::Sender<BenchCmd>>,
@@ -134,6 +184,10 @@ impl Bench {
             self.stop.clone(),
             self.cancel_bb.clone(),
         );
+        let reconnect = Reconnect {
+            pending: self.pending.clone(),
+            ..Default::default()
+        };
         self.worker = std::thread::Builder::new()
             .name("bench".into())
             .spawn(move || {
@@ -147,6 +201,7 @@ impl Bench {
                     stop,
                     cancel_bb,
                     rx,
+                    reconnect,
                     reconnect_timeout,
                     retry_delay,
                 )
@@ -180,10 +235,9 @@ impl Bench {
         if let Some(w) = self.worker.take() {
             self.stopping.push(w);
         }
-        // A fresh state: a worker that is still stopping must not write into it.
-        let mut last = self.snapshot();
-        last.phase = Phase::Idle;
-        self.state = Arc::new(Mutex::new(last));
+        // A stopping worker cannot write into this new state. Saved files
+        // stay on disk, but the closed session no longer offers a report.
+        self.state = Arc::default();
     }
 
     /// ¿Hay un trabajador en marcha (conectando, en vivo o esperando)?
@@ -196,28 +250,76 @@ impl Bench {
     }
 
     pub fn start_axis_test(&self) {
+        self.order(BenchCmd::StartAxisTest);
+    }
+
+    /// A UI confirmation is valid for one stable measurement on one session.
+    pub fn answer_calibration(&self, ticket: u64, confirmed: bool) {
         if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(BenchCmd::StartAxisTest);
+            let _ = tx.send(if confirmed {
+                BenchCmd::ConfirmLevel {
+                    ticket,
+                    requested: Instant::now(),
+                }
+            } else {
+                BenchCmd::CancelLevel(ticket)
+            });
         }
     }
 
     pub fn reset_axis_test(&self) {
-        if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(BenchCmd::ResetAxisTest);
-        }
+        self.order(BenchCmd::ResetAxisTest);
     }
 
     pub fn skip_axis_step(&self) {
+        let phase = lock(&self.state).reading.axis_test.phase;
+        self.order(BenchCmd::SkipAxisStep(phase));
+    }
+
+    /// Starts the guided failsafe check. It only watches: nothing is sent.
+    pub fn start_failsafe_test(&self) {
+        self.order(BenchCmd::StartFailsafeTest);
+    }
+
+    pub fn reset_failsafe_test(&self) {
+        self.order(BenchCmd::ResetFailsafeTest);
+    }
+
+    /// Forgets how far the channels have gone, to measure them again.
+    pub fn reset_radio(&self) {
+        self.order(BenchCmd::ResetRadio);
+    }
+
+    fn order(&self, cmd: BenchCmd) {
         if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(BenchCmd::SkipAxisStep);
+            let _ = tx.send(cmd);
         }
     }
 
-    pub fn start_blackbox_download(&self, output_path: PathBuf) {
-        self.cancel_bb.store(false, Ordering::Relaxed);
-        if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(BenchCmd::DownloadBlackbox { output_path });
+    /// Capture the dialog's target before checking the visible preconditions.
+    pub fn blackbox_session(&self) -> Option<BlackboxSession> {
+        let state = lock(&self.state);
+        let session = BlackboxSession {
+            stop: self.stop.clone(),
+            reconnects: state.reconnects,
+            uid_hash: state.reading.uid_hash.clone(),
+        };
+        session.matches(&state).then_some(session)
+    }
+
+    pub fn start_blackbox_download(&self, session: BlackboxSession, output_path: PathBuf) -> bool {
+        let Some(tx) = &self.cmd_tx else {
+            return false;
+        };
+        if !Arc::ptr_eq(&self.stop, &session.stop) || !session.matches(&lock(&self.state)) {
+            return false;
         }
+        self.cancel_bb.store(false, Ordering::Relaxed);
+        tx.send(BenchCmd::DownloadBlackbox {
+            session,
+            output_path,
+        })
+        .is_ok()
     }
 
     pub fn cancel_blackbox_download(&self) {
@@ -279,14 +381,27 @@ pub fn mock_state(scenario: mock::Scenario) -> BenchState {
 
 /// Saludo y datos que no cambian mientras está enchufado.
 pub(crate) fn read_static(link: &mut FcLink, r: &mut Reading) -> Result<(), LinkError> {
-    r.api = Some(link.handshake()?);
+    // The allowlist and the parsers describe the documented Betaflight APIs.
+    // A USB vendor ID or a reply in MSP framing alone cannot identify one.
+    let api = link.handshake()?;
+    if !matches!(api, (1, 46..=49)) {
+        return Err(LinkError::Unsupported(cmd::API_VERSION));
+    }
+    let variant = link.request(cmd::FC_VARIANT, REPLY_TIMEOUT)?;
+    if variant.as_slice() != b"BTFL" {
+        return Err(LinkError::Unsupported(cmd::FC_VARIANT));
+    }
+    r.api = Some(api);
     r.v2 = Some(link.v2);
+    r.variant = proto::fc_variant(&variant);
     let get = |link: &mut FcLink, code| opt(link, code);
-    r.variant = get(link, cmd::FC_VARIANT)?.and_then(|d| proto::fc_variant(&d));
     r.version = get(link, cmd::FC_VERSION)?.and_then(|d| proto::fc_version(&d));
     r.board = get(link, cmd::BOARD_INFO)?.and_then(|d| proto::board_info(&d));
+    // MSP_UID is three u32s. An erased or malformed ID cannot identify a board.
     r.uid_hash = get(link, cmd::UID)?
+        .filter(|d| d.len() == 12)
         .and_then(|d| proto::uid(&d))
+        .filter(|uid| *uid != [0; 12] && *uid != [0xff; 12])
         .map(|u| link::short_hash(&u));
     r.features = get(link, cmd::FEATURE_CONFIG)?.and_then(|d| proto::feature_config(&d));
     r.rx = get(link, cmd::RX_CONFIG)?.and_then(|d| proto::rx_config(&d));
@@ -326,44 +441,104 @@ pub(crate) fn read_live(
         return Err(LinkError::Timeout(cmd::ATTITUDE));
     }
     r.attitude = attitude;
-    if let Some(a) = attitude {
-        if r.axis_test.is_running() {
-            r.axis_test.update(a, dt_s);
-        }
-    }
+    r.imu_age_s += dt_s;
     if let Some(i) = imu {
         r.push_imu(i);
+    } else {
+        // One lost reply does not empty the window: `drop_stale` does it.
+        r.imu = None;
     }
-    if tick.is_multiple_of(3) {
-        r.status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
+    r.status_age_s += dt_s;
+    // A movement should count only with a disarmed status from this poll,
+    // including the last movement of a six-step check.
+    if tick.is_multiple_of(3) || r.axis_test.is_running() {
+        let status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
+        r.push_status(status);
     }
     r.age_flags(dt_s);
+    r.rc_age_s += dt_s;
     if tick.is_multiple_of(2) {
-        if let Some(ch) = opt(link, cmd::RC)?.map(|d| proto::rc(&d)) {
-            r.push_rc(ch, dt_s * 2.0);
+        match opt(link, cmd::RC)?.map(|d| proto::rc(&d)) {
+            Some(ch) if !ch.is_empty() => r.push_rc(ch, dt_s * 2.0),
+            _ => r.radio.missed += 1,
         }
     }
+    r.drop_stale();
     r.power_age_s += dt_s;
     if tick.is_multiple_of(10) {
-        if let Some(v) = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d)) {
-            r.analog = Some(v);
-        }
+        r.analog = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d));
         if let Some(v) = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d)) {
-            r.battery = Some(v);
-            r.power_age_s = 0.0;
+            r.push_battery(v);
+        } else {
+            r.battery = None;
+            r.axis_test.interrupt();
         }
-        if let Some(v) = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d)) {
-            r.motors = Some(v);
+        r.motors = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d));
+    }
+    if r.axis_test.is_running() {
+        if r.axes_block().is_some() {
+            r.axis_test.interrupt();
+        } else if let Some(a) = attitude {
+            r.axis_test.update(a, dt_s);
+        } else {
+            r.axis_test.miss(dt_s);
         }
     }
     if tick.is_multiple_of(100) {
-        if let Some(v) =
-            opt(link, cmd::DATAFLASH_SUMMARY)?.and_then(|d| proto::dataflash_summary(&d))
-        {
-            r.flash = Some(v);
-        }
+        r.flash = opt(link, cmd::DATAFLASH_SUMMARY)?
+            .and_then(|d| proto::dataflash_summary(&d))
+            .filter(|f| f.used_bytes <= f.total_bytes);
     }
     Ok(())
+}
+
+/// Successive workers join before opening the port. Only the failure map
+/// crosses that boundary. An interrupted attempt belongs to one USB retry
+/// window and stays private until a new handshake identifies the same board.
+#[derive(Default)]
+struct Reconnect {
+    pending: Arc<Mutex<HashMap<String, FailsafeWhy>>>,
+    uid_hash: Option<String>,
+    interrupted: Option<FailsafeTest>,
+}
+
+impl Reconnect {
+    fn unplug(&mut self, uid_hash: Option<String>, test: FailsafeTest) {
+        self.uid_hash = uid_hash;
+        self.interrupted = test.is_running().then(|| {
+            let mut interrupted = FailsafeTest::default();
+            interrupted.step = test.step;
+            interrupted.linked = test.linked;
+            interrupted.lost = test.lost;
+            interrupted.interrupt(FailsafeWhy::Unplugged);
+            interrupted
+        });
+    }
+
+    fn restore(&self, r: &mut Reading) -> bool {
+        let Some(uid) = &r.uid_hash else {
+            return false;
+        };
+        let same = self.uid_hash.as_ref() == Some(uid);
+        if same {
+            r.failsafe_test = self.interrupted.clone().unwrap_or_default();
+        }
+        r.failsafe_test.failed = lock(&self.pending).get(uid).copied();
+        same
+    }
+
+    fn record(&self, r: &Reading, complete_poll: bool) {
+        let Some(uid) = &r.uid_hash else { return };
+        match r.failsafe_test.result {
+            Some(FailsafeResult::Failed(why)) => {
+                lock(&self.pending).insert(uid.clone(), why);
+            }
+            Some(FailsafeResult::Passed) if complete_poll => {
+                lock(&self.pending).remove(uid);
+            }
+            _ => {}
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -374,6 +549,7 @@ fn worker(
     stop: Arc<AtomicBool>,
     cancel_bb: Arc<AtomicBool>,
     cmd_rx: mpsc::Receiver<BenchCmd>,
+    mut reconnect: Reconnect,
     reconnect_timeout: Duration,
     retry_delay: Duration,
 ) {
@@ -393,6 +569,7 @@ fn worker(
                     &cancel_bb,
                     &cmd_rx,
                     &mut ever_live,
+                    &reconnect,
                 )
             });
         let ended = format!("{outcome:?}");
@@ -401,6 +578,11 @@ fn worker(
             // Puerto ocupado por otro programa (p. ej. Betaflight Configurator):
             // mensaje específico sin quedarse esperando a ciegas.
             Err(SessionEnd::Open(ref e)) if e.is_busy() => (Phase::Failed(e.message()), true, 0.0),
+            Err(SessionEnd::Incompatible) => (
+                Phase::Failed("El banco necesita Betaflight con API MSP 1.46 a 1.49.".into()),
+                false,
+                0.0,
+            ),
             // Antes de la primera conexión buena, un fallo es definitivo.
             Err(SessionEnd::Open(e)) if !ever_live => (Phase::Failed(e.message()), false, 0.0),
             Err(SessionEnd::NoMsp) if !ever_live => {
@@ -434,12 +616,17 @@ fn worker(
             if phase == Phase::Waiting && s.phase == Phase::Live {
                 s.reconnects += 1;
             }
+            // A cable pulled during a copy leaves a warning, never a file.
+            if !matches!(s.blackbox, BlackboxState::Failed(_)) {
+                s.blackbox = BlackboxState::Idle;
+            }
             s.checks.clear();
-            let firmware_check = s.reading.firmware_check.clone();
-            s.reading = Reading {
-                firmware_check,
-                ..Reading::default()
-            };
+            s.level.invalidate();
+            let last = std::mem::take(&mut s.reading);
+            if s.phase == Phase::Live {
+                reconnect.unplug(last.uid_hash, last.failsafe_test);
+            }
+            s.reading.firmware_check = last.firmware_check;
             s.phase = phase;
             s.port_busy = port_busy;
             s.waiting_elapsed_s = waiting_elapsed_s;
@@ -455,6 +642,7 @@ fn worker(
 #[derive(Debug)]
 enum SessionEnd {
     Open(OpenError),
+    Incompatible,
     NoMsp,
     Gone,
 }
@@ -468,58 +656,128 @@ fn session(
     cancel_bb: &AtomicBool,
     cmd_rx: &mpsc::Receiver<BenchCmd>,
     ever_live: &mut bool,
+    reconnect: &Reconnect,
 ) -> Result<(), SessionEnd> {
-    let gone = |e: LinkError| match e {
+    // A board that was here before and is slow to come back is not another firmware.
+    let first = !*ever_live;
+    let gone = move |e: LinkError| match e {
         LinkError::Gone(_) => SessionEnd::Gone,
+        LinkError::Unsupported(cmd::API_VERSION | cmd::FC_VARIANT) => SessionEnd::Incompatible,
+        LinkError::Timeout(cmd::FC_VARIANT) if first => SessionEnd::Incompatible,
         _ => SessionEnd::NoMsp,
     };
-    let prev_fw = lock(state).reading.firmware_check.clone();
     let mut r = Reading {
         usb_serial_hash: port.serial_hash.clone(),
-        firmware_check: prev_fw,
+        firmware_check: lock(state).reading.firmware_check.clone(),
         ..Default::default()
     };
     read_static(&mut link, &mut r).map_err(gone)?;
+    let mut monitor = calibration::Monitor::new(lock(state).level);
+    let same_board = reconnect.restore(&mut r);
     let mut last = Instant::now();
+    // What was asked while nobody was watching was asked of another moment, and
+    // perhaps of another board.
+    let mut late = true;
     for tick in 0u64.. {
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
 
+        let previous_step = r.axis_test.phase;
         // Procesar órdenes de la UI antes del sondeo en vivo.
         while let Ok(cmd) = cmd_rx.try_recv() {
+            if late && cmd.needs_a_live_board() {
+                continue;
+            }
             match cmd {
-                BenchCmd::StartAxisTest => {
-                    let base = r.attitude.unwrap_or_default();
-                    r.axis_test.start(base);
+                BenchCmd::ConfirmLevel { ticket, requested } => {
+                    monitor.confirm(&mut link, &r, ticket, requested, stop);
+                    let mut s = lock(state);
+                    s.level = monitor.level;
+                    s.calibration_sent |= monitor.sent.is_some();
                 }
+                BenchCmd::CancelLevel(ticket) => {
+                    if monitor.level.ticket == Some(ticket) {
+                        monitor.reset(LevelState::Checking);
+                    }
+                }
+                _ if monitor.level.state == LevelState::Pending => continue,
+                BenchCmd::StartAxisTest => {
+                    if let Some(base) = r
+                        .attitude
+                        .filter(|a| r.axes_block().is_none() && axes::is_flat(a))
+                    {
+                        monitor.reset(LevelState::Busy);
+                        r.axis_test.start(base);
+                    }
+                }
+                BenchCmd::StartFailsafeTest => {
+                    if r.guided_block().is_none() {
+                        monitor.reset(LevelState::Busy);
+                        r.failsafe_test.start();
+                    }
+                }
+                BenchCmd::ResetFailsafeTest => r.failsafe_test.reset(),
+                BenchCmd::ResetRadio => r.radio = Default::default(),
                 BenchCmd::ResetAxisTest => {
                     r.axis_test.reset();
                 }
-                BenchCmd::SkipAxisStep => {
-                    let cur = r.attitude.unwrap_or_default();
-                    r.axis_test.mark_no_response(cur);
+                BenchCmd::SkipAxisStep(phase) => {
+                    if r.attitude.is_some() && r.axis_test.phase == phase {
+                        r.axis_test.mark_no_response();
+                    }
                 }
                 BenchCmd::SetFirmwareCheck(fw) => {
                     r.firmware_check = fw;
                 }
-                BenchCmd::DownloadBlackbox { output_path } => {
-                    // Exclusividad del puerto: el sondeo periódico queda pausado aquí.
-                    if let Some(st) = opt(&mut link, cmd::STATUS_EX)
-                        .map_err(gone)?
-                        .and_then(|d| proto::status(&d))
-                    {
-                        r.status = Some(st);
+                BenchCmd::DownloadBlackbox {
+                    session,
+                    output_path,
+                } => {
+                    // A queued request can survive a USB reconnect. Drop it
+                    // without touching the newly connected board or the file.
+                    if !session.matches(&lock(state)) || session.uid_hash != r.uid_hash {
+                        continue;
                     }
-                    if let Some(fl) = opt(&mut link, cmd::DATAFLASH_SUMMARY)
-                        .map_err(gone)?
-                        .and_then(|d| proto::dataflash_summary(&d))
+                    // Only a request for this session can suspend observation.
+                    monitor.reset(LevelState::Busy);
+                    lock(state).level = monitor.level;
+                    r.failsafe_test.interrupt(FailsafeWhy::NoData);
+                    // Exclusividad del puerto: el sondeo periódico queda pausado aquí.
+                    // The save dialog can outlive the last sample. Only these
+                    // new replies can authorise reading the flash, never a
+                    // cached disarmed state or a previously ready chip.
+                    let copy_lost = |msg| {
+                        let e = blackbox::DownloadError::LinkGone(msg);
+                        lock(state).blackbox = BlackboxState::Failed(e.message());
+                        crate::logbuf::warn("bench", &format!("blackbox_failed err={e:?}"));
+                        SessionEnd::Gone
+                    };
+                    let preflight_error = |e| match e {
+                        LinkError::Gone(msg) => copy_lost(msg),
+                        e => gone(e),
+                    };
+                    let status = opt(&mut link, cmd::STATUS_EX)
+                        .map_err(preflight_error)?
+                        .and_then(|d| proto::status(&d));
+                    r.flash = if status.as_ref().is_some_and(|s| !s.armed()) {
+                        opt(&mut link, cmd::DATAFLASH_SUMMARY)
+                            .map_err(preflight_error)?
+                            .and_then(|d| proto::dataflash_summary(&d))
+                            .filter(|f| f.used_bytes <= f.total_bytes)
+                    } else {
+                        None
+                    };
+                    // Nothing else is read until it ends: what was live is not.
+                    r.forget_live();
                     {
-                        r.flash = Some(fl);
+                        let mut s = lock(state);
+                        s.checks = checks::run(&r, &METEOR75_PRO);
+                        s.reading = r.clone();
                     }
                     let res = blackbox::download_to_file(
                         &mut link,
-                        r.status.as_ref(),
+                        status.as_ref(),
                         r.flash,
                         &output_path,
                         cancel_bb,
@@ -539,10 +797,7 @@ fn session(
                             lock(state).blackbox = BlackboxState::Cancelled;
                         }
                         Err(blackbox::DownloadError::LinkGone(msg)) => {
-                            let e = blackbox::DownloadError::LinkGone(msg);
-                            lock(state).blackbox = BlackboxState::Failed(e.message());
-                            crate::logbuf::warn("bench", &format!("blackbox_failed err={e:?}"));
-                            return Err(SessionEnd::Gone);
+                            return Err(copy_lost(msg));
                         }
                         Err(e) => {
                             lock(state).blackbox = BlackboxState::Failed(e.message());
@@ -550,19 +805,53 @@ fn session(
                         }
                     }
                     last = Instant::now();
+                    late = true;
                 }
             }
         }
+        late = false;
 
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
-        read_live(&mut link, &mut r, tick, dt).map_err(gone)?;
+        let testing = r.failsafe_test.is_running();
+        let poll = read_live(&mut link, &mut r, tick, dt);
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        // STATUS_EX can conclude the test even if a later read fails.
+        // Keep a failure, but never clear one on a partial poll.
+        if testing && !r.failsafe_test.is_running() {
+            reconnect.record(&r, poll.is_ok());
+        }
+        poll.map_err(gone)?;
+        if let AxisTestPhase::Running(step) = previous_step {
+            let test = &r.axis_test;
+            let index = step.index();
+            if test.phase != previous_step && test.outcomes[index] != AxisStepOutcome::Pending {
+                crate::logbuf::info(
+                    "bench",
+                    &format!(
+                        "axes step={step:?} result={:?} peak_deg={:.1} deviation={:?} passed={}/6",
+                        test.outcomes[index],
+                        test.reached_deg[index],
+                        test.deviations[index],
+                        test.passed_count()
+                    ),
+                );
+            }
+        }
+        monitor.observe(&r, Instant::now());
+        // Every time, so that a report never puts a reading next to the verdict
+        // of an earlier one.
+        let checks = checks::run(&r, &METEOR75_PRO);
         {
             let mut s = lock(state);
-            if tick.is_multiple_of(5) || r.axis_test.is_running() {
-                s.checks = checks::run(&r, &METEOR75_PRO);
+            s.level = monitor.level;
+            if tick == 0 && !same_board {
+                s.blackbox = BlackboxState::Idle;
             }
+            s.checks = checks;
             s.reading = r.clone();
             s.sent = link.sent;
             s.refused = link.refused;
@@ -600,7 +889,7 @@ pub fn report_json(s: &BenchState, p: &Profile, when: &str) -> serde_json::Value
         "version_cometa": crate::VERSION,
         "fecha": when,
         "perfil": p.name,
-        "solo_lectura": true,
+        "solo_lectura": !s.calibration_sent,
         "peticiones": { "enviadas": s.sent, "rechazadas": s.refused },
         "estado_global": estado_label(checks::overall(&s.checks)),
         "comprobaciones": s.checks,
@@ -722,6 +1011,9 @@ pub fn report_markdown(
 }
 
 #[cfg(test)]
+mod consistency;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use mock::{MockFc, MockLog, Scenario};
@@ -745,6 +1037,62 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_real_worker_only_calibrates_the_explicitly_confirmed_measurement() {
+        let log: Arc<Mutex<MockLog>> = Arc::default();
+        let shared = log.clone();
+        let opener: Opener = Box::new(move |p| {
+            let mut fc = MockFc::new(Scenario {
+                attitude: [20, 0, 0],
+                acc: [0, 72, 2047],
+                ..Scenario::usb_only()
+            });
+            fc.shared = shared.clone();
+            Ok((p.clone(), Box::new(fc)))
+        });
+        let mut bench = Bench::default();
+        bench.connect_with(port(), opener);
+        let first = wait(&bench, |s| s.level.ticket.is_some())
+            .level
+            .ticket
+            .unwrap();
+        assert!(lock(&log).received.iter().copied().all(link::is_allowed));
+        bench.answer_calibration(first, false);
+        bench.answer_calibration(first, true);
+        let next = wait(&bench, |s| s.level.ticket.is_some_and(|t| t != first))
+            .level
+            .ticket
+            .unwrap();
+        assert!(lock(&log).received.iter().copied().all(link::is_allowed));
+        bench.answer_calibration(next, true);
+        bench.answer_calibration(next, true);
+        let state = wait(&bench, |s| s.level.state == LevelState::Pending);
+        assert_eq!(state.level.state, LevelState::Pending);
+        assert!(state.level.ticket.is_none());
+        let read_only = |s: &BenchState| {
+            let report = report_json(s, &METEOR75_PRO, "now");
+            report["solo_lectura"].as_bool().unwrap()
+        };
+        assert!(!read_only(&state) && read_only(&BenchState::default()));
+        bench.start_axis_test();
+        let end = wait(&bench, |s| s.level.state == LevelState::Review);
+        assert_eq!(end.level.state, LevelState::Review);
+        assert!(!end.reading.axis_test.is_running());
+        // Unplugged and back: it is still a board that was written to.
+        lock(&log).unplugged = true;
+        wait(&bench, |s| s.phase == Phase::Waiting);
+        lock(&log).unplugged = false;
+        assert!(!read_only(&wait(&bench, |s| s.phase == Phase::Live)));
+        bench.disconnect();
+        let special: Vec<_> = lock(&log)
+            .received
+            .iter()
+            .copied()
+            .filter(|n| !link::is_allowed(*n))
+            .collect();
+        assert_eq!(special, [240, 205]);
     }
 
     /// Un FC que se desenchufa a mitad y vuelve (incluso con otro nombre COM):
@@ -933,6 +1281,427 @@ mod tests {
         assert_eq!(s.phase, Phase::Failed("La placa no contesta".into()));
     }
 
+    // Replace a specific reply from an otherwise healthy MSP v2 mock. Keeping
+    // the first reply allows the worker to cache good data before a failure.
+    struct FaultyReply {
+        fc: MockFc,
+        code: u16,
+        keep_first: bool,
+        payload: Option<Vec<u8>>,
+    }
+
+    impl FaultyReply {
+        fn connect(self) -> (Bench, Arc<Mutex<MockLog>>) {
+            let log = self.fc.log();
+            let mut io = Some(self);
+            let mut bench = Bench::default();
+            bench.connect_with(
+                port(),
+                Box::new(move |p| Ok((p.clone(), Box::new(io.take().unwrap())))),
+            );
+            (bench, log)
+        }
+    }
+
+    impl std::io::Write for FaultyReply {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.fc.write(buf)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.fc.flush()
+        }
+    }
+
+    impl std::io::Read for FaultyReply {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            use crate::drivers::betaflight::msp::{MspPacket, MspPacketData, MspPacketDirection};
+            let n = self.fc.read(buf)?;
+            if lock(&self.fc.shared).received.last() != Some(&self.code)
+                || std::mem::take(&mut self.keep_first)
+            {
+                return Ok(n);
+            }
+            let Some(payload) = self.payload.as_deref() else {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            };
+            let reply = MspPacket {
+                cmd: self.code,
+                direction: MspPacketDirection::FromFlightController,
+                data: MspPacketData::from(payload),
+            };
+            let n = reply.packet_size_bytes_v2();
+            reply.serialize_v2(&mut buf[..n]).unwrap();
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn read_static_accepts_documented_apis_and_both_frame_formats() {
+        for (minor, v1_only) in [
+            (46, false),
+            (47, false),
+            (48, false),
+            (49, false),
+            (46, true),
+        ] {
+            let mut fc = MockFc::new(Scenario::usb_only());
+            fc.scenario.api = (1, minor);
+            fc.v1_only = v1_only;
+            let mut r = Reading::default();
+            read_static(&mut FcLink::new(Box::new(fc)), &mut r).unwrap();
+            assert_eq!(r.api, Some((1, minor)));
+            assert_eq!(r.v2, Some(!v1_only));
+            assert_eq!(r.variant.as_deref(), Some("BTFL"));
+            assert!(r.board.is_some());
+        }
+    }
+
+    #[test]
+    fn read_static_stops_at_an_unrecognised_api_or_variant() {
+        let short = FaultyReply {
+            fc: MockFc::new(Scenario::usb_only()),
+            code: cmd::API_VERSION,
+            keep_first: false,
+            payload: Some(vec![0, 1]),
+        };
+        let log = short.fc.log();
+        assert!(read_static(&mut FcLink::new(Box::new(short)), &mut Reading::default()).is_err());
+        assert_eq!(lock(&log).received, [cmd::API_VERSION]);
+        for api in [(2, 46), (1, 45), (1, 50)] {
+            let mut fc = MockFc::new(Scenario::usb_only());
+            fc.scenario.api = api;
+            let log = fc.log();
+            assert_eq!(
+                read_static(&mut FcLink::new(Box::new(fc)), &mut Reading::default()),
+                Err(LinkError::Unsupported(cmd::API_VERSION))
+            );
+            assert_eq!(lock(&log).received, [cmd::API_VERSION]);
+        }
+        for payload in [
+            None,
+            Some(b"BT".to_vec()),
+            Some(b"INAV".to_vec()),
+            Some(b"BTFLx".to_vec()),
+        ] {
+            let (bench, log) = FaultyReply {
+                fc: MockFc::new(Scenario::usb_only()),
+                code: cmd::FC_VARIANT,
+                keep_first: false,
+                payload,
+            }
+            .connect();
+            let s = wait(&bench, |s| {
+                matches!(s.phase, Phase::Failed(_) | Phase::Live)
+            });
+            assert!(matches!(s.phase, Phase::Failed(ref msg) if msg.contains("Betaflight")));
+            assert!(s.checks.is_empty() && s.reading.variant.is_none());
+            assert_eq!(lock(&log).received, [cmd::API_VERSION, cmd::FC_VARIANT]);
+        }
+    }
+
+    #[test]
+    fn worker_rejects_blackbox_when_fresh_confirmation_fails() {
+        use blackbox::DownloadError::{Armed, NotReady, UnknownArmState};
+        let mut armed = vec![0; 24];
+        armed[6] = 1;
+        armed[16] = 26;
+        let mut impossible = vec![3; 13];
+        impossible[5..9].copy_from_slice(&8u32.to_le_bytes());
+        impossible[9..13].copy_from_slice(&16u32.to_le_bytes());
+        for (code, payload, expected) in [
+            (cmd::STATUS_EX, None, UnknownArmState),
+            (cmd::STATUS_EX, Some(vec![0; 7]), UnknownArmState),
+            (cmd::STATUS_EX, Some(vec![0; 24]), UnknownArmState),
+            (cmd::STATUS_EX, Some(armed), Armed),
+            (cmd::DATAFLASH_SUMMARY, None, NotReady),
+            (cmd::DATAFLASH_SUMMARY, Some(vec![3]), NotReady),
+            (cmd::DATAFLASH_SUMMARY, Some(impossible), NotReady),
+        ] {
+            let mut sc = Scenario::usb_only();
+            sc.flash_data = vec![42; 16];
+            sc.flash_used = 16;
+            let (mut bench, log) = FaultyReply {
+                fc: MockFc::new(sc),
+                code,
+                keep_first: true,
+                payload,
+            }
+            .connect();
+            let first = wait(&bench, |s| s.phase == Phase::Live);
+            assert!(first
+                .reading
+                .flash
+                .is_some_and(|f| f.ready && f.used_bytes == 16));
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("flight.bbl");
+            let session = bench.blackbox_session().unwrap();
+            assert!(bench.start_blackbox_download(session, out.clone()));
+            let s = wait(&bench, |s| {
+                matches!(
+                    s.blackbox,
+                    BlackboxState::Done(_) | BlackboxState::Failed(_)
+                )
+            });
+            bench.disconnect();
+            assert_eq!(s.blackbox, BlackboxState::Failed(expected.message()));
+            assert!(!out.exists());
+            let requests = &lock(&log).received;
+            assert!(requests.iter().filter(|&&c| c == code).count() >= 2);
+            assert!(!requests.contains(&cmd::DATAFLASH_READ));
+        }
+    }
+
+    #[test]
+    fn blackbox_dialog_expires_even_on_an_explicit_reopen_of_the_same_board() {
+        let mut bench = Bench::default();
+        let open = |bench: &mut Bench| {
+            bench.connect_with(
+                port(),
+                Box::new(|p| Ok((p.clone(), Box::new(MockFc::new(Scenario::usb_only()))))),
+            );
+            let s = wait(bench, |s| s.phase == Phase::Live);
+            assert_eq!(s.phase, Phase::Live);
+            s
+        };
+        assert!(bench.blackbox_session().is_none());
+        let first = open(&mut bench);
+        let dialog = bench.blackbox_session().unwrap();
+        let mut changed = first.clone();
+        changed.reading.uid_hash = None;
+        assert!(!dialog.matches(&changed));
+        let next = open(&mut bench);
+        assert_eq!(first.reading.uid_hash, next.reading.uid_hash);
+        assert_eq!(first.reconnects, next.reconnects);
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("old.bbl");
+        assert!(!bench.start_blackbox_download(dialog, out.clone()));
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn blackbox_dialog_queue_and_report_do_not_follow_a_reused_usb_port() {
+        // Same VID/PID, same port, no USB serial. The UID may be absent, the
+        // original board's or another board's. All three are new sessions.
+        for replacement in [None, Some(1u8), Some(2u8)] {
+            let logs: Arc<Mutex<Vec<Arc<Mutex<MockLog>>>>> = Arc::default();
+            let l = logs.clone();
+            let opener: Opener = Box::new(move |p| {
+                let first = lock(&l).is_empty();
+                let mut sc = Scenario::usb_only();
+                sc.uid = [if first { 1 } else { replacement.unwrap_or(2) }; 12];
+                sc.flash_data = vec![if first { 1 } else { 2 }; 16];
+                sc.flash_used = 16;
+                let fc = MockFc::new(sc);
+                lock(&l).push(fc.log());
+                let io: Box<dyn Transport> = if replacement.is_some() {
+                    Box::new(fc)
+                } else {
+                    Box::new(FaultyReply {
+                        fc,
+                        code: cmd::UID,
+                        keep_first: false,
+                        payload: Some(Vec::new()),
+                    })
+                };
+                Ok((p.clone(), io))
+            });
+            let mut bench = Bench::default();
+            let mut p = port();
+            p.serial_hash = None;
+            bench.connect_with_timeouts(
+                p,
+                opener,
+                Duration::from_secs(3),
+                Duration::from_millis(20),
+            );
+            let first = wait(&bench, |s| s.phase == Phase::Live);
+            assert_eq!(first.reading.uid_hash.is_some(), replacement.is_some());
+            let dir = tempfile::tempdir().unwrap();
+            let saved = dir.path().join("original.bbl");
+            let session = bench.blackbox_session().unwrap();
+            assert!(bench.start_blackbox_download(session, saved.clone()));
+            let first = wait(&bench, |s| matches!(s.blackbox, BlackboxState::Done(_)));
+            let BlackboxState::Done(original) = &first.blackbox else {
+                panic!("expected the first copy");
+            };
+            let dialog = bench.blackbox_session().unwrap();
+            let queued = bench.blackbox_session().unwrap();
+            lock(&lock(&logs)[0]).unplugged = true;
+            let next = wait(&bench, |s| s.phase == Phase::Live && s.reconnects == 1);
+            assert_eq!(next.phase, Phase::Live);
+            assert_eq!(next.reconnects, 1);
+            assert_eq!(
+                next.reading.uid_hash != first.reading.uid_hash,
+                replacement == Some(2)
+            );
+            assert_eq!(next.blackbox, BlackboxState::Idle);
+            let md = report_markdown(&next, &METEOR75_PRO, "now", &str::to_owned);
+            let json = report_json(&next, &METEOR75_PRO, "now").to_string();
+            assert!(!md.contains(&original.sha256) && !json.contains(&original.sha256));
+            assert!(!bench.start_blackbox_download(dialog, saved.clone()));
+            // Simulate a stale request in the queue while the new board is
+            // being observed. The following local update marks its receipt.
+            bench.start_failsafe_test();
+            let tx = bench.cmd_tx.as_ref().unwrap();
+            tx.send(BenchCmd::DownloadBlackbox {
+                session: queued,
+                output_path: saved.clone(),
+            })
+            .unwrap();
+            tx.send(BenchCmd::SetFirmwareCheck(FirmwareCheckState::Checking))
+                .unwrap();
+            let observed = wait(&bench, |s| {
+                s.reading.firmware_check == FirmwareCheckState::Checking
+            });
+            assert_eq!(
+                observed.reading.firmware_check,
+                FirmwareCheckState::Checking
+            );
+            assert!(observed.reading.failsafe_test.is_running());
+            assert_eq!(observed.blackbox, BlackboxState::Idle);
+            assert!(!lock(&lock(&logs)[1])
+                .received
+                .contains(&cmd::DATAFLASH_READ));
+            let new = dir.path().join("new.bbl");
+            let session = bench.blackbox_session().unwrap();
+            assert!(bench.start_blackbox_download(session, new.clone()));
+            let done = wait(&bench, |s| {
+                matches!(&s.blackbox, BlackboxState::Done(dl) if dl.path == new)
+                    && !s.reading.failsafe_test.is_running()
+            });
+            assert!(matches!(done.blackbox, BlackboxState::Done(_)));
+            assert_eq!(
+                done.reading.failsafe_test.result,
+                Some(FailsafeResult::Inconclusive(FailsafeWhy::NoData))
+            );
+            bench.disconnect();
+            assert_eq!(std::fs::read(&saved).unwrap(), [1; 16]);
+            assert_eq!(std::fs::read(&new).unwrap(), [2; 16]);
+            let closed = bench.snapshot();
+            assert!(bench.blackbox_session().is_none());
+            assert!(closed.checks.is_empty() && closed.reading.uid_hash.is_none());
+            assert_eq!(closed.blackbox, BlackboxState::Idle);
+            let received = lock(&lock(&logs)[1]).received.clone();
+            assert_eq!(
+                received
+                    .iter()
+                    .filter(|&&c| c == cmd::DATAFLASH_READ)
+                    .count(),
+                1
+            );
+        }
+    }
+
+    /// Leave at the fresh summary or just after the first short flash reply.
+    struct UnplugCopy {
+        fc: MockFc,
+        at_summary: bool,
+    }
+
+    impl std::io::Write for UnplugCopy {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.fc.write(buf)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.fc.flush()
+        }
+    }
+
+    impl std::io::Read for UnplugCopy {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.fc.read(buf)?;
+            let mut log = lock(&self.fc.shared);
+            if self.at_summary
+                && log.received.last() == Some(&cmd::DATAFLASH_SUMMARY)
+                && log.received[..log.received.len() - 1].contains(&cmd::DATAFLASH_SUMMARY)
+            {
+                log.unplugged = true;
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            if log.received.last() == Some(&cmd::DATAFLASH_READ) {
+                log.unplugged = true;
+            }
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_cut_copy_keeps_its_warning_but_never_follows_a_different_board() {
+        let warning =
+            BlackboxState::Failed(blackbox::DownloadError::LinkGone(String::new()).message());
+        for (replacement, at_summary) in [
+            (None, true),
+            (None, false),
+            (Some(1), false),
+            (Some(2), false),
+        ] {
+            let mut sc = Scenario::usb_only();
+            sc.uid = [1; 12];
+            sc.flash_used = 32;
+            sc.flash_data = vec![3; 32];
+            sc.flash_max_chunk = 16;
+            let fc = MockFc::new(sc.clone());
+            let log = fc.log();
+            let mut first = Some(fc);
+            let (resume, gate) = mpsc::channel();
+            let mut bench = Bench::default();
+            bench.connect_with_timeouts(
+                port(),
+                Box::new(move |p| {
+                    if let Some(fc) = first.take() {
+                        return Ok((p.clone(), Box::new(UnplugCopy { fc, at_summary })));
+                    }
+                    let Some(id) = replacement else {
+                        return Err(OpenError::NotFound(p.name.clone()));
+                    };
+                    let _ = gate.recv_timeout(Duration::from_secs(3));
+                    sc.uid = [id; 12];
+                    Ok((p.clone(), Box::new(MockFc::new(sc.clone()))))
+                }),
+                Duration::from_millis(250),
+                Duration::from_millis(20),
+            );
+            let s = wait(&bench, |s| s.phase == Phase::Live);
+            assert_eq!(s.phase, Phase::Live);
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("previous.bbl");
+            std::fs::write(&out, b"previous").unwrap();
+            let session = bench.blackbox_session().unwrap();
+            assert!(bench.start_blackbox_download(session, out.clone()));
+            let waiting = wait(&bench, |s| s.phase == Phase::Waiting);
+            assert_eq!(waiting.phase, Phase::Waiting);
+            assert_no_board(&waiting);
+            assert_eq!(waiting.blackbox, warning);
+            if let Some(id) = replacement {
+                resume.send(()).unwrap();
+                let back = wait(&bench, |s| s.phase == Phase::Live && s.reconnects == 1);
+                assert_eq!(back.phase, Phase::Live);
+                if id == 1 {
+                    assert_eq!(back.blackbox, warning);
+                } else {
+                    assert_eq!(back.blackbox, BlackboxState::Idle);
+                }
+            } else {
+                let failed = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
+                assert!(matches!(failed.phase, Phase::Failed(_)));
+                assert_eq!(failed.blackbox, warning);
+            }
+            bench.disconnect();
+            assert_eq!(bench.snapshot().blackbox, BlackboxState::Idle);
+            assert_eq!(std::fs::read(&out).unwrap(), b"previous");
+            let log = lock(&log);
+            assert_eq!(
+                log.received
+                    .iter()
+                    .filter(|&&c| c == cmd::DATAFLASH_READ)
+                    .count(),
+                usize::from(!at_summary)
+            );
+        }
+    }
+
     #[test]
     fn worker_downloads_blackbox_with_port_exclusivity() {
         let mut bbl = b"H Product:Blackbox flight data recorder\n\
@@ -970,7 +1739,8 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("flight.bbl");
-        bench.start_blackbox_download(out.clone());
+        let session = bench.blackbox_session().unwrap();
+        assert!(bench.start_blackbox_download(session, out.clone()));
         let s = wait(&bench, |s| matches!(s.blackbox, BlackboxState::Done(_)));
         match &s.blackbox {
             BlackboxState::Done(dl) => {
@@ -1019,6 +1789,8 @@ mod tests {
                 ..reading
             },
             blackbox: BlackboxState::Idle,
+            level: Level::default(),
+            calibration_sent: false,
             sent: 30,
             refused: 0,
             reconnects: 0,
@@ -1076,6 +1848,359 @@ mod tests {
         assert_eq!(r.power_age_s, 0.0);
         (1..10).for_each(|tick| read_live(&mut link, &mut r, tick, 0.5).unwrap());
         assert!(r.power_age_s > 4.0 && r.battery.is_some());
+    }
+
+    /// One log for each time the port was opened.
+    type Logs = Arc<Mutex<Vec<Arc<Mutex<MockLog>>>>>;
+
+    /// A bench on a pretend board that can be changed, unplugged or silenced
+    /// through its log. Every opening of the port gives a new board of `boards`,
+    /// and the last one again and again.
+    fn plugged(boards: Vec<Scenario>) -> (Bench, Logs) {
+        let logs = Logs::default();
+        let l = logs.clone();
+        let mut bench = Bench::default();
+        bench.connect_with_timeouts(
+            port(),
+            Box::new(move |p| {
+                let mut logs = lock(&l);
+                let board = &boards[logs.len().min(boards.len() - 1)];
+                let fc = MockFc::new(board.clone());
+                logs.push(fc.log());
+                Ok((p.clone(), Box::new(fc)))
+            }),
+            Duration::from_secs(3),
+            Duration::from_millis(20),
+        );
+        (bench, logs)
+    }
+
+    fn at_step(step: FailsafeStep) -> impl Fn(&BenchState) -> bool {
+        move |s| s.reading.failsafe_test.step == Some(step)
+    }
+
+    fn open_once(bench: &mut Bench, board: Scenario) -> Arc<Mutex<MockLog>> {
+        let fc = MockFc::new(board);
+        let log = fc.log();
+        let mut next = Some(fc);
+        bench.connect_with_timeouts(
+            port(),
+            Box::new(move |p| {
+                let fc = next
+                    .take()
+                    .ok_or_else(|| OpenError::NotFound(p.name.clone()))?;
+                Ok((p.clone(), Box::new(fc)))
+            }),
+            Duration::from_millis(250),
+            Duration::from_millis(20),
+        );
+        assert_eq!(wait(bench, |s| s.phase == Phase::Live).phase, Phase::Live);
+        log
+    }
+
+    fn fail_on_mock(bench: &Bench, log: &Mutex<MockLog>, board: &Scenario) {
+        bench.start_failsafe_test();
+        let s = wait(bench, at_step(FailsafeStep::TurnOffTx));
+        assert!(s.reading.failsafe_test.linked);
+        let mut lost = board.clone().without_radio();
+        lost.rc_channels[3] = 1500;
+        lock(log).next = Some(lost);
+        let s = wait(bench, |s| s.reading.failsafe_test.result.is_some());
+        assert_eq!(
+            s.reading.failsafe_test.result,
+            Some(FailsafeResult::Failed(FailsafeWhy::ThrottleUp))
+        );
+        assert!(s
+            .checks
+            .iter()
+            .any(|c| c.id == "B22" && c.estado == Estado::Fail));
+    }
+
+    fn assert_no_board(s: &BenchState) {
+        assert!(s.checks.is_empty());
+        assert!(s.reading.uid_hash.is_none() && s.reading.status.is_none());
+        assert!(s.reading.rc.is_none() && s.reading.attitude.is_none());
+        assert_eq!(s.reading.failsafe_test, FailsafeTest::default());
+    }
+
+    fn assert_only_failure(s: &BenchState) {
+        assert_eq!(s.phase, Phase::Live);
+        let mut expected = FailsafeTest::default();
+        expected.failed = Some(FailsafeWhy::ThrottleUp);
+        assert_eq!(s.reading.failsafe_test, expected);
+        assert!(s
+            .checks
+            .iter()
+            .any(|c| c.id == "B22" && c.estado == Estado::Fail));
+    }
+
+    #[test]
+    fn a_partial_poll_can_record_a_failure_but_cannot_clear_it() {
+        let reconnect = Reconnect::default();
+        let mut a = mock_state(Scenario::usb_only()).reading;
+        let mut other = Scenario::usb_only();
+        other.uid = [9; 12];
+        let mut b = mock_state(other).reading;
+        a.failsafe_test.result = Some(FailsafeResult::Failed(FailsafeWhy::ThrottleUp));
+        b.failsafe_test.result = Some(FailsafeResult::Failed(FailsafeWhy::KeepsSending));
+        reconnect.record(&a, false);
+        reconnect.record(&b, true);
+        a.failsafe_test.result = Some(FailsafeResult::Passed);
+        reconnect.record(&a, false);
+        b.failsafe_test.result = Some(FailsafeResult::Passed);
+        reconnect.record(&b, true);
+        a.failsafe_test = FailsafeTest::default();
+        b.failsafe_test = FailsafeTest::default();
+        reconnect.restore(&mut a);
+        reconnect.restore(&mut b);
+        assert_eq!(a.failsafe_test.unresolved(), Some(FailsafeWhy::ThrottleUp));
+        assert_eq!(b.failsafe_test.unresolved(), None);
+    }
+
+    #[test]
+    fn manual_reopen_restores_only_that_boards_failure_until_a_pass() {
+        let mut bench = Bench::default();
+        let board = Scenario::with_battery().with_radio(988);
+        let log = open_once(&mut bench, board.clone());
+        fail_on_mock(&bench, &log, &board);
+        bench.disconnect();
+        assert_no_board(&bench.snapshot());
+
+        // Hold the handshake so the connecting state can be checked without a race.
+        let (resume, gate) = mpsc::channel();
+        bench.connect_with(
+            port(),
+            Box::new(move |p| {
+                let _ = gate.recv_timeout(Duration::from_secs(3));
+                Err(OpenError::NotFound(p.name.clone()))
+            }),
+        );
+        let connecting = bench.snapshot();
+        assert_eq!(connecting.phase, Phase::Connecting);
+        assert_no_board(&connecting);
+        resume.send(()).unwrap();
+        let failed = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
+        assert!(matches!(failed.phase, Phase::Failed(_)));
+        assert_no_board(&failed);
+
+        // Identical USB serial and port, but another board or an empty UID.
+        for uid in [[9; 12], [0; 12], [0xff; 12]] {
+            let mut other = board.clone();
+            other.uid = uid;
+            open_once(&mut bench, other);
+            let s = bench.snapshot();
+            assert_eq!(s.reading.uid_hash.is_some(), uid == [9; 12]);
+            assert_eq!(s.reading.failsafe_test, FailsafeTest::default());
+        }
+        // A matching prefix in a malformed reply cannot identify a board.
+        let mut malformed = board.uid.to_vec();
+        malformed.push(0);
+        let malformed_board = board.clone();
+        bench.connect_with(
+            port(),
+            Box::new(move |p| {
+                let fc = FaultyReply {
+                    fc: MockFc::new(malformed_board.clone()),
+                    code: cmd::UID,
+                    keep_first: false,
+                    payload: Some(malformed.clone()),
+                };
+                Ok((p.clone(), Box::new(fc)))
+            }),
+        );
+        let unknown = wait(&bench, |s| s.phase == Phase::Live);
+        assert_eq!(unknown.phase, Phase::Live);
+        assert!(unknown.reading.uid_hash.is_none());
+        assert_eq!(unknown.reading.failsafe_test, FailsafeTest::default());
+        let mut separate = Bench::default();
+        open_once(&mut separate, board.clone());
+        assert_eq!(
+            separate.snapshot().reading.failsafe_test,
+            FailsafeTest::default()
+        );
+        separate.disconnect();
+
+        let log = open_once(&mut bench, board.clone());
+        assert_only_failure(&bench.snapshot());
+        bench.reset_failsafe_test();
+        bench.start_failsafe_test();
+        let s = wait(&bench, |s| s.reading.failsafe_test.disarmed_reads >= 8);
+        assert_eq!(s.reading.failsafe_test.step, Some(FailsafeStep::TurnOffTx));
+        assert_eq!(
+            s.reading.failsafe_test.unresolved(),
+            Some(FailsafeWhy::ThrottleUp)
+        );
+        lock(&log).next = Some(board.clone().without_radio());
+        let s = wait(&bench, at_step(FailsafeStep::TurnOnTx));
+        assert!(s.reading.failsafe_test.throttle_fell);
+        lock(&log).next = Some(board.clone());
+        let s = wait(&bench, |s| s.reading.failsafe_test.result.is_some());
+        assert_eq!(s.reading.failsafe_test.result, Some(FailsafeResult::Passed));
+        assert!(lock(&bench.pending).is_empty());
+        open_once(&mut bench, board);
+        assert_eq!(
+            bench.snapshot().reading.failsafe_test,
+            FailsafeTest::default()
+        );
+    }
+
+    #[test]
+    fn a_reenumeration_timeout_cannot_clear_a_pending_failure() {
+        let mut bench = Bench::default();
+        let board = Scenario::with_battery().with_radio(988);
+        let log = open_once(&mut bench, board.clone());
+        fail_on_mock(&bench, &log, &board);
+        lock(&log).unplugged = true;
+        let waiting = wait(&bench, |s| s.phase == Phase::Waiting);
+        assert_eq!(waiting.phase, Phase::Waiting);
+        assert_no_board(&waiting);
+        let failed = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
+        assert!(matches!(failed.phase, Phase::Failed(_)));
+        assert_no_board(&failed);
+        open_once(&mut bench, board);
+        assert_only_failure(&bench.snapshot());
+    }
+
+    #[test]
+    fn an_automatic_reopen_does_not_move_failures_to_another_board() {
+        let board = Scenario::with_battery().with_radio(988);
+        let mut other = board.clone();
+        other.uid = [9; 12];
+        let (bench, logs) = plugged(vec![board.clone(), other, board.clone()]);
+        let first = wait(&bench, |s| s.phase == Phase::Live);
+        assert_eq!(first.phase, Phase::Live);
+        let log = lock(&logs)[0].clone();
+        fail_on_mock(&bench, &log, &board);
+        lock(&log).unplugged = true;
+        let next = wait(&bench, |s| s.phase == Phase::Live && s.reconnects == 1);
+        assert_eq!(next.phase, Phase::Live);
+        assert_ne!(first.reading.uid_hash, next.reading.uid_hash);
+        assert_eq!(next.reading.failsafe_test, FailsafeTest::default());
+        lock(&lock(&logs)[1]).unplugged = true;
+        let back = wait(&bench, |s| s.phase == Phase::Live && s.reconnects == 2);
+        assert_eq!(back.reading.uid_hash, first.reading.uid_hash);
+        assert_only_failure(&back);
+    }
+
+    /// The whole check against a board that behaves like Betaflight, and not one
+    /// question to it that the bench did not ask already.
+    #[test]
+    fn the_failsafe_check_only_watches_what_was_read_anyway() {
+        let on = Scenario::with_battery().with_radio(988);
+        let (bench, logs) = plugged(vec![on.clone()]);
+        let becomes = |board: Scenario| lock(&lock(&logs)[0]).next = Some(board);
+        // Every reading has been asked for once by the end of a round.
+        wait(&bench, |s| s.reading.radio.reads > 2);
+        let codes = |log: &MockLog| {
+            let codes = log.received.iter().copied();
+            codes.collect::<std::collections::BTreeSet<_>>()
+        };
+        let before = codes(&lock(&lock(&logs)[0]));
+
+        bench.start_failsafe_test();
+        let s = wait(&bench, at_step(FailsafeStep::TurnOffTx));
+        assert!(s.reading.failsafe_test.linked);
+        std::thread::sleep(Duration::from_millis(400));
+        becomes(on.clone().without_radio());
+        let s = wait(&bench, at_step(FailsafeStep::TurnOnTx));
+        assert_eq!(s.reading.failsafe_test.result, None);
+        becomes(on);
+        let s = wait(&bench, |s| s.reading.failsafe_test.result.is_some());
+        let test = &s.reading.failsafe_test;
+        assert_eq!(test.result, Some(FailsafeResult::Passed), "{test:?}");
+        assert_eq!(
+            (test.throttle_before, test.throttle_lost),
+            (Some(988), Some(885))
+        );
+        // Switched off for the check: that is not a dropout of the link.
+        assert_eq!(s.reading.radio.dropouts, 0);
+        let log = lock(&logs)[0].clone();
+        assert_eq!(codes(&lock(&log)), before);
+        assert!(before.iter().all(|c| link::is_allowed(*c)));
+        assert_eq!(s.refused, 0);
+
+        // A past success is not a fresh observation, even on the same board.
+        lock(&log).unplugged = true;
+        let back = wait(&bench, |s| s.phase == Phase::Live && s.reconnects == 1);
+        assert_eq!(back.phase, Phase::Live);
+        assert_eq!(back.reading.uid_hash, s.reading.uid_hash);
+        assert_eq!(back.reading.failsafe_test, FailsafeTest::default());
+    }
+
+    #[test]
+    fn a_pulled_cable_leaves_the_failsafe_check_unfinished() {
+        let board = Scenario::with_battery().with_radio(988);
+        let mut other = board.clone();
+        other.uid = [9; 12];
+        let unplugged = Some(FailsafeResult::Inconclusive(FailsafeWhy::Unplugged));
+        for (back, result) in [(board.clone(), unplugged), (other, None)] {
+            let (bench, logs) = plugged(vec![board.clone(), back]);
+            wait(&bench, |s| s.phase == Phase::Live);
+            bench.start_failsafe_test();
+            wait(&bench, at_step(FailsafeStep::TurnOffTx));
+            lock(&lock(&logs)[0]).unplugged = true;
+            let s = wait(&bench, |s| s.reconnects == 1 && s.phase == Phase::Live);
+            // The same board keeps what had been seen; another one, nothing.
+            assert_eq!(s.reading.failsafe_test.result, result);
+            assert_eq!(s.reading.failsafe_test.linked, result.is_some());
+            assert!(!s.reading.failsafe_test.is_running());
+        }
+    }
+
+    /// The channels stop answering while everything else goes on.
+    #[test]
+    fn channels_that_stop_answering_are_not_a_transmitter_switched_off() {
+        let board = Scenario::with_battery().with_radio(988);
+        let (bench, logs) = plugged(vec![board]);
+        wait(&bench, |s| s.reading.radio.reads > 2);
+        bench.start_failsafe_test();
+        wait(&bench, at_step(FailsafeStep::TurnOffTx));
+        lock(&lock(&logs)[0]).mute = vec![cmd::RC];
+        let s = wait(&bench, |s| s.reading.failsafe_test.result.is_some());
+        let test = &s.reading.failsafe_test;
+        assert_eq!(
+            test.result,
+            Some(FailsafeResult::Inconclusive(FailsafeWhy::NoData))
+        );
+        assert!(!test.lost);
+        assert!(s.reading.rc.is_none() && s.reading.radio.missed > 0);
+        let mut radio = s.checks.iter().filter(|c| ["B14", "B15"].contains(&c.id));
+        assert!(radio.all(|c| c.estado == Estado::Na), "{:?}", s.checks);
+    }
+
+    #[test]
+    fn a_silent_sensor_is_not_judged_by_its_last_readings() {
+        let fc = MockFc::new(Scenario::usb_only());
+        let log = fc.log();
+        let mut link = FcLink::new(Box::new(fc));
+        let mut r = Reading::default();
+        (0..40).for_each(|tick| read_live(&mut link, &mut r, tick, 0.04).unwrap());
+        assert!(r.imu_window.len() >= checks::IMU_MIN_SAMPLES);
+        lock(&log).mute = vec![cmd::RAW_IMU];
+        read_live(&mut link, &mut r, 0, 0.04).unwrap();
+        assert!(r.imu.is_none() && r.imu_window.len() >= checks::IMU_MIN_SAMPLES);
+        (0..3).for_each(|tick| read_live(&mut link, &mut r, tick, 1.0).unwrap());
+        assert!(r.imu.is_none() && r.imu_window.is_empty());
+        assert!(r.attitude.is_some());
+    }
+
+    /// A report takes both from the same copy of the state: they have to be of
+    /// the same moment, also right when the board is armed.
+    #[test]
+    fn every_reading_is_published_with_its_own_verdict() {
+        let board = Scenario::with_battery();
+        let (bench, logs) = plugged(vec![board]);
+        wait(&bench, |s| s.phase == Phase::Live);
+        lock(&lock(&logs)[0]).next = Some(Scenario::armed());
+        let mut armed = 0;
+        let t0 = Instant::now();
+        while armed < 5 && t0.elapsed() < Duration::from_secs(5) {
+            let s = bench.snapshot();
+            assert_eq!(s.checks, checks::run(&s.reading, &METEOR75_PRO));
+            armed += u32::from(s.reading.status.is_some_and(|s| s.armed()));
+            std::thread::sleep(Duration::from_millis(7));
+        }
+        assert_eq!(armed, 5);
     }
 
     #[test]

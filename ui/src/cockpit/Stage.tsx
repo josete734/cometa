@@ -11,16 +11,20 @@ import { World } from '../world/World'
 export function Video({
   channel,
   fill,
+  creditClass = 'right-1 bottom-1 max-w-[calc(100%-8px)]',
   children,
   class: cls,
 }: {
   channel: number
   fill?: boolean
+  /** Position in the visible frame, independent of how the camera is cropped. */
+  creditClass?: string
   /** Drawn over the picture, in its own coordinates. */
   children?: ComponentChildren
   class?: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const credit = channel === MAIN ? slice('picture').value.credit : ''
   const [ratio, setRatio] = useState(16 / 9)
   useEffect(() => {
     if (!canvas.current) return
@@ -39,6 +43,18 @@ export function Video({
         {channel === MAIN && <World onShow={() => setRatio(16 / 9)} />}
         {children}
       </div>
+      {credit && (
+        <span
+          class={cx('absolute bg-night/70 px-1 text-right text-paper text-xs', creditClass)}
+          title={credit}
+        >
+          <span class="@max-[200px]:sr-only">{credit}</span>
+          {/* The sidebar thumbnail may be only 72 px wide. */}
+          <span aria-hidden="true" class="hidden @max-[200px]:inline">
+            <span class="@max-[128px]:hidden">CC-BY 4.0 </span>scne.es
+          </span>
+        </span>
+      )}
     </div>
   )
 }
@@ -108,12 +124,17 @@ function Aim({ x, y, label, tone, ring }: Reference) {
 }
 
 /** `children` go between the picture and what is marked on it. */
-export function Stage({ children }: { children?: ComponentChildren }) {
+export function Stage({ children, creditClass }: { children?: ComponentChildren; creditClass: string }) {
   const picture = slice('picture').value
   const boxes = slice('boxes').value
   const aim = slice('aim').value
   return (
-    <Video channel={MAIN} fill={picture.fill} class={cx(!picture.live && '[&_canvas]:opacity-35')}>
+    <Video
+      channel={MAIN}
+      fill={picture.fill}
+      creditClass={creditClass}
+      class={cx(!picture.live && '[&_canvas]:opacity-35')}
+    >
       {children}
       {aim && <Aim {...aim} />}
       <Boxes boxes={boxes} />

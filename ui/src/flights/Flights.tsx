@@ -25,7 +25,7 @@ const close = () => ask('flights.close')
 function One() {
   const review = useSlice('review')
   useLayer(close)
-  if (review?.state === 'ready') return <ReviewPage review={review} />
+  if (review?.state === 'ready') return <ReviewPage key={review.data} review={review} />
   return (
     <Page
       title={t('Vuelos')}

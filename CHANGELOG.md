@@ -1,6 +1,28 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.3.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.3.2.
+
+## [2.3.2] — 2026-12-31
+
+### Meteor practice, flight review and controller checks
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-macOS-arm64.zip)
+
+- **Simulator.** Practise hovering with the Meteor from the ground or in the air. Pause to compare throttle and roll inputs from the same position, see when a descent stops and rewind the exercise. The model accounts for battery charge and rotor response.
+- **Legion Go and ELRS.** Check the controller offline, see which input prevents arming and choose a softer throttle profile. Reaching minimum transmitted throttle with the stick fully down locks the next climb until requested. Check your controls and settings before using the update.
+- **Visual motion.** Frame pairs, fresh attitude readings and elapsed time show how the observation is progressing. Repeated images are identified separately. The ELRS alert is advisory. Visual braking is available only in the simulator. The release has not been flight-tested.
+- **Betaflight and flights.** The USB bench separates the six movements by a steady return to centre. Review motor load, current and low throttle in Blackbox recordings. Replay a selected interval, compare logs and keep telemetry, height references and battery history with the correct flight.
+- **Maps and MAVLink.** Review waypoints outside the geofence and practise incidents offline. Cometa respects a confirmed ArduCopter return home when the battery is low or the aircraft leaves the geofence. The checks resume if the return stops. Manual landing remains available.
+- **Web.** Review flight data locally in the browser and keep storage totals consistent during concurrent uploads.
+
+### Práctica con el Meteor, revisión de vuelos y comprobación del mando
+
+- **Simulador.** Practica el estacionario con el Meteor desde el suelo o en el aire. En pausa puedes comparar el gas y el alabeo desde la misma posición, ver cuándo se detiene el descenso y retroceder en el ejercicio. El modelo tiene en cuenta la carga de la batería y la respuesta de los motores.
+- **Legion Go y ELRS.** Comprueba el mando sin radio, identifica qué impide armar y elige un perfil de gas más suave. Al alcanzar el mínimo transmitido con la palanca a fondo hay que volver a pulsar «Iniciar subida». Revisa el mando y los ajustes antes de usar la actualización.
+- **Movimiento visual.** El indicador muestra los pares de imágenes, las lecturas recientes de orientación y el tiempo observado. También identifica imágenes repetidas. En ELRS el aviso es informativo. El freno visual solo está disponible en el simulador. Esta versión no se ha probado en vuelo.
+- **Betaflight y vuelos.** El banco USB espera a que vuelvas al centro entre los seis movimientos. La caja negra muestra la carga de los motores, el consumo y el gas bajo. Puedes repetir un tramo y comparar registros. La telemetría, las referencias de altura y la batería se mantienen asociadas al vuelo correspondiente.
+- **Mapas y MAVLink.** Revisa los puntos fuera de la geocerca y practica incidentes sin conexión. Cometa respeta el retorno confirmado de ArduCopter ante batería baja o salida de la geocerca. Si el retorno se interrumpe, vuelve a comprobar ambos límites. El aterrizaje manual sigue disponible.
+- **Web.** Revisa los datos de vuelo en el navegador. Las subidas simultáneas mantienen el recuento del espacio utilizado.
 
 ## [2.3.1] — 2026-12-28
 

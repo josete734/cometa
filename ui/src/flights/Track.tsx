@@ -18,13 +18,21 @@ const LOW = { top: 68, bottom: 24, left: 24, right: 24 }
 /** The path, broken wherever readings are missing. */
 export function pieces(data: Data): [...Place, number | null][][] {
   const every = Math.max(1, Math.ceil(data.rows.length / MOST))
-  const cuts = new Set(data.cuts)
+  const cuts = new Set([...data.cuts, ...(data.holes?.[6] ?? [])])
   const out: [...Place, number | null][][] = [[]]
   data.rows.forEach((row, i) => {
     const [, alt, , , , , lat, lon] = row
     if (cuts.has(i) || lat == null || lon == null) out.push([])
-    if (lat != null && lon != null && (i % every === 0 || cuts.has(i) || cuts.has(i + 1)))
-      out.at(-1)?.push([lon, lat, alt])
+    if (
+      lat != null &&
+      lon != null &&
+      (i % every === 0 ||
+        cuts.has(i) ||
+        cuts.has(i + 1) ||
+        data.rows[i - 1]?.[6] == null ||
+        data.rows[i + 1]?.[6] == null)
+    )
+      out.at(-1)?.push([lon, lat, data.altitudeRefs ? null : alt])
   })
   return out.filter((piece) => piece.length)
 }
@@ -72,7 +80,7 @@ function Tools({
 }: {
   film: Film
   raised: boolean
-  onRaise: () => void
+  onRaise?: () => void
   all: Place[]
 }) {
   const map = useMap()
@@ -87,6 +95,7 @@ function Tools({
     <MapTools class="top-3 right-3 compact:left-3 compact:flex-row! compact:justify-end">
       <Button
         label={raised ? t('Ver en plano') : t('Ver la altura en 3D')}
+        disabled={!onRaise}
         pressed={raised}
         onClick={onRaise}
       >
@@ -134,7 +143,12 @@ export function Track({ data, film }: { data: Data; film: Film }) {
       over={over}
       start={start}
     >
-      <Tools film={film} raised={raised} onRaise={() => setRaised(!raised)} all={all} />
+      <Tools
+        film={film}
+        raised={raised}
+        onRaise={data.altitudeRefs ? undefined : () => setRaised(!raised)}
+        all={all}
+      />
       <Mark at={home} kind="home" />
       {data.photos.slice(0, 200).map(
         (photo) =>

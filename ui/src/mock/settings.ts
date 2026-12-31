@@ -152,6 +152,7 @@ export const slices = {
   },
   safety: {
     no_gps: has('nogps'),
+    battery_locked: has('flying') && !has('sim'),
     batteries: has('empty')
       ? []
       : has('many')
@@ -160,6 +161,27 @@ export const slices = {
             pack(1, has('long') ? { name: LONG } : {}),
             pack(2, { health: 'Vigilar', tone: 'warn', min_cell: 3.31 }),
             pack(3, { health: 'Retirar', tone: 'danger', cycles: 312, min_cell: null }),
+            pack(4, {
+              name: 'LAVA II',
+              cells: 1,
+              mah: 680,
+              chemistry: 'lihv',
+              charge: 'full',
+              resistance: { mohm: 41, change: 28 },
+              measurements: [{ when: 1798000000, mah: 612 }],
+              runs: [
+                [1798400000, 3190, 15300, true],
+                [1798300000, 3400, 11200, false],
+              ].map(([when, min_mv, peak_ma, incident]) => ({
+                when: Number(when),
+                seconds: 122,
+                min_mv: Number(min_mv),
+                peak_ma: Number(peak_ma),
+                used_mah: 155,
+                incident: Boolean(incident),
+                mohm: 41,
+              })),
+            }),
           ],
     demo: has('sim'),
   },
@@ -177,6 +199,7 @@ export const slices = {
   sim_setup: {
     running: has('sim'),
     workshop: has('workshop'),
+    woodsCredit: 'Obra derivada de PNOA (consulta 2026) y MDT05-cob1 2008-2015 CC-BY 4.0 scne.es',
     wind: !has('workshop'),
     sound: true,
     attempt: false,
@@ -195,7 +218,15 @@ export const slices = {
     detail: has('meteor')
       ? 'Empieza en tierra. Al centrar el gas se mantiene. No retiene la posición'
       : 'Vuelo estabilizado por GPS con la cámara nivelada',
-    meteor: has('meteor') && has('sim') ? { wind: true, angle: false } : null,
+    meteor:
+      has('meteor') && has('sim')
+        ? {
+            wind: true,
+            angle: false,
+            soft: true,
+            pack: has('workshop') ? null : { charge: 100, volts: 4.149, hover: 25.5 },
+          }
+        : null,
     camera: has('meteor') && has('sim') ? { tilt: 25, fov: 115 } : null,
     quality: 75,
     video: has('long') ? `${LONG}.mp4` : null,
@@ -204,6 +235,7 @@ export const slices = {
   },
   pad: {
     source: 'pad',
+    elrs: has('elrs'),
     switch: has('linked') ? 'Centra las palancas para cambiarlo' : null,
     axes: ['throttle', 'yaw', 'pitch', 'roll'],
     pads: has('nopad')
@@ -230,6 +262,15 @@ export const slices = {
     check: has('checking')
       ? {
           seen: ['a', 'b', 'x', 'up', 'lb', 'lx-', 'lx+', 'ly+', 'lt'],
+          elrs: has('elrs')
+            ? {
+                phase: 'minimum',
+                blocker: null,
+                practiced: false,
+                direction: 'leftDown',
+                roll: { state: 'idle', prompt: '', left: 0, right: 0, polls: 0 },
+              }
+            : null,
           total: 24,
           neutral: false,
           complete: false,

@@ -6,6 +6,8 @@ import type {
   StyleSpecification,
 } from 'maplibre-gl'
 import type { Basemap, Ground } from '../bridge/types'
+import { facades } from './facades'
+import { grainLayer, pavements } from './pavement'
 
 /** What lies under everything else. */
 export type Base = 'streets' | 'aerial' | 'topo' | 'forest'
@@ -16,6 +18,12 @@ export interface Look {
   relief?: boolean
   /** The ground in three dimensions. */
   raised?: boolean
+  /** A separate map camera. Never overlay estimated obstacles on a flight map. */
+  flyby?: 'ground' | 'buildings'
+  /** Use the local MDSn only on the separate building source of a tour. */
+  lidar?: boolean
+  /** Show the actual roofs in the aerial photo when looking straight down. */
+  overhead?: boolean
 }
 
 /** What a page adds to the map. A change of data keeps the camera and the tiles. */
@@ -51,6 +59,28 @@ const INK = {
   dim: '#a5a39b',
   water: '#7fa9bb',
   halo: '#0b0b0b',
+}
+// Aerial photos have daylight exposure. Keep neighbouring street-only tiles
+// readable at the same brightness without changing any in-flight basemap.
+const SUN = {
+  ...INK,
+  sea: '#668897',
+  river: '#64929f',
+  shore: '#93a699',
+  land: '#aba794',
+  coast: '#b3b5a1',
+  green: '#687e58',
+  field: '#a29d65',
+  town: '#a59782',
+  works: '#918c83',
+  building: '#968577',
+  wall: '#605348',
+  path: '#c4aa7f',
+  minor: '#737475',
+  major: '#595a5b',
+  motorway: '#505257',
+  rail: '#464549',
+  border: '#afa79b',
 }
 const FONT = ['Geist Medium', 'Geist']
 
@@ -122,7 +152,7 @@ const GREEN = kind(
 )
 const LINES = kind('river', 'stream', 'canal', 'ditch', 'drain')
 
-function fields(): LayerSpecification[] {
+function fields(ink: typeof INK): LayerSpecification[] {
   const fill = (id: string, layer: string, color: string, filter?: FilterSpecification) =>
     ({
       id,
@@ -133,17 +163,17 @@ function fields(): LayerSpecification[] {
       paint: { 'fill-color': color, 'fill-antialias': false },
     }) as LayerSpecification
   return [
-    fill('earth', 'earth', INK.land),
-    fill('cover', 'landcover', INK.green, kind('forest', 'scrub', 'grassland', 'wetland')),
-    fill('town', 'landuse', INK.town, kind('residential', 'commercial', 'urban_area', 'school', 'hospital')),
-    fill('field', 'landuse', INK.field, kind('farmland', 'farm', 'orchard', 'vineyard', 'farmyard')),
-    fill('green', 'landuse', INK.green, GREEN),
-    fill('works', 'landuse', INK.works, kind('industrial', 'aerodrome', 'railway', 'quarry', 'military')),
-    fill('water', 'water', INK.sea, ['==', ['geometry-type'], 'Polygon']),
+    fill('earth', 'earth', ink.land),
+    fill('cover', 'landcover', ink.green, kind('forest', 'scrub', 'grassland', 'wetland')),
+    fill('town', 'landuse', ink.town, kind('residential', 'commercial', 'urban_area', 'school', 'hospital')),
+    fill('field', 'landuse', ink.field, kind('farmland', 'farm', 'orchard', 'vineyard', 'farmyard')),
+    fill('green', 'landuse', ink.green, GREEN),
+    fill('works', 'landuse', ink.works, kind('industrial', 'aerodrome', 'railway', 'quarry', 'military')),
+    fill('water', 'water', ink.sea, ['==', ['geometry-type'], 'Polygon']),
   ]
 }
 
-function roads(): LayerSpecification[] {
+function roads(ink: typeof INK, detailed: boolean): LayerSpecification[] {
   const line = (
     id: string,
     layer: string,
@@ -167,25 +197,36 @@ function roads(): LayerSpecification[] {
       },
     }) as LayerSpecification
   return [
-    line('shore', 'water', INK.shore, grow([8, 0.4], [16, 1.2]), ['==', ['geometry-type'], 'Polygon']),
-    line('river', 'water', INK.river, grow([8, 0.6], [14, 1.6], [18, 5]), LINES),
+    line('shore', 'water', ink.shore, grow([8, 0.4], [16, 1.2]), ['==', ['geometry-type'], 'Polygon']),
+    line('river', 'water', ink.river, grow([8, 0.6], [14, 1.6], [18, 5]), LINES),
     {
       id: 'building',
       type: 'fill',
       source: 'streets',
       'source-layer': 'buildings',
       minzoom: 13,
-      paint: { 'fill-color': INK.building, 'fill-outline-color': INK.wall },
+      paint: { 'fill-color': ink.building, 'fill-outline-color': ink.wall },
     },
-    line('border', 'boundaries', INK.border, grow([4, 0.6], [12, 1.4]), undefined, { dash: [4, 3] }),
-    line('rail', 'roads', INK.rail, grow([9, 0.6], [16, 2]), kind('rail'), { dash: [3, 2] }),
-    line('path', 'roads', INK.path, grow([12, 0.6], [16, 1.4], [19, 3]), kind('path'), {
-      minzoom: 12,
-      dash: [3, 2],
-    }),
-    line('minor', 'roads', INK.minor, grow([10, 0.5], [14, 1.6], [18, 9]), kind('minor_road', 'other')),
-    line('major', 'roads', INK.major, grow([7, 0.6], [14, 2.6], [18, 13]), kind('major_road')),
-    line('motorway', 'roads', INK.motorway, grow([5, 0.7], [14, 3.4], [18, 16]), kind('highway')),
+    line('border', 'boundaries', ink.border, grow([4, 0.6], [12, 1.4]), undefined, { dash: [4, 3] }),
+    line(
+      'rail',
+      'roads',
+      ink.rail,
+      grow([9, 0.6], [16, 2]),
+      detailed ? all(kind('rail'), ['!=', ['get', 'is_tunnel'], true]) : kind('rail'),
+      { dash: [3, 2] },
+    ),
+    ...(detailed
+      ? pavements()
+      : [
+          line('path', 'roads', ink.path, grow([12, 0.6], [16, 1.4], [19, 3]), kind('path'), {
+            minzoom: 12,
+            dash: [3, 2],
+          }),
+          line('minor', 'roads', ink.minor, grow([10, 0.5], [14, 1.6], [18, 9]), kind('minor_road', 'other')),
+          line('major', 'roads', ink.major, grow([7, 0.6], [14, 2.6], [18, 13]), kind('major_road')),
+          line('motorway', 'roads', ink.motorway, grow([5, 0.7], [14, 3.4], [18, 16]), kind('highway')),
+        ]),
   ]
 }
 
@@ -251,7 +292,7 @@ function names(lang: string, over: boolean, sheet?: Ground | null): LayerSpecifi
 }
 
 /** Natural Earth: what there is to see before any map has been downloaded. */
-function world(lang: string, over: boolean): [LayerSpecification[], LayerSpecification[]] {
+function world(lang: string, over: boolean, ink: typeof INK): [LayerSpecification[], LayerSpecification[]] {
   const name: ExpressionSpecification = ['get', lang === 'es' ? 'name' : 'name:en']
   const text = (id: string, color: string, size: ExpressionSpecification, filter: FilterSpecification) =>
     ({
@@ -282,14 +323,14 @@ function world(lang: string, over: boolean): [LayerSpecification[], LayerSpecifi
         type: 'fill',
         source: 'world',
         filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'fill-color': INK.land, 'fill-antialias': false },
+        paint: { 'fill-color': ink.land, 'fill-antialias': false },
       },
       {
         id: 'coast',
         type: 'line',
         source: 'world',
         filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'line-color': INK.coast, 'line-width': 1 },
+        paint: { 'line-color': ink.coast, 'line-width': 1 },
       },
     ],
     [
@@ -306,28 +347,53 @@ function world(lang: string, over: boolean): [LayerSpecification[], LayerSpecifi
 /** The whole map as one value: what is on the disk, how the pilot wants it and what the page adds. */
 export function mapStyle(has: Basemap, look: Look, lang: string, over: Over = {}): StyleSpecification {
   const photo = look.base !== 'streets' && !!has[look.base]
-  const [land, towns] = world(lang, photo)
+  const ink = look.flyby ? SUN : INK
+  const [land, towns] = world(lang, photo, ink)
   const streets = !!has.streets
+  const detailed = !!look.flyby && !!has.streets && has.streets.deepest >= 15
+  const buildings = look.flyby === 'buildings' && has.streets && has.streets.deepest >= 15
+  const tilesets = sources(has, look.base)
+  // Lower zooms can merge a whole block. A missing z15 tile must never
+  // produce a single giant building from the map's usual sparse fallback.
+  if (buildings && tilesets.streets?.type === 'vector') {
+    tilesets.footprints = {
+      ...tilesets.streets,
+      ...(look.lidar && { tiles: tiles('roofs', has.revision) }),
+      minzoom: 15,
+      maxzoom: 15,
+      sparse: false,
+    }
+  }
   return {
     version: 8,
     // Changing what is under it must not blink.
     transition: { duration: 0, delay: 0 },
-    sources: { ...sources(has, look.base), ...over.sources },
-    ...(look.raised && { terrain: { source: 'ground', exaggeration: 1.15 } }),
-    ...(look.raised && {
+    sources: { ...tilesets, ...over.sources },
+    ...(look.raised && { terrain: { source: 'ground', exaggeration: look.flyby ? 1 : 1.15 } }),
+    ...((look.raised || look.flyby) && {
       sky: {
-        'sky-color': '#0b1216',
-        'horizon-color': '#1c2529',
-        'fog-color': '#0b0b0b',
-        'fog-ground-blend': 0.6,
+        'sky-color': look.flyby ? '#6d99b5' : '#0b1216',
+        'horizon-color': look.flyby ? '#e5e0d1' : '#1c2529',
+        'fog-color': look.flyby ? '#c1caca' : '#0b0b0b',
+        'fog-ground-blend': look.flyby ? 0.76 : 0.6,
+      },
+    }),
+    ...(look.flyby && {
+      light: {
+        anchor: 'map' as const,
+        position: [1.5, 205, 43] as [number, number, number],
+        color: '#fff3d9',
+        'ambient-color': '#d3e2f5',
+        'ambient-intensity': 0.62,
+        intensity: 0.58,
       },
     }),
     layers: [
-      { id: 'sea', type: 'background', paint: { 'background-color': INK.sea } },
+      { id: 'sea', type: 'background', paint: { 'background-color': ink.sea } },
       ...land,
-      ...(streets ? fields() : []),
+      ...(streets ? fields(ink) : []),
       ...(look.relief && !photo ? [shade(0.5)] : []),
-      ...(streets ? roads() : []),
+      ...(streets ? roads(ink, detailed && !photo) : []),
       ...(photo
         ? [
             {
@@ -337,16 +403,18 @@ export function mapStyle(has: Basemap, look: Look, lang: string, over: Over = {}
               paint: {
                 'raster-fade-duration': 120,
                 // White paper would hide what is drawn over it, and the eyes are used to the dark.
-                'raster-brightness-max': look.base === 'topo' ? 0.8 : 0.92,
-                'raster-saturation': -0.12,
+                'raster-brightness-max': look.flyby ? 1 : look.base === 'topo' ? 0.8 : 0.92,
+                'raster-saturation': look.flyby ? 0 : -0.12,
               },
             } as LayerSpecification,
           ]
         : []),
       ...(look.relief && photo && look.base !== 'topo' ? [shade(0.35)] : []),
+      ...(detailed && !look.overhead ? [grainLayer()] : []),
       ...(over.ground ?? []),
-      ...towns,
-      ...(streets ? names(lang, photo, look.base === 'topo' ? has.topo : null) : []),
+      ...(buildings ? facades(true, photo && look.overhead) : []),
+      ...(look.flyby ? [] : towns),
+      ...(streets && !look.flyby ? names(lang, photo, look.base === 'topo' ? has.topo : null) : []),
       ...(over.layers ?? []),
     ],
   }

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ask, call, useSlice } from '../bridge/client'
 import { Button, Field } from '../kit/controls'
@@ -8,15 +9,20 @@ import { Num } from '../kit/Num'
 import { Sure, useLayer } from '../kit/overlay'
 import { bytes, cx, daySaved, figure, meters, moment, NONE } from '../lib/format'
 import { lang, t } from '../lib/t'
-import { useMap } from '../map/MapView'
+import { type Place, useMap } from '../map/MapView'
 import { Pin } from '../map/Pin'
+import { Flyby } from './Flyby'
 import { goTo, type Mode, mode } from './mode'
 import type { Found, Here, Named, Saved } from './types'
 
 const mark = (at: [number, number] | null) => ask('maps.here', { at })
+const flyOver = signal<((at: Place) => void) | null>(null)
 
 function show(found: Found) {
-  if ('bounds' in found) return goTo({ bounds: found.bounds })
+  if ('bounds' in found) {
+    mark(null)
+    return goTo({ bounds: found.bounds })
+  }
   goTo({ center: found.at, zoom: 16 })
   mark(found.at)
 }
@@ -31,17 +37,19 @@ const withCountry = (found: Found): Found => {
 function Search({ marked, onFound }: { marked?: string; onFound: (found: Found[] | null) => void }) {
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found[] | null>(null)
-  const latest = useRef('')
+  const latest = useRef(0)
   const set = (next: Found[] | null) => {
     setFound(next)
     onFound(next)
   }
   const look = (typed: string) => {
     setQuery(typed)
-    latest.current = typed
-    if (typed.trim().length < 2) return set(null)
+    const request = ++latest.current
+    // Enter may be pressed before the new reply, even for an invalid point.
+    set(null)
+    if (typed.trim().length < 2) return
     call<Found[]>('maps.find', { q: typed.slice(0, 100) })
-      .then((next) => latest.current === typed && set(next.map(withCountry)))
+      .then((next) => latest.current === request && set(next.map(withCountry)))
       .catch(() => {})
   }
   // Once a place is chosen, or the map is tapped, the results make way for its sheet.
@@ -88,7 +96,9 @@ function Search({ marked, onFound }: { marked?: string; onFound: (found: Found[]
           ))}
           {!found.length && (
             <li class="py-3 text-paper-2">
-              {t('Nada con ese nombre. Prueba con un pueblo, una ciudad o unas coordenadas.')}
+              {/\d/.test(query) && /^[\s\d.,;°º'’′"”″+NSEWO-]+$/i.test(query)
+                ? t('Revisa las coordenadas. Separa la latitud y la longitud con una coma y un espacio.')
+                : t('Nada con ese nombre. Prueba con un pueblo, una ciudad o unas coordenadas.')}
             </li>
           )}
         </ul>
@@ -142,11 +152,14 @@ function Places() {
                   class={cx(item(false), 'min-h-13 px-1! py-1.5')}
                   onClick={() => {
                     const at = place.at as [number, number]
-                    // Known to a few kilometres, only the map goes there.
-                    if (place.id === 'pilot' && place.detail) goTo({ center: at, zoom: 11 })
-                    // A drone in the air moves on: a mark would stay behind.
-                    else if (place.id === 'drone' && place.height == null) goTo({ center: at, zoom: 16 })
-                    else show({ name: place.name, at })
+                    // A moving or approximate position must not leave a fixed pin.
+                    if (
+                      (place.id === 'pilot' && place.detail) ||
+                      (place.id === 'drone' && place.height == null)
+                    ) {
+                      mark(null)
+                      goTo({ center: at, zoom: place.id === 'pilot' ? 11 : 16 })
+                    } else show({ name: place.name, at })
                   }}
                 >
                   {inside}
@@ -282,16 +295,22 @@ function name(saved: Saved): string {
   if (saved.kind === 'spain') return t('España, calles y caminos')
   if (saved.kind === 'streets') return t('Calles y caminos')
   if (saved.kind === 'relief') return t('Relieve')
+  if (saved.kind === 'surface') return t('Alturas LiDAR')
   if (saved.layer === 'topo') return t('Topográfico')
   return saved.layer === 'forest' ? t('Vegetación') : t('Foto aérea')
 }
 
-const middle = ([[west, south], [east, north]]: Saved['bounds']) =>
-  `${((south + north) / 2).toFixed(2)}, ${((west + east) / 2).toFixed(2)}`
+// Keep both coordinates together even when three actions share a narrow row.
+const position = ([east, north]: Saved['anchor']) => `${north.toFixed(2)},\u00a0${east.toFixed(2)}`
+
+function areaName(saved: Saved): string {
+  return saved.near ? `${name(saved)} · ${t('Cerca de ~', saved.near)}` : name(saved)
+}
 
 /** What is on this computer: go there, take it out or delete it. */
 function Kept() {
   const library = useSlice('maps')
+  const preview = flyOver.value
   const [dropping, setDropping] = useState<Saved>()
   const saved = library?.saved
   return (
@@ -309,20 +328,38 @@ function Kept() {
             <button
               type="button"
               class="min-h-14 min-w-0 flex-1 py-1.5 text-left hover:bg-plate-2"
-              onClick={() => goTo({ bounds: one.bounds })}
+              onClick={() => {
+                mark(one.kind === 'spain' ? null : one.anchor)
+                goTo({ bounds: one.bounds })
+              }}
             >
-              <span class="block truncate font-medium">{name(one)}</span>
+              <span class="block font-medium">{name(one)}</span>
+              {one.near && (
+                <span data-saved-near class="block text-ice text-sm [overflow-wrap:anywhere]">
+                  {t('Cerca de ~', one.near)}
+                </span>
+              )}
               <span class="block text-paper-2 text-sm tabular-nums">
                 {[
                   one.date && daySaved(one.date, 'short'),
                   bytes(one.bytes),
                   one.metres != null && t('~ m por punto', figure(one.metres, one.metres < 1 ? 2 : 1)),
-                  one.kind === 'spain' ? null : one.away ? t('a ~ de ti', one.away) : middle(one.bounds),
+                  one.kind === 'spain' ? null : one.away ? t('a ~ de ti', one.away) : position(one.anchor),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
               </span>
             </button>
+            {preview && (one.layer === 'aerial' || one.kind === 'streets') && (
+              <Button
+                data-saved-flyby={one.layer ?? one.kind}
+                kind="quiet"
+                icon="drone"
+                label={`${t('Sobrevolar')} · ${areaName(one)} · ${position(one.anchor)}`}
+                disabled={library?.busy}
+                onClick={() => preview(one.anchor)}
+              />
+            )}
             {one.kind === 'photo' && (
               <Button
                 kind="quiet"
@@ -353,7 +390,7 @@ function Kept() {
           <p>
             {t(
               '~ del ~. Se liberan ~.',
-              name(dropping),
+              areaName(dropping),
               daySaved(dropping.date, 'short'),
               bytes(dropping.bytes),
             )}
@@ -395,15 +432,17 @@ function OnMap() {
           <span class="pointer-events-none block size-4 rotate-45 border-2 border-night bg-flare outline-2 outline-flare" />
         </Pin>
       )}
-      <Button
-        class="absolute top-4 left-4"
-        icon="crosshair"
-        label={t('Marcar el centro del mapa')}
-        onClick={() => {
-          const { lng, lat } = map.getCenter()
-          mark([lng, lat])
-        }}
-      />
+      <div class="absolute top-4 left-4 flex flex-col items-start gap-2">
+        <Button
+          icon="crosshair"
+          label={t('Marcar el centro del mapa')}
+          onClick={() => {
+            const { lng, lat } = map.getCenter()
+            mark([lng, lat])
+          }}
+        />
+        <Flyby mark={here?.at} shortcut={flyOver} />
+      </div>
     </>
   )
 }

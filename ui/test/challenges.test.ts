@@ -1,7 +1,54 @@
 import { expect, it } from 'vitest'
-import type { Challenge, ChallengeReview } from '../src/bridge/types'
+import type {
+  Challenge,
+  ChallengeReview,
+  ChallengeRoute,
+  Practice,
+  WorkshopCrossing,
+} from '../src/bridge/types'
 import { pointAt, reviewMap, routeAt } from '../src/cockpit/ChallengeReview'
-import { framing } from '../src/cockpit/Challenges'
+import { crossingSteps, framing, offersCrossing } from '../src/cockpit/Challenges'
+import type { SimSetup } from '../src/settings/types'
+
+it('offers the indoor exercise only in a paused, manual Meteor free flight', () => {
+  const practice = { paused: true, workshop: true } as Practice
+  const sim = { running: true, workshop: true, craft: 'gas', external: false } as SimSetup
+  expect(offersCrossing(practice, sim)).toBe(true)
+  expect(offersCrossing(practice)).toBe(false)
+  for (const craft of ['neo', 'angle', 'acro', null] as const) {
+    expect(offersCrossing(practice, { ...sim, craft })).toBe(false)
+  }
+  for (const change of [
+    { running: false },
+    { workshop: false },
+    { attempt: true },
+    { external: true },
+    { video: 'clip' },
+  ]) {
+    expect(offersCrossing(practice, { ...sim, ...change })).toBe(false)
+  }
+  for (const change of [
+    { paused: false },
+    { workshop: false },
+    { clip: {} },
+    { drill: {} },
+    { lesson: {} },
+    { challenge: {} },
+    { crossing: {} },
+  ]) {
+    expect(offersCrossing({ ...practice, ...change } as Practice, sim)).toBe(false)
+  }
+})
+
+it('keeps the previous steps on a failed stop and marks all three only on success', () => {
+  const run: WorkshopCrossing = { step: 1, progress: 0.6, height: 1.2, cue: '', complete: null }
+  expect(crossingSteps(run).map((step) => step.fill)).toEqual([1, 0.6, 0])
+  const failed = crossingSteps({ ...run, step: 2, complete: false })
+  expect(failed.map((step) => step.done)).toEqual([true, true, false])
+  expect(failed[2].current).toBe(true)
+  const success = crossingSteps({ ...run, step: 2, complete: true })
+  expect(success.every((step) => step.done && !step.current && step.fill === 1)).toBe(true)
+})
 
 const flight: ChallengeReview = {
   result: { complete: true, title: '', contacts: 1, framed: 90, error: 0.6 },
@@ -41,6 +88,52 @@ it('keeps north up, true angles, the H and the whole orbit inside the review', (
     expect(cy).toBeLessThanOrEqual(170.01)
   }
   expect(line(flight.path).split(' ')).toHaveLength(4)
+})
+
+it('frames the previous best without letting it move the current cursor or the walker', () => {
+  const ghost: NonNullable<ChallengeReview['ghost']> = [
+    [0, 0],
+    [42, -37],
+    [-64, 12],
+    [0, 0],
+  ]
+  const walk: ChallengeRoute = { ...flight, reference: flight.path.map(([, , time]) => [time, time * 2]) }
+  const review = { ...walk, ghost }
+  const { xy, line } = reviewMap(review, false)
+  for (const point of ghost) {
+    const { cx, cy } = xy(point)
+    expect(cx).toBeGreaterThanOrEqual(13.99)
+    expect(cx).toBeLessThanOrEqual(286.01)
+    expect(cy).toBeGreaterThanOrEqual(13.99)
+    expect(cy).toBeLessThanOrEqual(170.01)
+  }
+  expect(line(ghost)).not.toEqual(line(flight.path))
+  for (const at of [20, 20.25, 21, 22.5, 25, 26]) {
+    expect(routeAt(review, at)).toEqual(routeAt(walk, at))
+  }
+})
+
+it('keeps the indoor stop independent of the first successful crossing', () => {
+  const route = {
+    path: [
+      [0, 0, 0],
+      [0.2, 4, 5],
+      [0, 5.3, 7],
+    ],
+    ghost: [
+      [0, 0],
+      [-0.5, 4],
+      [-0.3, 4.7],
+    ],
+    reference: [[0, 4]],
+    events: [],
+    sections: [],
+  } satisfies ChallengeRoute
+  const stop = routeAt(route, 7)
+  expect(stop.cursor.slice(0, 2)).toEqual([0, 5.3])
+  expect(stop.subject).toEqual([0, 4])
+  expect(stop.section).toBeUndefined()
+  expect(stop.end).toBe(7)
 })
 
 it('uses actual section times rather than assuming a constant sampling rate', () => {

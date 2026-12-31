@@ -47,7 +47,7 @@ export function StickTest() {
             {down ? t('~ pulsado', name) : t('~ suelto', name)}
           </span>
         ))}
-        <span class="text-paper-2">{t('Los dos a la vez desarman.')}</span>
+        <span class="text-paper-2">{t('En vuelo, mantener LB + RB 0,3 s desarma y el dron cae.')}</span>
       </p>
     </div>
   )

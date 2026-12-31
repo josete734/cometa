@@ -89,6 +89,13 @@ jobs:
           dirname "$(command -v node)" >> "$GITHUB_PATH"
       - name: Siete idiomas en ${{ matrix.size }}
         run: pnpm --dir ui screens ${{ matrix.size }}
+      - name: Ensayo local, controles táctiles y aislamiento de órdenes
+        if: matrix.size == '800x500'
+        working-directory: ui
+        run: |
+          node scripts/rehearsal.mjs
+          node scripts/bench-test.mjs
+          node scripts/lab-test.mjs
 
   mac:
     uses: ./.github/workflows/macos.yml

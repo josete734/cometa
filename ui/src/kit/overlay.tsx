@@ -17,7 +17,9 @@ export function useLayer(close: (() => void) | undefined) {
   const last = useRef(close)
   last.current = close
   const open = !!close
-  useEffect(() => {
+  // showModal() transfers focus during layout. Own Escape and B in that
+  // same commit, even if a busy renderer delays the first paint.
+  useLayoutEffect(() => {
     if (!open) return
     const layer = () => last.current?.()
     layers.push(layer)

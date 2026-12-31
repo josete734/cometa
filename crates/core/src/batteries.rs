@@ -14,6 +14,31 @@ pub enum Chemistry {
     Lihv,
 }
 
+/// About the whole life of a small pack.
+const KEPT_RUNS: usize = 200;
+
+/// One confirmed arm/disarm session. The counter need not start at zero.
+/// A flight is neither a complete charge cycle nor a capacity measurement.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Run {
+    pub when: i64,
+    pub seconds: u32,
+    /// Under load. A healthy 1S pack dips below 3.3 V in a punch: it says nothing of its health.
+    pub min_mv: u32,
+    pub peak_ma: i32,
+    pub used_mah: Option<u32>,
+    pub incident: bool,
+    /// Voltage lost per amp, pack and leads. Only from flights that can be compared.
+    #[serde(default)]
+    pub mohm: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Measurement {
+    pub when: i64,
+    pub mah: u32,
+}
+
 /// A manual observation at rest, separate from the lowest *loaded* voltage.
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -62,6 +87,13 @@ pub struct BatteryPack {
     charge_since: i64,
     #[serde(default)]
     pub notes: String,
+    /// Used since the last full cycle was added.
+    #[serde(default)]
+    cycle_mah: u32,
+    #[serde(default)]
+    pub runs: Vec<Run>,
+    #[serde(default)]
+    pub measurements: Vec<Measurement>,
 }
 
 impl BatteryPack {
@@ -81,7 +113,63 @@ impl BatteryPack {
             charge: Charge::Unknown,
             charge_since: 0,
             notes: String::new(),
+            cycle_mah: 0,
+            runs: Vec::new(),
+            measurements: Vec::new(),
         }
+    }
+
+    pub fn record_use(&mut self, mut run: Run) {
+        run.when = unix_now();
+        self.last_used_unix = run.when;
+        self.mark_charge(Charge::Unknown);
+        // Equivalent full cycles: several short flights share one charge.
+        let full = self.capacity_mah.max(1);
+        self.cycle_mah = self
+            .cycle_mah
+            .saturating_add(run.used_mah.unwrap_or_default());
+        self.cycles = self.cycles.saturating_add(self.cycle_mah / full);
+        self.cycle_mah %= full;
+        self.runs.insert(0, run);
+        if self.runs.len() > KEPT_RUNS {
+            // The change in resistance is measured from the first three, so they stay.
+            let mut first = 0;
+            let old = self.runs.iter().rposition(|r| {
+                first += usize::from(r.mohm.is_some());
+                r.mohm.is_none() || first > 3
+            });
+            self.runs.remove(old.unwrap_or(KEPT_RUNS));
+        }
+    }
+
+    /// Resistance now, in milliohms, and its change (%) since the first flights. Medians
+    /// of three: temperature and charge alone move a single flight by a quarter.
+    pub fn resistance(&self) -> Option<(u32, Option<i32>)> {
+        let seen: Vec<u32> = self.runs.iter().filter_map(|r| r.mohm).collect();
+        let median = |some: &[u32]| {
+            let mut some = some.to_vec();
+            some.sort_unstable();
+            some.get(some.len() / 2).copied()
+        };
+        let now = median(&seen[..seen.len().min(3)])?;
+        let first = median(&seen[seen.len().saturating_sub(3)..]).filter(|_| seen.len() >= 6);
+        let change = first.map(|old| (now * 100 / old.max(1)) as i32 - 100);
+        Some((now, change))
+    }
+
+    pub fn measure(&mut self, mah: u32) -> bool {
+        if mah == 0 || mah > self.capacity_mah.saturating_mul(12) / 10 {
+            return false;
+        }
+        self.measurements.insert(
+            0,
+            Measurement {
+                when: unix_now(),
+                mah,
+            },
+        );
+        self.measurements.truncate(12);
+        true
     }
 
     pub fn mark_charge(&mut self, charge: Charge) {
@@ -102,6 +190,12 @@ impl BatteryPack {
             && unix_now().saturating_sub(self.charge_since) >= 48 * 3600
     }
 
+    pub fn recent_full_mark(&self) -> bool {
+        self.charge == Charge::Full
+            && self.charge_since > 0
+            && (0..48 * 3600).contains(&unix_now().saturating_sub(self.charge_since))
+    }
+
     pub fn health(&self) -> BatteryHealth {
         if self.min_cell_mv.is_some_and(|mv| mv < 3300) || self.cycles >= 200 {
             BatteryHealth::Retire
@@ -117,6 +211,9 @@ impl BatteryPack {
 pub struct BatteryStore {
     pub packs: Vec<BatteryPack>,
     pub active_id: Option<String>,
+    /// Independent of the selected pack. Changing or deleting it never clears a lock.
+    #[serde(default)]
+    pub inspect_elrs: bool,
 }
 
 impl BatteryStore {
@@ -286,6 +383,54 @@ mod tests {
         std::fs::write(BatteryStore::path(dir.path()), b"{\"packs\": [\"Bater\xc3").unwrap();
         assert!(BatteryStore::load(dir.path()).packs.is_empty());
         assert!(dir.path().join("batteries.json.bak").is_file());
+    }
+
+    #[test]
+    fn elrs_history_is_bounded_and_removing_a_pack_cannot_clear_inspection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = BatteryStore::default();
+        let id = store.add_pack("1S", 1, 680);
+        let pack = &mut store.packs[0];
+        pack.mark_charge(Charge::Full);
+        assert!(pack.recent_full_mark());
+        assert!(!pack.measure(0));
+        assert!(!pack.measure(817));
+        let flights = KEPT_RUNS as u32 + 60;
+        for n in 1..=flights {
+            pack.record_use(Run {
+                when: 0,
+                seconds: n,
+                min_mv: 3190,
+                peak_ma: 9000,
+                used_mah: Some(100),
+                incident: n == flights,
+                // Every other flight is too short or too steady to tell.
+                mohm: (n % 2 == 0).then_some(if n <= 10 { 30 } else { 30 + n / 20 }),
+            });
+            if n == 10 {
+                assert_eq!(pack.resistance(), Some((30, None)));
+            }
+            assert!(pack.measure(400 + n));
+        }
+        store.inspect_elrs = true;
+        store.save(dir.path()).unwrap();
+        let mut loaded = BatteryStore::load(dir.path());
+        let pack = loaded.active().unwrap();
+        assert_eq!(pack.runs.len(), KEPT_RUNS);
+        assert!(pack.runs[0].incident);
+        assert_eq!(pack.measurements.len(), 12);
+        assert_eq!(pack.measurements[0].mah, 660);
+        assert_eq!(pack.charge, Charge::Unknown);
+        assert_eq!(pack.health(), BatteryHealth::Good);
+        // 260 flights of 100 mAh are 38 charges of 680, not 260 cycles.
+        assert_eq!(pack.cycles, 38);
+        // Still against the first flights, although the ones after them are gone.
+        assert_eq!(pack.resistance(), Some((42, Some(40))));
+        let kept: Vec<u32> = pack.runs.iter().rev().map(|r| r.seconds).take(4).collect();
+        assert_eq!(kept, [2, 4, 6, 64]);
+        assert!(loaded.remove_pack(&id));
+        loaded.save(dir.path()).unwrap();
+        assert!(BatteryStore::load(dir.path()).inspect_elrs);
     }
 
     #[test]

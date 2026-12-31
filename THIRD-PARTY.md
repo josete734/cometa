@@ -2,6 +2,12 @@
 
 Cometa se distribuye bajo **GPL-3.0-only** (ver `LICENSE`). Usa este software y estos datos de terceros.
 
+## Betaflight
+
+Cometa lee registros Blackbox y consulta controladoras compatibles por MSP. El nombre identifica el formato y el protocolo. [Guía de marca](https://betaflight.com/brand).
+
+Cometa is not made or endorsed by [Betaflight](https://betaflight.com/). Betaflight and the Betaflight logo are trademarks of Betaflight LLC.
+
 ## Interfaz
 
 - **Preact** y **Preact Signals** (MIT) y **MapLibre GL JS** (BSD de 3 cláusulas). Los avisos completos están en [interface-licenses.md](crates/cometa/assets/ui/interface-licenses.md), que se genera al compilar la interfaz.
@@ -32,12 +38,15 @@ Cometa se distribuye bajo **GPL-3.0-only** (ver `LICENSE`). Usa este software y 
 - **Relieve**: teselas Terrarium de Mapzen en AWS. Europa usa datos de Copernicus financiados por la Unión Europea (capas EU-DEM); también SRTM, cortesía del U.S. Geological Survey. [Atribuciones completas](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 - **Fotos aéreas y topográfico**: servicios del IGN/CNIG, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de scne.es. La capa de cubiertas de Cataluña es [ICGC, Cobertes del sòl 2024](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo), CC BY 4.0.
 - **Natural Earth** (dominio público): el mapa del mundo y los países del buscador, incluidos en el ejecutable. Lo regenera `scripts/build-overview.py`.
-- **GeoNames**: los pueblos y ciudades del buscador, © [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selección de los datos del 23 de diciembre de 2026, incluida en el ejecutable (`crates/core/assets/towns.tsv.gz`). La regenera `scripts/build-towns.py`.
+- **Alturas del sobrevuelo local**. Obras derivadas del [MDSn de edificación y vegetación de PNOA-LiDAR](https://pnoa.ign.es/pnoa-lidar/modelo-digital-de-superficie-normalizado) del IGN/CNIG, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de [scne.es](https://www.scne.es/). El [servicio WCS de superficies](https://wcs-mds.idee.es/mds?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCapabilities) proporciona las coberturas `mdsn_e025` y `mdsn_v025`. Solo se descargan a petición del usuario. El visor toma muestras en los contornos de edificios y en las copas simuladas de la fotografía.
+- **GeoNames**: los pueblos y ciudades del buscador y las referencias de lugar en los mapas guardados, © [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selección de los datos del 23 de diciembre de 2026, incluida en el ejecutable (`crates/core/assets/towns.tsv.gz`). La regenera `scripts/build-towns.py`.
 
 ## Simulador
 
-- **Ortofoto PNOA** de una dehesa al norte de Madrid (`crates/core/assets/demo-ortho-z*.jpg`), del servicio WMTS PNOA-MA del [IGN / CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web), [CC BY 4.0 scne.es](https://www.scne.es/). La regenera `scripts/build-demo-ortho.py`.
-- **Modelo de terreno MDT05** (`crates/core/assets/demo-terrain.bin`), del servicio WCS INSPIRE del [IGN / CNIG](https://servicios.idee.es/wcs-inspire/mdt), [CC BY 4.0 scne.es](https://www.scne.es/). Lo regenera `scripts/build-demo-world.py`, que también planta los árboles (`demo-trees.csv`) donde la ortofoto enseña copas.
+**El Encinar** · Obra derivada de PNOA (consulta 2026) y MDT05-cob1 2008-2015 [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) [scne.es](https://www.scne.es/). [Condiciones de atribución del IGN y el CNIG](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf).
+
+- **Ortofoto PNOA** de una dehesa al norte de Madrid. `scripts/build-demo-ortho.py` compone los mosaicos `crates/core/assets/demo-ortho-z*.jpg` con teselas del [WMTS PNOA Máxima Actualidad](https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web). El año indica cuándo se consultó el servicio. Los mosaicos incluidos no conservan la fecha de cada toma.
+- **Terreno y árboles**. `scripts/build-demo-world.py` remuestrea y suaviza las alturas del [WCS INSPIRE del IGN y el CNIG](https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCapabilities) para generar `crates/core/assets/demo-terrain.bin`. El intervalo 2008-2015 corresponde a la primera cobertura del MDT05 en la [tabla de productos del Sistema Cartográfico Nacional](https://www.scne.es/tablaProductos.php). El guion estima la posición de las copas en la foto para `demo-trees.csv` y retoca el mosaico de mayor detalle para evitar duplicar árboles y sombras.
 - **Cielo**: [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) de Poly Haven, de Greg Zaal y Jarod Guest, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). `ui/src/assets/sky.webp` es su mitad superior, girada para que el sol coincida con el del simulador.
 
 ## Vídeo y fotos de ejemplo

@@ -58,24 +58,40 @@ pub fn flying(s: &Snapshot) -> bool {
 
 /// An ELRS aircraft under control that has stopped answering.
 pub fn elrs_lost(s: &Snapshot) -> bool {
-    s.method == "crsf" && !s.dry && (s.stage != Stage::Live || s.link_health.is_none())
+    s.method == "crsf"
+        && (!s.dry || s.crsf_gas.awaiting_disarm)
+        && (s.stage != Stage::Live || s.link_health.is_none())
 }
 
 /// What brings it back inside the geofence, once past one of its limits. ELRS says neither
-/// its height over the take-off nor where home is. With the safety on, or on its way home,
-/// there is nothing to ask of the pilot.
+/// its height over the take-off nor where home is. In MAVLink safe mode the pilot may
+/// be watching a mission, so report the limit without suggesting the sticks work.
 pub fn back_inside(s: &Snapshot, settings: &Settings) -> Option<String> {
     let osd = s.osd.as_ref()?;
     let returns =
         osd.flyc_state_name() == "GoHome" || s.fc_mode.as_deref() == Some("Volviendo a casa");
-    if !flying(s) || s.dry || s.method == "crsf" || returns {
+    if !flying(s)
+        || s.method == "crsf"
+        || (returns && !s.dry)
+        || (s.dry && (s.method != "mavlink" || s.stage != Stage::Live))
+    {
         return None;
     }
     let (far, high) = (settings.geofence_dist_m, settings.geofence_alt_m);
     if s.dist_home_m.is_some_and(|d| d > far) {
-        return Some(fill("Vuelve a menos de ~ m de casa.", &[&far]));
+        return Some(if s.dry {
+            fill("Seguro puesto · A más de ~ m de casa.", &[&far])
+        } else {
+            fill("Vuelve a menos de ~ m de casa.", &[&far])
+        });
     }
-    (osd.height_m > high).then(|| fill("Baja a menos de ~ m.", &[&high]))
+    (osd.height_m > high).then(|| {
+        if s.dry {
+            fill("Seguro puesto · A más de ~ m de altura.", &[&high])
+        } else {
+            fill("Baja a menos de ~ m.", &[&high])
+        }
+    })
 }
 
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
@@ -120,7 +136,11 @@ pub fn warning_message(snap: Option<&Snapshot>, settings: &Settings) -> Option<W
     let s = snap?;
     let warn = |title: &str, detail: &str| Some(Warning::new(Tone::Warn, title, detail));
     if elrs_lost(s) {
-        let detail = t("El control sigue activo, pero no llega confirmación.");
+        let detail = if s.dry || matches!(s.stage, Stage::Error | Stage::Disconnected) {
+            t("Esperando confirmación de desarmado")
+        } else {
+            t("El control sigue activo, pero no llega confirmación.")
+        };
         return Some(Warning::new(Tone::Danger, t("Sin telemetría del dron"), detail).lost());
     }
     let flying = flying(s);
@@ -172,7 +192,8 @@ pub fn warning_message(snap: Option<&Snapshot>, settings: &Settings) -> Option<W
             return warn(t("El dron está aterrizando"), "");
         }
         if mode == "GoHome" {
-            return warn(t("El dron vuelve a casa"), "");
+            let detail = back_inside(s, settings).unwrap_or_default();
+            return warn(t("El dron vuelve a casa"), &detail);
         }
     }
     if s.awaiting_neutral && !s.dry {
@@ -226,6 +247,14 @@ pub fn warning_message(snap: Option<&Snapshot>, settings: &Settings) -> Option<W
     if s.taking_off {
         let detail = t("Arranca los motores y sube a 2 m. Aterrizar lo cancela.");
         return Some(Warning::new(Tone::Info, t("Despegando"), detail));
+    }
+    if s.autopilot_unready && !flying {
+        // ArduPilot repeats the reason every 30 s: an older one may be solved.
+        let why = (s.fc_warning.as_ref())
+            .filter(|(_, at)| at.elapsed().as_secs() < 40)
+            .map_or("", |(why, _)| why.strip_prefix("PreArm: ").unwrap_or(why));
+        let title = t("El autopiloto no está listo");
+        return Some(Warning::new(Tone::Info, title, why));
     }
     if flying && !s.dry && s.fc_mode.as_deref() == Some("Guiado") {
         let detail = t("En este modo las palancas no lo llevan. Cambia de modo para pilotar.");
@@ -598,6 +627,7 @@ mod tests {
     use super::*;
     use cometa_core::demo::demo_snapshot;
     use cometa_core::flight::decode_osd;
+    use std::time::{Duration, Instant};
 
     fn keys(list: &[Key]) -> BTreeSet<Key> {
         list.iter().copied().collect()
@@ -824,13 +854,36 @@ mod tests {
         s.batt.as_mut().unwrap().soc = 17;
         assert_eq!(told(&s).unwrap().0, "Batería al 17 %");
         s.batt = demo_snapshot().batt;
-        // On its way home, or with nobody flying it from here, there is nothing to ask.
+        // The return takes precedence. Safe mode still reports a breach on MAVLink.
         let outside = |s: &Snapshot| back_inside(s, &Settings::default()).is_some();
         s.method = "mavlink".into();
         assert!(outside(&s));
         s.fc_mode = Some("Volviendo a casa".into());
         assert!(!outside(&s));
+        s.dry = true;
+        s.osd.as_mut().unwrap().flyc_state = 0x0F;
+        assert_eq!(
+            told(&s),
+            Some((
+                "El dron vuelve a casa".into(),
+                "Seguro puesto · A más de 60 m de casa.".into()
+            ))
+        );
+        s.osd.as_mut().unwrap().flyc_state = 1;
         (s.fc_mode, s.dry) = (None, true);
+        assert_eq!(
+            told(&s).unwrap().1,
+            "Seguro puesto · A más de 60 m de casa."
+        );
+        s.dist_home_m = None;
+        assert_eq!(
+            told(&s).unwrap().1,
+            "Seguro puesto · A más de 60 m de altura."
+        );
+        s.stage = Stage::Disconnected;
+        assert!(!outside(&s));
+        s.stage = Stage::Live;
+        s.method = "ble".into();
         assert!(!outside(&s));
         // Over ELRS that height is the one over the sea.
         (s.method, s.dry) = ("crsf".into(), false);
@@ -857,6 +910,33 @@ mod tests {
         assert_eq!(notice(&s), None);
         s.percent_seen = true;
         assert_eq!(notice(&s).unwrap().title, "Batería al 0 %");
+    }
+
+    #[test]
+    fn loss_while_waiting_for_disarm_is_not_a_confirmed_stop() {
+        let mut s = Snapshot {
+            method: "crsf".into(),
+            stage: Stage::Connecting,
+            dry: true,
+            ..Default::default()
+        };
+        s.crsf_gas.awaiting_disarm = true;
+        for stage in [Stage::Connecting, Stage::Live, Stage::Error] {
+            s.stage = stage;
+            let w = notice(&s).expect("pending disarm without telemetry");
+            assert!(w.lost);
+            assert_eq!(w.detail, t("Esperando confirmación de desarmado"));
+        }
+        s.crsf_gas.awaiting_disarm = false;
+        assert!(!elrs_lost(&s));
+        s.dry = false;
+        assert!(elrs_lost(&s));
+        assert_eq!(
+            notice(&s).unwrap().detail,
+            t("Esperando confirmación de desarmado")
+        );
+        s.method = "mavlink".into();
+        assert!(!elrs_lost(&s));
     }
 
     #[test]
@@ -944,6 +1024,31 @@ mod tests {
             s.method = method.into();
             assert!(preflight_block(&s).unwrap().contains("mando"));
         }
+    }
+
+    #[test]
+    fn an_autopilot_that_would_not_arm_says_why_before_it_is_asked() {
+        let mut s = demo_snapshot();
+        s.method = "mavlink".into();
+        let osd = s.osd.as_mut().unwrap();
+        (osd.motor_on, osd.in_air) = (false, false);
+        let ago = |secs| {
+            Instant::now()
+                .checked_sub(Duration::from_secs(secs))
+                .unwrap()
+        };
+        s.fc_warning = Some(("PreArm: GPS 1: Bad fix".into(), ago(29)));
+        assert_eq!(notice(&s), None);
+        s.autopilot_unready = true;
+        let told = |s: &Snapshot| {
+            let told = notice(s).unwrap();
+            assert_eq!(told.title, "El autopiloto no está listo");
+            assert_eq!(told.tone, Tone::Info, "it holds nothing by itself");
+            told.detail
+        };
+        assert_eq!(told(&s), "GPS 1: Bad fix");
+        s.fc_warning.as_mut().unwrap().1 = ago(60);
+        assert_eq!(told(&s), "");
     }
 
     #[test]

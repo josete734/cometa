@@ -1,6 +1,14 @@
 import { ask } from '../bridge/client'
 import type { Tone } from '../bridge/types'
+import { clock, figure } from '../lib/format'
 import { msg } from '../lib/t'
+
+/** The time as the pilot can also type it: tenths only when there are any. */
+export const instant = (seconds: number) => {
+  const ticks = Math.floor(seconds * 10 + 1e-6)
+  const whole = clock(Math.floor(ticks / 10))
+  return ticks % 10 ? `${whole}${figure(0.5, 1).charAt(1)}${ticks % 10}` : whole
+}
 
 export interface Flights {
   loading: boolean
@@ -46,9 +54,10 @@ export type Review =
       saved: string | null
     }
 
-/** One reading: time, height, speed, battery, link age, distance flown, latitude, longitude, ground. */
+/** One reading: time, height, speed, battery, link age, distance flown, latitude, longitude, ground, volts. */
 export type Sample = [
   number,
+  number | null,
   number | null,
   number | null,
   number | null,
@@ -94,13 +103,23 @@ export interface Data {
   battery: number | null
   samples: number
   skipped: number
-  /** Only one reading of every `every` is here. */
+  /** Sampling stride. Extrema and the final row are always included. */
   every: number
   rows: Sample[]
+  altitudeRefs?: (string | null)[] | null
   /** Places of `rows` that come after a gap. */
   cuts: number[]
+  /** Additional breaks in individual columns after downsampling. */
+  holes?: number[][]
   trace: (number | null)[]
-  events: { kind: Cause; from: number; to: number; at: number }[]
+  events: {
+    kind: Cause
+    from: number
+    to: number
+    at: number
+    includeStart?: boolean
+    includeEnd?: boolean
+  }[]
   truncated: boolean
   unreadable: number
   dropped: number
@@ -112,6 +131,7 @@ export interface Film {
   at: number
   length: number
   playing: boolean
+  repeat: [number, number] | null
   speed: number
   video: 'absent' | 'flying' | 'shown' | 'error' | 'gap' | 'loading'
   why: string | null
@@ -120,6 +140,7 @@ export interface Film {
   both: boolean
   warning: Cause | null
   reading: {
+    datum?: string | null
     alt: number | null
     speed: number | null
     battery: number | null

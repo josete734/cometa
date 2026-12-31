@@ -30,13 +30,19 @@ const shape: [number, number, number, number, boolean][] = [
 
 const route: Route = has('empty')
   ? []
-  : has('long')
-    ? Array.from({ length: 5000 }, (_, i) => {
-        const row = Math.floor(i / 100)
-        const along = row % 2 ? 99 - (i % 100) : i % 100
-        return [-3.66 + along * 0.0004, 40.61 + row * 0.0006, 40, 0, true]
-      })
-    : shape
+  : has('circuit')
+    ? [
+        [...HOME, 25, 0, false],
+        [HOME[0], HOME[1] + 8 / 111320, 25, 2, true],
+        [HOME[0], HOME[1] + 16 / 111320, 25, 0, false],
+      ]
+    : has('long')
+      ? Array.from({ length: 5000 }, (_, i) => {
+          const row = Math.floor(i / 100)
+          const along = row % 2 ? 99 - (i % 100) : i % 100
+          return [-3.66 + along * 0.0004, 40.61 + row * 0.0006, 40, 0, true]
+        })
+      : shape
 
 const low = has('shallow') || has('review') ? [3, 4] : []
 
@@ -87,9 +93,9 @@ const plan: Plan = {
   id: 'a',
   name: has('long') ? 'Inventario completo de la dehesa del norte y la ribera del Guadalix' : 'Dehesa norte',
   count: route.length,
-  distance: has('long') ? 196_400 : route.length ? 1840 : 0,
-  seconds: has('long') ? 39_300 : route.length ? 383 : 0,
-  highest: route.length ? 45 : 0,
+  distance: has('long') ? 196_400 : has('circuit') ? 16 : route.length ? 1840 : 0,
+  seconds: has('long') ? 39_300 : has('circuit') ? 5.2 : route.length ? 383 : 0,
+  highest: has('circuit') ? 25 : route.length ? 45 : 0,
   speed: 5,
   alt: 35,
   margin: 15,
@@ -134,6 +140,7 @@ const plan: Plan = {
           age: 12,
         },
         photos: 3,
+        fence: { out: 2, far: 60, high: 60, lands: true },
       }
     : null,
 }

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/cometa"]
 
 [workspace.package]
-version = "2.3.1"
+version = "2.3.2"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/josete734/cometa"
@@ -38,6 +38,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Security_Cryptography",
     "Win32_UI_Input_XboxController",
     "Win32_UI_Shell",
+    "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Media_Audio",
     "Win32_Globalization",

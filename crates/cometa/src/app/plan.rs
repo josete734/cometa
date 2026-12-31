@@ -44,8 +44,20 @@ pub(super) fn tick(app: &mut CometaApp) {
     if studio.library_read() {
         studio.poll_survey(home, data);
     }
-    if let Some(result) = studio.upload_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+    let result = studio
+        .upload_rx
+        .as_ref()
+        .and_then(|rx| match rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+                "Subida sin confirmar. Revisa el plan en el dron antes de volver a enviarlo."
+                    .into(),
+            )),
+        });
+    if let Some(result) = result {
         studio.upload_rx = None;
+        studio.survey.review = None;
         match result {
             Ok(n) => app.toast(fill("Plan subido al dron: ~ puntos", &[&n]), Tone::Ok),
             Err(e) => app.toast(text(e), Tone::Warn),
@@ -146,6 +158,11 @@ fn plan(app: &mut CometaApp) -> Value {
     let worst = low
         .iter()
         .min_by(|a, b| a.clearance.total_cmp(&b.clearance));
+    // The heights of a plan count from the take-off, as those of the geofence do.
+    let (far, high) = (app.settings.geofence_dist_m, app.settings.geofence_alt_m);
+    let out = |w: &&Waypoint| {
+        w.alt_m > high || home.is_some_and(|home| atlas::distance(home, [w.lat, w.lon]) > far)
+    };
     let review = studio.survey.review.as_ref().map(|review| {
         let zones = done.map_or(&[][..], |s| &s.zones);
         json!({
@@ -159,6 +176,12 @@ fn plan(app: &mut CometaApp) -> Value {
                     .and_then(|d| d.layer_age_days(chrono::Utc::now().date_naive())),
             },
             "photos": plan.waypoints.iter().filter(|w| w.photo).count(),
+            "fence": {
+                "out": plan.waypoints.iter().filter(out).count(),
+                "far": far,
+                "high": high,
+                "lands": app.settings.geofence_land,
+            },
         })
     });
     json!({

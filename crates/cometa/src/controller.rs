@@ -175,6 +175,8 @@ fn inversions(s: &Settings) -> [bool; 4] {
 pub struct Controller {
     pub log: Arc<LogSink>,
     pub gamepad: Arc<dyn GamepadProvider>,
+    #[cfg(any(windows, test))]
+    pub(crate) legion_flight: std::sync::Weak<crate::app::legion_pad::FlightPad>,
     pub session: Option<Box<dyn cometa_core::driver::DriverSession>>,
     pub shared: Option<Arc<Shared>>,
     pub wifi: Arc<Mutex<Option<WifiConnection>>>,
@@ -223,6 +225,8 @@ impl Controller {
         Self {
             log,
             gamepad: make_gamepad(),
+            #[cfg(any(windows, test))]
+            legion_flight: Default::default(),
             session: None,
             shared: None,
             wifi: Arc::new(Mutex::new(None)),
@@ -499,6 +503,12 @@ impl Controller {
         }
         self.shared = None;
         let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
+        #[cfg(windows)]
+        if let Some(pad) = crate::app::legion_pad::FlightPad::start(self.gamepad.clone()) {
+            self.legion_flight = Arc::downgrade(&pad);
+            cfg.gamepad = pad;
+            self.log.info("[pad] crsf source=xinput waiting_for_center");
+        }
         cfg.method = "crsf".into();
         cfg.dry = true;
         cfg.gain = gain;

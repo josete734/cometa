@@ -104,6 +104,18 @@ export interface Battery {
   reminder: boolean
   /** Volts per cell, the lowest seen. */
   min_cell: number | null
+  /** Voltage lost per amp, and how much it changed (%) since the first flights. */
+  resistance?: { mohm: number; change: number | null } | null
+  measurements?: { when: number; mah: number }[]
+  runs?: {
+    when: number
+    seconds: number
+    min_mv: number
+    peak_ma: number
+    used_mah: number | null
+    incident: boolean
+    mohm: number | null
+  }[]
   health: string
   tone: 'ok' | 'warn' | 'danger'
   active: boolean
@@ -113,6 +125,7 @@ export interface Safety {
   /** Flying without GPS is allowed until Cometa closes. */
   no_gps: boolean
   batteries: Battery[]
+  battery_locked: boolean
   demo: boolean
 }
 
@@ -137,6 +150,7 @@ export type Craft = 'neo' | 'gas' | 'angle' | 'acro'
 export interface SimSetup {
   running: boolean
   workshop: boolean
+  woodsCredit: string
   wind: boolean
   sound: boolean
   attempt: boolean
@@ -144,7 +158,12 @@ export interface SimSetup {
   craft: Craft | null
   crafts: { id: Craft; name: string }[]
   detail: string
-  meteor: { wind: boolean; angle: boolean } | null
+  meteor: {
+    wind: boolean
+    angle: boolean
+    soft: boolean
+    pack: { charge: number; volts: number; hover: number } | null
+  } | null
   camera: { tilt: number; fov: number } | null
   /** Percent. */
   quality: number
@@ -184,6 +203,7 @@ export interface WizardStep {
 
 export interface PadSetup {
   source: 'pad' | 'keyboard'
+  elrs: boolean
   /** Why the source cannot be changed now. */
   switch: string | null
   axes: Axes
@@ -198,7 +218,25 @@ export interface PadSetup {
   windows: boolean
   can_wizard: Act
   can_check: Act
-  check: { seen: (Control | Move)[]; total: number; neutral: boolean; complete: boolean } | null
+  check: {
+    seen: (Control | Move)[]
+    total: number
+    neutral: boolean
+    complete: boolean
+    elrs: {
+      phase: 'waiting' | 'minimum' | 'release' | 'passed' | 'lost'
+      blocker: { control: 'lx' | 'ly' | 'rx' | 'ry' | 'lt' | 'rt' | 'button'; percent: number } | null
+      practiced: boolean
+      roll: {
+        state: 'idle' | 'running' | 'warn' | 'done'
+        prompt: string
+        left: number
+        right: number
+        polls: number
+      }
+      direction: 'leftDown' | 'leftUp' | 'rightDown' | 'rightUp'
+    } | null
+  } | null
   wizard: WizardStep | null
 }
 

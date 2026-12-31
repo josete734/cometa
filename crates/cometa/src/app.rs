@@ -43,21 +43,28 @@ mod control;
 pub(crate) mod film;
 mod flight_deck;
 pub(crate) mod flights;
+mod hover;
+pub(crate) mod lab;
 #[cfg(any(windows, test))]
-mod legion_pad;
+pub(crate) mod legion_pad;
+mod legion_space;
 mod lesson;
 pub(crate) mod log;
 pub(crate) mod maps;
 pub(crate) mod models;
+mod p1;
 pub(crate) mod pad;
 pub(crate) mod panel;
 pub(crate) mod plan;
+mod power;
 pub(crate) mod settings;
 pub(crate) mod system;
 mod trace;
 pub(crate) mod training;
 pub(crate) mod vision;
+mod visual;
 mod walker;
+mod wind_trial;
 pub(crate) mod world;
 use cometa_core::demo_guide::End as LessonEnd;
 
@@ -79,8 +86,13 @@ fn elrs_control_label(s: &Snapshot) -> &'static str {
 
 #[derive(Debug, Clone)]
 pub enum ConfirmAction {
+    Calibrate {
+        ticket: u64,
+        opened: Instant,
+    },
     GoHome,
     ArmInFlight,
+    InspectElrs,
     ChangeElrsControl {
         enable: bool,
     },
@@ -131,12 +143,17 @@ pub enum DemoFeed {
 }
 
 mod demo_bench;
+mod demo_xinput;
 mod pip;
 mod pipeline_bench;
 mod update_prompt;
 use demo_bench::DemoBench;
 
 pub struct DemoState {
+    direct_pad: Option<demo_xinput::Reader>,
+    /// Session-local starting charge for the next outdoor manual reset.
+    meteor_charge: u8,
+    hover_history: hover::History,
     lesson: lesson::Lesson,
     challenge: challenge::Challenges,
     pub builtin: bool,
@@ -158,6 +175,10 @@ pub struct DemoState {
     frozen: bool,
     /// Pilot's view from the launch site, for practice without a target.
     observer: bool,
+    visual_open: bool,
+    visual_brake: bool,
+    /// Pilot axes before any lesson or simulated assistance.
+    visual_centered: bool,
     // Discontinuities (scene, profile, reset) must not be interpolated.
     epoch: u32,
     seq: u64,
@@ -186,6 +207,20 @@ fn camera(page: bool, pose: &Arc<Mutex<Pose>>, worker: &Arc<VideoWorker>) -> Dem
 }
 
 impl DemoState {
+    fn free_brake_profile(&self) -> bool {
+        use cometa_core::demo_sim::SimProfile;
+        self.fpv.is_some()
+            && self.video.is_none()
+            && !self.challenge.active()
+            && !self.challenge.finished()
+            && !self.lesson.active()
+            && !self.lesson.has_drill()
+            && matches!(
+                self.sim.profile(),
+                SimProfile::MeteorElrs | SimProfile::WhoopAngle
+            )
+    }
+
     fn camera(&self, page: bool) -> DemoFeed {
         camera(page, &self.pose, &self.worker)
     }
@@ -201,12 +236,14 @@ impl DemoState {
         snap.dry = false;
         snap.recording = false;
         let mut sim = Sim::with_world(&snap, cometa_core::demo_world::World::bundled());
+        sim.meteor_soft_gas = true;
         // Arranque en vuelo estacionario a 3 m sobre el claro de HOME.
         sim.reset_free_flight(false, false);
         sim.write(&mut snap, &Self::sim_config(settings));
         let pose = Arc::new(Mutex::new(sim.pose()));
         let fpv = Some(camera(page, &pose, &worker));
         Self {
+            direct_pad: None,
             snapshot: snap,
             worker,
             video: None,
@@ -217,12 +254,17 @@ impl DemoState {
             sim,
             pose,
             fpv,
+            meteor_charge: 100,
+            hover_history: Default::default(),
             sim_at: Instant::now(),
             pending: Duration::ZERO,
             input: SimInput::neutral(),
             thumbs: Default::default(),
             frozen: false,
             observer: false,
+            visual_open: false,
+            visual_brake: false,
+            visual_centered: false,
             epoch: 0,
             seq: 0,
             preflight: Duration::ZERO,
@@ -245,6 +287,13 @@ impl DemoState {
     }
 
     fn cut(&mut self) {
+        // The next interpolated picture must not reuse a stick command
+        // from the previous attempt before the first full physics step.
+        self.input = SimInput::neutral();
+        self.hover_history = Default::default();
+        self.visual_brake = false;
+        self.visual_open = false;
+        self.visual_centered = false;
         self.epoch = self.epoch.wrapping_add(1);
         self.seq = 0;
         self.preflight = Duration::ZERO;
@@ -283,6 +332,8 @@ pub struct AppOptions {
     pub controller: Controller,
     pub demo_close_s: Option<f64>,
     pub settings_path: PathBuf,
+    /// The stored settings could not be read: these are the factory ones.
+    pub settings_lost: bool,
 }
 
 /// Estado del hold antiparpadeo de cajas (v. F1.2a en el plan).
@@ -312,14 +363,114 @@ pub(crate) struct HevcCounters {
     frames_gpu: u64,
 }
 
+const FLIGHT_UNRESOLVED: &str =
+    "Simulador bloqueado tras un corte en vuelo. Falta confirmar que el dron está en tierra y desarmado.";
+
+/// Drivers drop the system id or the FC mode when telemetry expires.
+/// Remember what this session has actually reported. These values can
+/// prolong a hold but are never evidence of a landing.
+#[derive(Default)]
+struct LinkEvidence {
+    method: String,
+    serial: String,
+    elrs_armed: bool,
+}
+
+fn recent_link_reading(age: Option<f64>) -> bool {
+    age.is_some_and(|age| (0.0..=cometa_core::session::LINK_LOST_TIMEOUT_S).contains(&age))
+}
+
+impl LinkEvidence {
+    fn observe(&mut self, s: &Snapshot) {
+        if self.method != s.method {
+            self.method.clone_from(&s.method);
+            self.serial.clear();
+            self.elrs_armed = false;
+        }
+        if !s.serial_hex.is_empty() && s.serial_hex != self.serial {
+            self.serial.clone_from(&s.serial_hex);
+        }
+        if s.method == "crsf" {
+            match s.fc_armed() {
+                Some(true) => self.elrs_armed = true,
+                Some(false) if s.stage == Stage::Live && recent_link_reading(s.link_age_s) => {
+                    self.elrs_armed = false;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn serial_for<'a>(&'a self, s: &'a Snapshot) -> &'a str {
+        if s.serial_hex.is_empty() && self.method == s.method {
+            &self.serial
+        } else {
+            &s.serial_hex
+        }
+    }
+}
+
+/// A connection attempt can clear both the banner and the last snapshot.
+/// Remember each interrupted link until its own live ground disconnect.
+struct InterruptedFlight {
+    method: String,
+    serial: String,
+}
+
+impl InterruptedFlight {
+    fn identifies(&self, method: &str, serial: &str) -> bool {
+        let neo = |method: &str| matches!(method, "ble" | "wifi" | "udp");
+        !self.serial.is_empty()
+            && self.serial == serial
+            && (self.method == method || (neo(&self.method) && neo(method)))
+    }
+
+    fn grounded(&self, s: &Snapshot) -> bool {
+        // A transport change needs a positive Neo serial match. Without
+        // an identity the original transport is the only one we can use.
+        let same_link = if self.serial.is_empty() {
+            self.method == s.method
+        } else {
+            self.identifies(&s.method, &s.serial_hex)
+        };
+        if s.stage != Stage::Live
+            || self.method.is_empty()
+            || !same_link
+            || !recent_link_reading(s.link_age_s)
+            || s.landing_active
+            || s.taking_off
+            || s.motors_running()
+        {
+            return false;
+        }
+        if s.method == "crsf" {
+            // The driver expires the mode report independently of attitude.
+            return s.dry && !s.crsf_gas.awaiting_disarm && s.fc_armed() == Some(false);
+        }
+        // As in the Neo driver, use recent motor and in-air flags (checked
+        // above). The separate on_ground bit is unreliable on the Neo 1.
+        recent_link_reading(s.osd_age_s)
+            && s.osd.as_ref().is_some_and(|osd| {
+                matches!(s.method.as_str(), "ble" | "wifi" | "udp")
+                    || (s.method == "mavlink" && osd.on_ground)
+            })
+    }
+}
+
 pub struct CometaApp {
     pub controller: Controller,
     pub settings: Settings,
     pub settings_path: PathBuf,
+    settings_lost: bool,
     pub snapshot: Snapshot,
     pub(crate) snapshot_at: Option<Instant>,
     pub banner_stage: String,
     pub banner_text: String,
+    /// Only a normal ground disconnect can make a disconnected banner
+    /// eligible for practice. Losing the link does not establish a landing.
+    ground_disconnect: bool,
+    link_evidence: LinkEvidence,
+    interrupted_flights: Vec<InterruptedFlight>,
     pub video_live: bool,
     pub fps: f32,
     last_frame_at: Option<Instant>,
@@ -332,6 +483,9 @@ pub struct CometaApp {
     bench: Option<DemoBench>,
     /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
     pub last_rgb: Option<Arc<RgbFrame>>,
+    visual: visual::Feed,
+    power: power::Ledger,
+    thermal: p1::Reader,
     // Telemetría al recibir la imagen, antes de que el piloto pulse MARCAR.
     frame_position: Option<(f64, f64)>,
     frame_height: Option<f64>,
@@ -385,6 +539,7 @@ pub struct CometaApp {
     pub missions: crate::atlas_ui::Center,
     pub map_studio: crate::map_studio::MapStudio,
     maps_page: maps::State,
+    lab: lab::State,
     pub player: crate::player::MissionPlayer,
     pub batteries: cometa_core::batteries::BatteryStore,
     prev_airborne: bool,
@@ -392,6 +547,8 @@ pub struct CometaApp {
     controls: control::ManualControl,
     real_flight_started: Option<Instant>,
     real_flight_min_cell_mv: Option<u32>,
+    flight_pack: Option<(String, u8)>,
+    retry_battery_save: Option<Instant>,
     pub recorder: crate::record::Recorder,
     pub recovery: crate::recovery::Recovery,
     pub(crate) flights: flights::Flights,
@@ -404,6 +561,7 @@ pub struct CometaApp {
     pub crsf_baud: u32,
     pub crsf_arm_channel: u8,
     pub(crate) crsf_angle_curve: bool,
+    pub(crate) crsf_soft_gas: bool,
     /// Marca elegida en CONEXIÓN: cada una lleva a su propio panel.
     pub connect_brand: String,
     /// Capturadora HDMI-USB (vídeo de un VRX externo) y su lista de dispositivos.
@@ -436,10 +594,14 @@ pub struct CometaApp {
     pad_seen: Option<bool>,
     pad_slot: Option<u8>,
     pad_buttons: u16,
+    pad_unfocused: bool,
+    accept_after: Option<Instant>,
     other_slots_seen: Vec<u8>,
     other_moving_warned: bool,
     /// ¿El mando está «mudo»? (los sticks se mueven por HID y XInput llega a cero)
     pub pad_mute: bool,
+    /// Only populated on a fresh silent-controller warning at Home.
+    legion_space_hint: Option<bool>,
     pad_mute_watch: cometa_core::legion_hid::MuteWatch,
     dry_hint_since: Option<Instant>,
     dry_hint_next: Option<Instant>,
@@ -571,6 +733,8 @@ enum AutoConnect {
 
 #[derive(Default)]
 pub(crate) struct PadCheck {
+    #[cfg(any(windows, test))]
+    probe: Option<legion_pad::Probe>,
     pub axes: u16,
     pub buttons: u16,
     pub neutral: bool,
@@ -581,6 +745,10 @@ impl PadCheck {
         let axes = [p.lx, p.ly, p.rx, p.ry];
         self.neutral =
             axes.iter().all(|v| v.abs() < 0.1) && p.lt < 0.1 && p.rt < 0.1 && p.buttons == 0;
+        #[cfg(any(windows, test))]
+        if self.probe.is_some() {
+            self.neutral = legion_pad::released(p);
+        }
         self.started |= self.neutral;
         if !self.started {
             return;
@@ -635,7 +803,14 @@ impl CometaApp {
             opts.args.psk.clone()
         };
         let bench = opts.args.demo_bench.map(DemoBench::new);
-        let demo = opts.args.demo.then(|| DemoState::new(false, &settings));
+        let demo = opts.args.demo.then(|| {
+            let mut demo = DemoState::new(false, &settings);
+            if opts.args.demo_xinput {
+                demo.direct_pad = Some(demo_xinput::Reader::start());
+                opts.controller.log.info("[demo] input=direct_xinput");
+            }
+            demo
+        });
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
@@ -669,8 +844,12 @@ impl CometaApp {
             controller: opts.controller,
             settings,
             settings_path: opts.settings_path.clone(),
+            settings_lost: opts.settings_lost,
             snapshot,
             snapshot_at: None,
+            ground_disconnect: false,
+            link_evidence: LinkEvidence::default(),
+            interrupted_flights: Vec::new(),
             banner_stage: if opts.args.demo {
                 "demo".into()
             } else {
@@ -690,6 +869,9 @@ impl CometaApp {
             gpu_quality_scale: world::default_quality_scale(),
             bench,
             last_rgb: None,
+            visual: visual::Feed::default(),
+            power: power::Ledger::default(),
+            thermal: p1::Reader::default(),
             frame_position: None,
             frame_height: None,
             library: crate::models::Library::new(),
@@ -731,10 +913,12 @@ impl CometaApp {
             crsf_baud: link.2,
             crsf_arm_channel: link.3,
             crsf_angle_curve: false,
+            crsf_soft_gas: true,
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
             map_studio: crate::map_studio::MapStudio::default(),
             maps_page: Default::default(),
+            lab: Default::default(),
             player: crate::player::MissionPlayer::default(),
             batteries: cometa_core::batteries::BatteryStore::load(&cometa_core::cred::config_dir()),
             prev_airborne: false,
@@ -742,6 +926,8 @@ impl CometaApp {
             controls: Default::default(),
             real_flight_started: None,
             real_flight_min_cell_mv: None,
+            flight_pack: None,
+            retry_battery_save: None,
             recorder: crate::record::Recorder::default(),
             recovery: crate::recovery::Recovery::default(),
             flights: Default::default(),
@@ -776,10 +962,13 @@ impl CometaApp {
             pad_seen: None,
             pad_slot: None,
             pad_buttons: 0,
+            pad_unfocused: false,
+            accept_after: None,
             other_slots_seen: Vec::new(),
             other_moving_warned: false,
             pad_wizard: None,
             pad_mute: false,
+            legion_space_hint: None,
             pad_mute_watch: cometa_core::legion_hid::MuteWatch::default(),
             dry_hint_since: None,
             dry_hint_next: None,
@@ -1016,6 +1205,7 @@ impl CometaApp {
                         // A new session counts its frames from zero again.
                         self.elrs_sync_tx = 0;
                         self.crsf_angle_curve = false;
+                        self.crsf_soft_gas = true;
                         self.controller.start_crsf_session(
                             port,
                             baud,
@@ -1136,6 +1326,7 @@ impl CometaApp {
             {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
+            self.link_evidence.observe(&snap);
             let before = std::mem::replace(&mut self.snapshot, snap);
             self.tell_autopilot_warning(before.fc_warning);
             self.tell_takeoff_called_off(before.taking_off);
@@ -1155,6 +1346,7 @@ impl CometaApp {
             if matches!(self.snapshot.method.as_str(), "crsf" | "mavlink") {
                 self.dry = true;
             }
+            self.link_evidence = LinkEvidence::default();
             self.snapshot = Snapshot::default();
             self.snapshot.dry = self.dry;
         }
@@ -1201,6 +1393,7 @@ impl CometaApp {
         crate::traffic::tick(self);
         crate::enaire::tick(self);
         maps::tick(self);
+        lab::invalidate(self);
         if let Some(result) = self.journal.poll() {
             match result {
                 Ok(Some(mut report)) => {
@@ -1261,7 +1454,17 @@ impl CometaApp {
             self.rec_since = None;
         }
         self.was_recording = recording;
-        self.tick_flight_alerts_and_batteries();
+        let power_changed = self.tick_power();
+        let cycle_logged = self.tick_flight_alerts_and_batteries();
+        if power_changed
+            || cycle_logged
+            || (self
+                .retry_battery_save
+                .is_some_and(|at| Instant::now() >= at)
+                && !self.maybe_flying())
+        {
+            self.persist_battery_history();
+        }
         if let Some(secs) = self.demo_close_s {
             if self.demo.is_some() && self.started.elapsed() >= Duration::from_secs_f64(secs) {
                 self.demo_close_s = None;
@@ -1270,11 +1473,32 @@ impl CometaApp {
         }
     }
 
+    fn persist_battery_history(&mut self) {
+        match self.batteries.save(&cometa_core::cred::config_dir()) {
+            Ok(()) => self.retry_battery_save = None,
+            Err(e) => {
+                if self.retry_battery_save.is_none() {
+                    self.toast(
+                        fill("No se pudo guardar la batería: ~", &[&e]),
+                        Tone::Danger,
+                    );
+                }
+                // Retry the same store, never the action that incremented its cycle.
+                self.retry_battery_save = Some(Instant::now() + Duration::from_secs(30));
+            }
+        }
+    }
+
+    fn battery_locked(&self) -> bool {
+        self.real_flight_started.is_some() || self.maybe_flying()
+    }
+
     /// Dispara alertas sonoras por flanco (sin repetir) y anota automáticamente
     /// un ciclo de batería (con mínima por celda) al terminar cada vuelo real.
-    fn tick_flight_alerts_and_batteries(&mut self) {
+    fn tick_flight_alerts_and_batteries(&mut self) -> bool {
+        let mut cycle_logged = false;
         let airborne = self.flying();
-        let is_real = self.demo.is_none() && !self.dry;
+        let is_real = self.demo.is_none() && !self.dry && !self.is_elrs();
         self.alerts.tick(
             Instant::now(),
             &self.snapshot,
@@ -1283,43 +1507,51 @@ impl CometaApp {
             self.demo.is_some(),
             !self.map_studio.profile.warnings.is_empty(),
         );
-        if airborne && !self.prev_airborne && is_real {
-            self.real_flight_started = Some(Instant::now());
-            self.real_flight_min_cell_mv = None;
+        let now = Instant::now();
+        let high = self.demo.is_none() && self.is_elrs() && self.snapshot.crsf_power.high(now);
+        let hot = self.temperature(now).is_some_and(|c| c >= p1::WARN_C);
+        if self.alerts.power(now, &self.settings, high, hot) {
+            // Short and fast: a lost controller shakes slowly.
+            let pulse = [(1.0, 80), (0.0, 60)];
+            self.controller.gamepad.rumble_pattern(&pulse.repeat(5));
         }
-        if airborne && is_real && self.real_flight_started.is_some() {
-            if let Some(b) = self.snapshot.batt {
-                if b.voltage_mv > 1500 {
-                    let pack_cells = self
-                        .batteries
-                        .active()
-                        .map(|p| p.cells)
-                        .filter(|&c| c > 0)
-                        .or_else(|| (b.cells > 0).then_some(b.cells))
-                        .unwrap_or_else(|| ((b.voltage_mv + 2100) / 4200).clamp(1, 6) as u8);
-                    let cell_mv = b.voltage_mv / u32::from(pack_cells);
-                    if cell_mv > 1500 && cell_mv < 4600 {
-                        self.real_flight_min_cell_mv = Some(
-                            self.real_flight_min_cell_mv
-                                .map_or(cell_mv, |prev| prev.min(cell_mv)),
-                        );
-                    }
+        if airborne && !self.prev_airborne && is_real {
+            self.real_flight_started = Some(now);
+            self.real_flight_min_cell_mv = None;
+            self.flight_pack = self.batteries.active().map(|p| (p.id.clone(), p.cells));
+        }
+        if airborne && is_real {
+            if let (Some((_, cells)), Some(mv)) = (
+                &self.flight_pack,
+                self.snapshot
+                    .batt
+                    .filter(|_| {
+                        cometa_core::telemetry::current_measurement(self.snapshot.battery_age_s)
+                    })
+                    .and_then(|b| b.measured_voltage_mv()),
+            ) {
+                if let Some(cell) = mv
+                    .checked_div(u32::from(*cells))
+                    .filter(|v| (1501..4600).contains(v))
+                {
+                    self.real_flight_min_cell_mv = Some(
+                        self.real_flight_min_cell_mv
+                            .map_or(cell, |prev| prev.min(cell)),
+                    );
                 }
             }
         }
         if !airborne && self.prev_airborne {
-            if let Some(started) = self.real_flight_started.take() {
-                let min_mv = self.real_flight_min_cell_mv.take();
-                if started.elapsed() >= Duration::from_secs(5) {
-                    if let Some(active_id) = self.batteries.active_id.clone() {
-                        if self.batteries.log_cycle(&active_id, min_mv) {
-                            let _ = self.batteries.save(&cometa_core::cred::config_dir());
-                        }
-                    }
-                }
+            let min = self.real_flight_min_cell_mv.take();
+            if let (Some(start), Some((id, _))) =
+                (self.real_flight_started.take(), self.flight_pack.take())
+            {
+                cycle_logged =
+                    start.elapsed() >= Duration::from_secs(5) && self.batteries.log_cycle(&id, min);
             }
         }
         self.prev_airborne = airborne;
+        cycle_logged
     }
 
     fn drain_log(&mut self) {
@@ -1345,15 +1577,50 @@ impl CometaApp {
         }
     }
 
+    fn direct_demo(&self) -> bool {
+        self.demo
+            .as_ref()
+            .is_some_and(|demo| demo.direct_pad.is_some())
+    }
+
     fn poll_gamepad(&mut self, text_focused: bool) {
+        // The driver always owns its original provider. Direct input is
+        // exclusive to the simulator, including its menus and pad monitor.
+        if let Some(reader) = self.demo.as_mut().and_then(|d| d.direct_pad.as_mut()) {
+            let focused = self.keys.focused && self.controller.idle_for_demo();
+            let reading = reader.read(focused, Instant::now());
+            self.apply_pad_reading(reading, text_focused);
+            return;
+        }
         self.tick_pad_wizard();
-        let pad = self.controller.gamepad.read_full();
+        let sample = self.controller.gamepad.read_sample();
+        let pad = sample.map(|s| s.reading);
         #[cfg(windows)]
         let pad = self.legion_reading(pad);
-        self.apply_pad_reading(pad, text_focused);
+        let at = sample.map(|s| s.at);
+        #[cfg(windows)]
+        let at = if self.legion.active() {
+            self.legion.poll_time
+        } else {
+            at
+        };
+        self.apply_pad_reading_at(pad, text_focused, at);
+    }
+
+    fn rumble_pad_loss(&self) {
+        self.controller.gamepad.rumble_pattern(&[
+            (0.9, 300),
+            (0.0, 150),
+            (0.9, 300),
+            (0.0, 150),
+            (0.9, 300),
+        ]);
     }
 
     fn pad_source(&self) -> &'static str {
+        if self.direct_demo() {
+            return "direct_xinput";
+        }
         #[cfg(any(windows, test))]
         if self.legion.active() {
             return "xinput";
@@ -1364,6 +1631,15 @@ impl CometaApp {
     /// Procesa una lectura del mando (o su ausencia): botones, cruceta y
     /// retención de sticks al cambiar o desconectar el mando en la demo.
     fn apply_pad_reading(&mut self, pad: Option<GamepadReading>, text_focused: bool) {
+        self.apply_pad_reading_at(pad, text_focused, Some(Instant::now()));
+    }
+
+    fn apply_pad_reading_at(
+        &mut self,
+        pad: Option<GamepadReading>,
+        text_focused: bool,
+        polled: Option<Instant>,
+    ) {
         self.pad_reading = pad;
         let now = Instant::now();
         self.track_input_neutral(now, self.key_axes, self.controls.held);
@@ -1397,18 +1673,23 @@ impl CometaApp {
         if self.pad_seen != Some(connected) {
             // Still listed as the active pad, so still plugged in: a radio whose throttle
             // without a spring has not moved yet gives no reading (PadMap::read).
-            let waiting = if connected {
+            let waiting = if connected || self.direct_demo() {
                 None
             } else {
                 let pads = self.controller.gamepad.pads();
                 pads.into_iter().find(|p| p.active).map(|p| p.name)
             };
-            if let (Some(true), Some(name)) = (self.pad_seen, &waiting) {
+            // A pinned session has its own prompts for centre and loss.
+            #[cfg(any(windows, test))]
+            let explained = self.legion.in_flight_session() && !connected;
+            #[cfg(not(any(windows, test)))]
+            let explained = false;
+            if let (Some(true), Some(name), false) = (self.pad_seen, &waiting, explained) {
                 self.toast(
                     format!("Mueve las palancas: aún no se sabe dónde están · {name}"),
                     Tone::Warn,
                 );
-            } else if self.pad_seen == Some(true) && !connected {
+            } else if self.pad_seen == Some(true) && !connected && !explained {
                 // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
                 // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
                 let (elrs, flies) = (self.is_elrs(), self.maybe_flying());
@@ -1430,13 +1711,9 @@ impl CometaApp {
                     )
                 };
                 self.toast(told, tone);
-                self.controller.gamepad.rumble_pattern(&[
-                    (0.9, 300),
-                    (0.0, 150),
-                    (0.9, 300),
-                    (0.0, 150),
-                    (0.9, 300),
-                ]);
+                if !self.direct_demo() {
+                    self.rumble_pad_loss();
+                }
             }
             let in_session = format::in_link(self.snapshot.stage);
             if !in_session && (self.pad_seen.is_some() || connected) {
@@ -1454,7 +1731,11 @@ impl CometaApp {
         }
 
         // Otras ranuras conectadas (p. ej. ranura fantasma XInput 0 en Windows mientras el mando real está en 1).
-        let others = self.controller.gamepad.other_slots();
+        let others = if self.direct_demo() {
+            Vec::new()
+        } else {
+            self.controller.gamepad.other_slots()
+        };
         let other_ids: Vec<u8> = others.iter().map(|&(s, _)| s).collect();
         if other_ids != self.other_slots_seen {
             self.other_slots_seen = other_ids.clone();
@@ -1493,20 +1774,65 @@ impl CometaApp {
         }
 
         let buttons = pad.map(|p| p.buttons).unwrap_or(0);
-        let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
+        let mut pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
+        // A held while switching windows must never confirm the focused action.
+        if self.pad_unfocused && self.keys.focused {
+            self.accept_after = Some(now);
+        }
+        self.pad_unfocused = !self.keys.focused;
+        if let Some(after) = self.accept_after {
+            pressed &= !XINPUT_A;
+            if connected && buttons & XINPUT_A == 0 && polled.is_some_and(|at| at > after) {
+                self.accept_after = None;
+            }
+        }
         self.pad_buttons = buttons;
         if self.pad_check.is_some() {
             if self.menu_open
                 && self.menu_tab == Tab::Pad
-                && self.at_start()
+                && (self.at_start() || self.direct_demo())
                 && !fresh
                 && self.keys.focused
             {
+                #[cfg(any(windows, test))]
+                if self
+                    .pad_check
+                    .as_ref()
+                    .and_then(|c| c.probe.as_ref())
+                    .is_some_and(legion_pad::Probe::dismissed)
+                {
+                    self.legion.after_check(now);
+                    self.pad_check = None;
+                    return;
+                }
                 if let (Some(check), Some(p)) = (self.pad_check.as_mut(), pad) {
                     // A second press of B leaves: with the pad alone there is no other way out.
-                    if check.buttons & pressed & XINPUT_B != 0 {
+                    let back = check.buttons & pressed & XINPUT_B != 0;
+                    #[cfg(any(windows, test))]
+                    let back = back && check.probe.is_none();
+                    if back {
                         self.pad_check = None;
                     } else {
+                        #[cfg(any(windows, test))]
+                        let p = if let Some(probe) = check.probe.as_mut() {
+                            let before = probe.status();
+                            let reading = probe.poll(&self.settings);
+                            if let Some(report) = probe.roll_report() {
+                                self.controller.log.info(&report);
+                            }
+                            if before != probe.status() {
+                                self.controller
+                                    .log
+                                    .info(&format!("[pad] offline_elrs state={}", probe.status()));
+                            }
+                            let Some(reading) = reading else {
+                                check.neutral = false;
+                                return;
+                            };
+                            reading
+                        } else {
+                            p
+                        };
                         check.observe(p);
                     }
                     return;
@@ -1680,8 +2006,8 @@ impl CometaApp {
         // external pad or a window in the background also reads idle while the
         // built-in sticks move (the HID side only sees the Legion's pad).
         let pads = self.controller.gamepad.pads();
-        let builtin =
-            pads.len() == 1 || pads.iter().any(|p| p.active && p.key.starts_with("17ef:"));
+        let builtin = pads.iter().any(|p| p.active && p.key.starts_with("17ef:"))
+            || (pads.len() == 1 && self.demo.is_none() && self.is_elrs());
         let idle = self.keys.focused
             && builtin
             && pad.is_some_and(|p| {
@@ -1695,7 +2021,15 @@ impl CometaApp {
         let idle = idle && !self.legion.waiting_for_center();
         let hid_moved = cometa_core::legion_hid::moved_recently(0.3);
         let mute = self.pad_mute_watch.update(hid_moved, idle, Instant::now());
+        if !mute {
+            self.legion_space_hint = None;
+        }
         if mute && !self.pad_mute {
+            self.legion_space_hint = (self.pad_source() == "xinput"
+                && self.at_start()
+                && !self.banco.active()
+                && self.controller.shared.is_none())
+            .then(legion_space::available);
             let armed_elrs = self.demo.is_none()
                 && self.is_elrs()
                 && !self.dry
@@ -1709,13 +2043,23 @@ impl CometaApp {
                 // hover nobody controls (centre stick = hover gas).
                 self.set_dry(true);
                 self.toast("El mando no responde · Se ha pedido desarmar", Tone::Danger);
-                self.controller.gamepad.rumble_pattern(&[
-                    (0.9, 300),
-                    (0.0, 150),
-                    (0.9, 300),
-                    (0.0, 150),
-                    (0.9, 300),
-                ]);
+                self.rumble_pad_loss();
+            } else if self.demo.is_some()
+                && self.settings.input_source == InputSource::Gamepad
+                && self
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.sim.engaged() && d.video.is_none())
+            {
+                self.demo_paused = true;
+                self.sticks_hold = true;
+                self.pad_hold_frame = true;
+                self.toast(
+                    "Simulador en pausa · Comprueba el mando en Ajustes › Mando",
+                    Tone::Warn,
+                );
+            } else if self.legion_space_hint.is_some() {
+                self.toast("El mando no responde · Abre Legion Space", Tone::Warn);
             } else if !(self.menu_open && self.menu_tab == Tab::Pad) {
                 self.toast("El mando no responde · Mira Ajustes › Mando", Tone::Warn);
             }
@@ -1853,7 +2197,11 @@ impl CometaApp {
             return;
         }
         if self.controller.shared.as_deref().is_some_and(|shared| {
-            cometa_core::drivers::crsf::request_throttle_profile(shared, self.crsf_angle_curve)
+            cometa_core::drivers::crsf::request_throttle_options(
+                shared,
+                self.crsf_angle_curve,
+                self.crsf_soft_gas,
+            )
         }) {
             self.show_cockpit();
         }
@@ -1896,6 +2244,7 @@ impl CometaApp {
             && ((self.is_elrs()
                 && (!self.snapshot.dry
                     || self.snapshot.crsf_gas.awaiting_disarm
+                    || self.link_evidence.elrs_armed
                     || self.snapshot.fc_armed() == Some(true)))
                 || self.flying()
                 || self.snapshot.landing_active
@@ -2021,6 +2370,19 @@ impl CometaApp {
         }
     }
 
+    /// Once the page can show it: inverted axes and limits are back to factory.
+    pub(crate) fn tell_lost_settings(&mut self) {
+        if std::mem::take(&mut self.settings_lost) {
+            self.toast(
+                "No se pudieron leer los ajustes · Cometa usa los de fábrica. Revísalos antes de volar.",
+                Tone::Danger,
+            );
+            if let Some(toast) = self.toasts.back_mut() {
+                toast.until += Duration::from_secs(15);
+            }
+        }
+    }
+
     /// Ajuste, `COMETA_REDUCED_MOTION=1` o la preferencia del sistema.
     pub(crate) fn reduced_motion(&self) -> bool {
         theme::prefers_reduced_motion(
@@ -2069,7 +2431,9 @@ impl CometaApp {
             self.toast("Sal del simulador para conectar", Tone::Warn);
             return;
         }
+        self.ground_disconnect = false;
         if !self.controller.busy() {
+            self.link_evidence = LinkEvidence::default();
             self.connect_brand = match &kind {
                 ConnectKind::Crsf { .. } => "betafpv",
                 ConnectKind::Mavlink { .. } => "mavlink",
@@ -2107,11 +2471,39 @@ impl CometaApp {
             );
             return;
         }
+        // A cancellation or a second disconnect has no current session.
+        // Never treat its empty (or still cached) UI snapshot as a landing.
+        if !self.interrupted_flights.is_empty() {
+            if let Some(current) = self.controller.snapshot() {
+                // One fresh report can settle at most one interruption.
+                // Prefer a serial match over an unidentified link.
+                let resolved = self
+                    .interrupted_flights
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, cut)| cut.grounded(&current))
+                    .max_by_key(|(_, cut)| !cut.serial.is_empty());
+                if let Some((index, _)) = resolved {
+                    self.interrupted_flights.swap_remove(index);
+                }
+            }
+        }
+        // The worker may not have posted its first banner when cancelled.
+        // Cancelling it cannot release an outstanding flight hold.
+        let ground = self.ground_disconnect
+            || self.controller.busy()
+            || !matches!(
+                self.controller.banner().0.as_str(),
+                "disconnecting" | "disconnected"
+            );
         self.disconnect_controller();
+        self.ground_disconnect = ground;
         self.toast("Desconectado", Tone::Quiet);
     }
 
     fn disconnect_controller(&mut self) {
+        self.link_evidence = LinkEvidence::default();
+        self.ground_disconnect = false;
         self.controller.log.info("[ui] disconnect_requested");
         // Drain network pictures before stopping the decoder. A standalone
         // capture card can keep recording through a telemetry disconnect.
@@ -2158,19 +2550,71 @@ impl CometaApp {
             && s.fc_ready_to_arm()
     }
 
+    /// Advisory before the dialog and mandatory again at confirmation.
+    /// The driver still validates the actual TX sample independently.
+    fn elrs_enable_block(&self) -> Option<&'static str> {
+        if self.inspection_needed() {
+            return Some(t("Revisa los motores antes de volver a armar"));
+        }
+        if !self.elrs_ready() {
+            let label = self.elrs_control_label();
+            let s = &self.snapshot;
+            // «Disarmed» is no reason. The flight controller has given one.
+            return Some(match s.fc_mode.as_deref() {
+                Some(mode) if label == "Desarmado" && !s.fc_ready_to_arm() => {
+                    cometa_core::drivers::crsf::mode_refusal(mode)
+                }
+                _ => label,
+            });
+        }
+        if !self.keys.focused || self.pad_mute || self.pad_wizard.is_some() {
+            return Some("Control bloqueado · Comprueba el mando con Cometa en primer plano");
+        }
+        if let Some(reason) = self
+            .snapshot
+            .crsf_level
+            .and_then(cometa_core::drivers::crsf::AngleLevel::block)
+        {
+            return Some(reason);
+        }
+        let sample = self
+            .controller
+            .shared
+            .as_ref()
+            .and_then(|s| s.gamepad.read_sample());
+        cometa_core::drivers::crsf::input_refusal(
+            sample,
+            self.settings.mode == 1,
+            self.settings.invert_throttle,
+        )
+    }
+
     /// Arms or disarms over ELRS, always after a question.
+    fn full_travel_descent(&self) -> bool {
+        self.controller
+            .shared
+            .as_ref()
+            .is_some_and(|s| s.gamepad.full_travel_descent())
+    }
+
     fn ask_elrs(&mut self, enable: bool) {
         if !self.is_elrs() || enable != self.snapshot.dry {
             return;
         }
-        if enable && !self.elrs_ready() {
-            self.toast(self.elrs_control_label(), Tone::Warn);
-            return;
+        if enable {
+            if let Some(reason) = self.elrs_enable_block() {
+                self.toast(reason, Tone::Warn);
+                return;
+            }
         }
         let (title, text, ok) = if enable {
             (
                 t("¿Activar el control ELRS?"),
-                t("Puede arrancar los motores. El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo: el dron cae."),
+                if self.full_travel_descent() {
+                    t("Puede arrancar los motores. Abajo a fondo baja el gas poco a poco. Al soltar se mantiene. «Gas mínimo» exige gas abajo, demás ejes centrados y botones sueltos. LB + RB 0,3 s desarma y el dron cae.")
+                } else {
+                    t("Puede arrancar los motores. En este mando, bajar a fondo corta el gas de inmediato sin desarmar. Usa «Desarmar» con confirmación o LB + RB 0,3 s si están asignados. En vuelo, el dron cae.")
+                },
                 t("Activar control"),
             )
         } else {
@@ -2180,9 +2624,27 @@ impl CometaApp {
                 t("Desarmar"),
             )
         };
+        let mut text = text.to_string();
+        if enable && self.full_travel_descent() && self.crsf_soft_gas {
+            text.push('\n');
+            text.push_str(t(
+                "Gas suave · Sube y baja a la misma velocidad. No mantiene la altura.",
+            ));
+        }
+        if enable && self.p1_offline(Instant::now()) {
+            text.push('\n');
+            text.push_str(t("P1 · Unidad aérea desconectada"));
+        } else if enable && self.repeated_hdmi(Instant::now()) {
+            text.push('\n');
+            text.push_str(t("Imagen sin cambios · Comprueba el vídeo antes de volar."));
+        }
+        if enable && (!self.settings.alert_sound || self.settings.sound_volume <= 0.01) {
+            text.push('\n');
+            text.push_str(t("Los sonidos están apagados en Ajustes"));
+        }
         self.open_confirm(
             title,
-            text,
+            &text,
             ok,
             true,
             ConfirmAction::ChangeElrsControl { enable },
@@ -2559,12 +3021,18 @@ impl CometaApp {
         let Some(d) = &mut self.demo else {
             return false;
         };
+        let launching = cmd == SimCommand::Takeoff && !d.sim.airborne();
         match d.sim.command(cmd, &cfg) {
             Some(note) => {
                 self.sim_note(note);
                 false
             }
-            None => true,
+            None => {
+                if launching {
+                    d.hover_history = Default::default();
+                }
+                true
+            }
         }
     }
 
@@ -2693,11 +3161,35 @@ impl CometaApp {
         // Pausada o con un clip delante, la simulación no avanza: cada
         // experiencia tiene su propia fuente y su propio reloj.
         let back = !frozen && back_held;
+        let brake_interrupted = frozen
+            || self.dry
+            || d.snapshot.dry
+            || back_held
+            || self.bench.is_some()
+            || !d.free_brake_profile()
+            || (s.input_source == InputSource::Gamepad && (!use_pad || self.pad_mute));
+        let visual_centered =
+            !brake_interrupted && input.roll == 0. && input.pitch == 0. && input.yaw == 0.;
+        let visual_side = if visual_centered && d.visual_brake {
+            self.visual.sim_side(d, now)
+        } else {
+            None
+        };
         let lost_input = d.lesson.active()
             && (!self.lesson_frame_ready() || !d.snapshot.control_ready() || now < d.sim_at);
         let Some(d) = &mut self.demo else { return };
         if lost_input {
             d.lesson.finish(LessonEnd::Unavailable);
+        }
+        d.visual_centered = visual_centered;
+        if brake_interrupted {
+            d.sim.cancel_brake();
+            d.visual_brake = false;
+            self.visual.clear();
+        } else if !visual_centered {
+            self.visual.clear();
+        } else if let Some(side) = visual_side {
+            d.try_visual_brake(side);
         }
         d.sim_at = now;
         d.frozen = frozen;
@@ -2706,7 +3198,8 @@ impl CometaApp {
         let blocked =
             modal || self.dry || d.snapshot.dry || d.reason().is_some() || self.bench.is_some();
         // A manual takeover or stale reading also counts between two steps.
-        if blocked || !idle {
+        // Sticks off centre only keep a prepared manoeuvre waiting.
+        if blocked || (!idle && !(self.sticks_hold && d.lesson.waiting())) {
             d.lesson.finish(if blocked {
                 LessonEnd::Stopped
             } else {
@@ -2739,6 +3232,7 @@ impl CometaApp {
                 if swaying {
                     d.sim.idle(dt);
                 }
+                d.hover_history.remember(&d.sim);
                 d.input = d.lesson.input(&d.sim, dt, input, blocked, idle);
                 notes.extend(d.sim.step(dt, &d.input, &cfg));
                 d.lesson.after_step(&d.sim, dt);
@@ -2756,6 +3250,9 @@ impl CometaApp {
             if let Some(score) = d.lesson.drill_score() {
                 self.autopilot.last_drill = Some(score);
             }
+        }
+        if !d.sim.airborne() || d.sim.in_contact() || d.sim.crashed() || d.sim.automatic_landing() {
+            d.visual_brake = false;
         }
         // Turns and 10 ms steps do not divide each other: the picture is of a
         // copy flown through what is left, so it advances evenly. Its notes
@@ -3451,12 +3948,37 @@ impl CometaApp {
         if let Some(ask) = self.confirm.take() {
             if yes {
                 self.run_confirm(ask.action);
+            } else if let ConfirmAction::Calibrate { ticket, .. } = ask.action {
+                self.banco.bench.answer_calibration(ticket, false);
             }
         }
     }
 
     fn run_confirm(&mut self, action: ConfirmAction) {
+        if matches!(
+            action,
+            ConfirmAction::DisconnectInFlight
+                | ConfirmAction::Reconnect(_)
+                | ConfirmAction::RepairBle
+                | ConfirmAction::ExitInFlight
+        ) {
+            let method = &self.snapshot.method;
+            let serial = self.link_evidence.serial_for(&self.snapshot);
+            if !self
+                .interrupted_flights
+                .iter()
+                .any(|cut| cut.identifies(method, serial))
+            {
+                self.interrupted_flights.push(InterruptedFlight {
+                    method: method.clone(),
+                    serial: serial.to_owned(),
+                });
+            }
+        }
         match action {
+            ConfirmAction::Calibrate { ticket, opened } => {
+                bench::answer_calibration(self, ticket, opened)
+            }
             ConfirmAction::GoHome if self.demo.is_some() => {
                 self.sim_command(SimCommand::GoHome);
             }
@@ -3477,9 +3999,14 @@ impl CometaApp {
                 }
             }
             ConfirmAction::ArmInFlight => self.set_dry(true),
+            ConfirmAction::InspectElrs => self.confirm_inspection(),
             ConfirmAction::ChangeElrsControl { enable } => {
-                if self.is_elrs() && (!enable || self.elrs_ready()) {
+                if self.is_elrs() {
                     if enable {
+                        if let Some(reason) = self.elrs_enable_block() {
+                            self.toast(reason, Tone::Warn);
+                            return;
+                        }
                         // Stick mode and inversions changed while armed wait for this.
                         self.controller.apply_settings(&self.settings);
                     }
@@ -3497,6 +4024,10 @@ impl CometaApp {
                     );
                 }
             }
+            // The landing may have finished while the question was open.
+            // disconnect() still requires a fresh reading from the driver
+            // before releasing the practice hold.
+            ConfirmAction::DisconnectInFlight if !self.maybe_flying() => self.disconnect(),
             ConfirmAction::DisconnectInFlight => {
                 self.disconnect_controller();
                 self.toast("Desconectado", Tone::Quiet);
@@ -4582,6 +5113,8 @@ impl CometaApp {
                 self.reset_detection_tracking();
             }
             self.last_rgb = None;
+            self.thermal = p1::Reader::default();
+            self.visual.clear();
             self.frame_position = None;
             self.frame_height = None;
             // The frozen texture can remain visible during recovery, but
@@ -4598,12 +5131,14 @@ impl CometaApp {
 
     /// Al cambiar de fuente, descarta también las inferencias en curso.
     fn reset_video(&mut self) {
+        self.visual.clear();
         self.stop_pair();
         self.shown = None;
         self.video_src = None;
         self.last_frame_at = None;
         self.video_live = false;
         self.last_rgb = None;
+        self.thermal = p1::Reader::default();
         self.frame_position = None;
         self.frame_height = None;
         self.fps_t0 = Instant::now();
@@ -4624,8 +5159,32 @@ impl CometaApp {
         self.apply_vision();
     }
 
+    /// F9 and the offline practice screens must agree, even while the
+    /// controller is still releasing a link or has lost its last snapshot.
+    fn can_start_demo(&self) -> bool {
+        !self.maybe_flying()
+            && self.capture.is_none()
+            && !self.capture_devices.open_after_scan
+            && !self.banco.active()
+            && self.controller.idle_for_demo()
+            && !self.controller.closing()
+            && self.auto_connect.is_none()
+            && self.interrupted_flights.is_empty()
+            && matches!(
+                self.snapshot.stage,
+                Stage::Idle | Stage::Error | Stage::Disconnected
+            )
+            && (matches!(self.banner_stage.as_str(), "idle" | "error")
+                || (self.banner_stage == "disconnected" && self.ground_disconnect))
+    }
+
     pub fn toggle_demo(&mut self) {
         if self.confirm.is_some() {
+            return;
+        }
+        // A dedicated simulator launch cannot transition into a live session.
+        if self.direct_demo() {
+            self.request_exit();
             return;
         }
         if self.demo.is_some() {
@@ -4665,17 +5224,13 @@ impl CometaApp {
                 self.controller.apply_settings(&self.settings);
             }
         } else {
-            if self.capture.is_some()
-                || !self.controller.idle_for_demo()
-                || self.auto_connect.is_some()
-                || !matches!(
-                    self.snapshot.stage,
-                    Stage::Idle | Stage::Error | Stage::Disconnected
-                )
-                || !matches!(self.banner_stage.as_str(), "idle" | "error")
-            {
+            if !self.can_start_demo() {
                 self.toast(
-                    "Desconecta el dron y la capturadora antes de abrir el simulador",
+                    if !self.interrupted_flights.is_empty() {
+                        FLIGHT_UNRESOLVED
+                    } else {
+                        "Desconecta el dron y la capturadora antes de abrir el simulador"
+                    },
                     Tone::Warn,
                 );
                 return;
@@ -4758,8 +5313,10 @@ impl CometaApp {
             demo.challenge.reset();
             let mut snap = cometa_core::demo::demo_snapshot();
             snap.dry = false;
+            self.dry = false;
             snap.recording = false;
-            demo.sim.reset_free_flight(landed, self.demo_workshop);
+            demo.sim
+                .reset_free_flight_with_pack(landed, self.demo_workshop, demo.meteor_charge);
             // Only assisted courses override the free-flight weather. The
             // Meteor keeps its independent wind and stick curve on reset.
             if demo.sim.profile() != cometa_core::demo_sim::SimProfile::MeteorElrs {
@@ -4861,10 +5418,13 @@ impl CometaApp {
         {
             *lock(&self.detect_frame) = None;
             self.reset_detection_tracking();
+            self.thermal = p1::Reader::default();
         }
         self.stream.submit(&frame);
         self.last_rgb = Some(frame);
         let reading = crate::record::frame_reading(self, now);
+        self.observe_receiver(now);
+        self.observe_motion(now, reading);
         self.frame_position = reading.and_then(|r| r.sample.gps).map(|[a, b]| (a, b));
         self.frame_height = reading.and_then(|r| r.sample.altitude);
         crate::record::capture(self, now, reading);
@@ -4943,6 +5503,7 @@ impl CometaApp {
         self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
         demo.leave_challenge(self.demo_wind);
+        demo.sim.end_hover();
         demo.cut();
         demo.fpv = None;
         if let Some(mut v) = demo.video.take() {
@@ -5501,9 +6062,7 @@ impl CometaApp {
         self.sync_modal();
         self.handle_keys();
         self.sync_modal();
-        if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
-            self.stop_lesson(LessonEnd::Stopped);
-        }
+        self.stop_covered_lesson();
         if !self.in_stream_settings() && self.stream.leave() {
             self.toast(
                 t("La emisión se ha detenido al salir de Emisión."),
@@ -5832,12 +6391,26 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-test.json"),
+            settings_lost: false,
             demo_close_s: None,
         });
         app.keys.focused = true;
         // The folder is one for all the tests: another may have left a drone in it.
         app.tracker.previous = None;
         app
+    }
+
+    // Only the shared reading is used. Never start the loopback driver.
+    pub(super) fn with_reading(app: &mut CometaApp, current: Snapshot) {
+        let cfg = cometa_core::session::SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(cometa_core::sticks::NullSticks),
+        );
+        let session =
+            cometa_core::driver::DroneDriver::session(&cometa_core::drivers::TestDriver, cfg);
+        *cometa_core::sync::lock(&session.shared().snapshot) = current;
+        app.controller.session = Some(session);
+        app.controller.set_banner("live", "");
     }
 
     #[cfg(debug_assertions)]
@@ -7107,6 +7680,7 @@ pub(crate) mod interaction {
             settings,
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path,
+            settings_lost: false,
             demo_close_s: None,
         });
         app.auto_connect = None;
@@ -7230,6 +7804,21 @@ pub(crate) mod interaction {
         assert!(app
             .current_toast()
             .is_some_and(|(text, _)| text == why.message()));
+    }
+
+    #[test]
+    fn settings_that_could_not_be_read_are_told_once() {
+        let mut app = isolated_app();
+        app.tell_lost_settings();
+        assert!(app.toasts.is_empty());
+        app.settings_lost = true;
+        app.tell_lost_settings();
+        // A page that starts again does not say it twice.
+        app.tell_lost_settings();
+        assert_eq!(app.toasts.len(), 1);
+        let (text, tone) = app.current_toast().unwrap();
+        assert!(text.starts_with("No se pudieron leer los ajustes · "));
+        assert_eq!(tone, Tone::Danger);
     }
 
     #[test]
@@ -7369,6 +7958,50 @@ pub(crate) mod interaction {
         app.dry = false;
         app.pre_frame();
         assert!(app.dry, "ARMADO on screen with the driver in SAFE");
+    }
+
+    #[test]
+    fn flight_history_follows_the_pack_at_takeoff_only() {
+        for selected in [true, false] {
+            let mut app = isolated_app();
+            live_vehicle(&mut app, "mock", true);
+            app.batteries = Default::default();
+            let a = app.batteries.add_pack("A", 2, 900);
+            let b = app.batteries.add_pack("B", 4, 900);
+            if !selected {
+                app.batteries.active_id = None;
+            }
+            app.dry = false;
+            app.snapshot.dry = false;
+            app.snapshot.flew_this_session = true;
+            app.snapshot.batt.as_mut().unwrap().voltage_mv = 7400;
+            app.snapshot.battery_age_s = Some(0.01);
+            assert!(!app.tick_flight_alerts_and_batteries());
+            assert!(app.real_flight_started.is_some());
+            app.real_flight_started = Some(Instant::now() - Duration::from_secs(8));
+            for (cmd, id) in [("battery.use", &b), ("battery.remove", &a)] {
+                (super::settings::ZONE.command)(
+                    &mut app,
+                    cmd,
+                    &crate::bridge::Args::of(serde_json::json!({"id":id})),
+                )
+                .unwrap();
+            }
+            assert_eq!(app.batteries.packs.len(), 2);
+            assert_eq!(app.batteries.active_id.as_ref(), selected.then_some(&a));
+            // Even an out-of-band edit cannot transfer a cycle or its cell count.
+            app.batteries.active_id = Some(b);
+            app.snapshot.battery_age_s = Some(5.);
+            app.snapshot.batt.as_mut().unwrap().voltage_mv = 6400;
+            assert!(!app.tick_flight_alerts_and_batteries());
+            app.snapshot.flew_this_session = false;
+            assert_eq!(app.tick_flight_alerts_and_batteries(), selected);
+            assert!(!app.tick_flight_alerts_and_batteries());
+            assert_eq!(app.batteries.packs[0].cycles, if selected { 1 } else { 0 });
+            assert_eq!(app.batteries.packs[0].min_cell_mv, selected.then_some(3700));
+            assert_eq!(app.batteries.packs[1].cycles, 0);
+            assert!(app.flight_pack.is_none());
+        }
     }
 
     fn live_vehicle(app: &mut CometaApp, endpoint: &str, commands: bool) {
@@ -7552,6 +8185,7 @@ pub(crate) mod interaction {
             settings: cli_settings,
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: cli_settings_path.clone(),
+            settings_lost: false,
             demo_close_s: None,
         });
         cli_app.keys.focused = true;
@@ -7712,6 +8346,169 @@ pub(crate) mod interaction {
         ] {
             assert!(!result.contains(value), "{result}");
         }
+    }
+
+    #[test]
+    fn inspection_blocks_new_arming_and_stale_dialogs_but_never_disarming() {
+        let mut app = isolated_app();
+        live_vehicle(&mut app, "mock", false);
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.fc_mode = Some("ANGL*".into());
+        app.keys.focused = true;
+        assert!(app.elrs_ready() && app.dry);
+        for from_disk in [false, true] {
+            app.batteries.inspect_elrs = from_disk;
+            app.snapshot.crsf_power.inspect = !from_disk;
+            assert_eq!(
+                app.elrs_enable_block(),
+                Some(t("Revisa los motores antes de volver a armar"))
+            );
+            app.ask_elrs(true);
+            assert!(app.confirm.is_none());
+            app.run_confirm(ConfirmAction::ChangeElrsControl { enable: true });
+            assert!(app.dry);
+            app.run_confirm(ConfirmAction::InspectElrs);
+            assert!(app.inspection_needed());
+        }
+        app.snapshot.dry = false;
+        app.dry = false;
+        app.run_confirm(ConfirmAction::ChangeElrsControl { enable: false });
+        assert!(app.dry);
+    }
+
+    #[test]
+    fn what_keeps_betaflight_from_arming_is_told() {
+        let mut app = isolated_app();
+        live_vehicle(&mut app, "mock", false);
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        for (mode, why) in [
+            ("ANGL!", "Betaflight no deja armar"),
+            ("ACRO?", "Aún sin rescate por GPS"),
+            ("WAIT*", "Sin posición GPS · Cometa no arma"),
+            ("RTH*", "Cometa no arma en este modo"),
+        ] {
+            app.snapshot.fc_mode = Some(mode.into());
+            let said = app.elrs_enable_block().unwrap();
+            assert!(said.starts_with(why), "{mode}: {said}");
+        }
+        // With no report there is nothing to explain, only that it is unknown.
+        app.snapshot.fc_mode = None;
+        assert_eq!(app.elrs_enable_block(), Some("Sin confirmar"));
+    }
+
+    /// Arm, land hard, look at the motors and arm again without unplugging the pack.
+    #[test]
+    fn one_charge_is_followed_across_arms_and_ends_with_the_pack() {
+        use cometa_core::batteries::{BatteryStore, Charge};
+        let mut app = isolated_app();
+        live_vehicle(&mut app, "mock", false);
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        app.batteries = BatteryStore::default();
+        app.batteries.add_pack("A", 1, 680);
+        app.batteries.add_pack("B", 1, 680);
+        app.batteries.packs[0].mark_charge(Charge::Full);
+        let start = Instant::now();
+        let feed = |app: &mut CometaApp, ms: u64, armed: bool, ma: i32, mah: u32| {
+            let s = &mut app.snapshot;
+            s.dry = !armed;
+            s.fc_mode = Some(if armed { "ANGL" } else { "ANGL*" }.into());
+            s.crsf_gas.confirmed = armed;
+            s.last_sticks[2] = cometa_core::crsf::axis_to_channel(if armed { 0. } else { -1. });
+            let batt = s.batt.as_mut().unwrap();
+            (batt.voltage_mv, batt.current_ma) = (4100, ma);
+            s.crsf_power.at = Some(start + Duration::from_millis(ms));
+            s.crsf_power.drawn_mah = Some(mah);
+            app.tick_power()
+        };
+        assert!(!feed(&mut app, 0, false, 400, 3));
+        assert_eq!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()), None);
+        assert_eq!(app.armed_s(), None);
+        // Written on arming, so a crash in flight cannot leave a used pack as full.
+        assert!(feed(&mut app, 200, true, 6000, 3));
+        assert!(app.armed_s().is_some());
+        assert_eq!(app.batteries.packs[0].charge, Charge::Unknown);
+        for i in 2..=60 {
+            assert!(!feed(&mut app, 200 * i, true, 6000, 3 + i as u32 / 3));
+        }
+        let (left, seconds) = app.fuel_at(app.snapshot.crsf_power.at.unwrap()).unwrap();
+        assert!(left == 96 && seconds.is_some(), "{left} {seconds:?}");
+        assert!(app.fuel_at(start + Duration::from_millis(14000)).is_some());
+        assert_eq!(app.fuel_at(start + Duration::from_millis(14001)), None);
+        // Losing the telemetry, or the battery reading, is not disarming.
+        let live = app.snapshot.clone();
+        (app.snapshot.fc_mode, app.snapshot.batt) = (None, None);
+        assert!(!app.tick_power() && app.armed_s().is_some());
+        app.snapshot = live;
+        app.snapshot.crsf_power.inspect = true;
+        assert!(feed(&mut app, 12_200, false, 400, 24));
+        assert_eq!(app.armed_s(), None);
+        let pack = &app.batteries.packs[0];
+        assert_eq!(pack.runs.len(), 1);
+        assert!(pack.runs[0].incident && pack.runs[0].used_mah == Some(20));
+        assert!(app.batteries.inspect_elrs);
+        // Checked, and still the same pack: the percentage goes on, without a time.
+        app.snapshot.crsf_power.inspect = false;
+        app.batteries.inspect_elrs = false;
+        feed(&mut app, 12_400, false, 400, 24);
+        assert_eq!(
+            app.fuel_at(app.snapshot.crsf_power.at.unwrap()),
+            Some((96, None))
+        );
+        feed(&mut app, 12_600, true, 6000, 24);
+        assert!(app
+            .fuel_at(app.snapshot.crsf_power.at.unwrap())
+            .is_some_and(|(left, time)| left == 96 && time.is_some()));
+        feed(&mut app, 12_800, false, 400, 25);
+        assert_eq!(app.batteries.packs[0].runs.len(), 2);
+        assert!(!app.batteries.packs[0].runs[0].incident);
+        // Long enough to change it, and a counter that could be a fresh one or not.
+        feed(&mut app, 15_000, false, 400, 25);
+        assert_eq!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()), None);
+        feed(&mut app, 15_200, true, 6000, 26);
+        feed(&mut app, 15_400, true, 6000, 30);
+        assert_eq!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()), None);
+        // Another pack in the list is another charge, even while the counter goes on.
+        app.batteries.packs[0].mark_charge(Charge::Full);
+        feed(&mut app, 15_600, false, 400, 30);
+        app.batteries.packs[0].mark_charge(Charge::Full);
+        feed(&mut app, 15_800, true, 6000, 31);
+        feed(&mut app, 16_000, true, 6000, 34);
+        assert!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()).is_some());
+        let ids: Vec<_> = app.batteries.packs.iter().map(|p| p.id.clone()).collect();
+        app.batteries.active_id = Some(ids[1].clone());
+        feed(&mut app, 16_200, false, 400, 34);
+        assert_eq!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()), None);
+        // A new note about this charge, and only about this one, ends the count.
+        app.batteries.packs[1].mark_charge(Charge::Full);
+        feed(&mut app, 16_400, true, 6000, 35);
+        feed(&mut app, 16_600, true, 6000, 38);
+        app.power.forget(&ids[0]);
+        assert!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()).is_some());
+        app.power.forget(&ids[1]);
+        assert_eq!(app.fuel_at(app.snapshot.crsf_power.at.unwrap()), None);
+    }
+
+    #[test]
+    fn elrs_cannot_enable_with_a_muted_pad_or_an_unfocused_window() {
+        let mut app = isolated_app();
+        live_vehicle(&mut app, "mock", false);
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.fc_mode = Some("ANGL*".into());
+        assert!(app.elrs_ready() && app.dry);
+        for (focus, mute) in [(true, true), (false, false)] {
+            app.keys.focused = focus;
+            app.pad_mute = mute;
+            app.run_confirm(ConfirmAction::ChangeElrsControl { enable: true });
+            assert!(app.dry);
+        }
+        app.snapshot.dry = false;
+        app.dry = false;
+        app.run_confirm(ConfirmAction::ChangeElrsControl { enable: false });
+        assert!(app.dry);
     }
 
     #[test]
@@ -7891,6 +8688,7 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-log-cli.json"),
+            settings_lost: false,
             demo_close_s: None,
         });
         cli.controller.log.info("[video] frame");
@@ -7973,6 +8771,7 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-test.json"),
+            settings_lost: false,
             demo_close_s: None,
         });
         assert!(!app.page_draws());

@@ -44,12 +44,19 @@ pub(crate) struct Flights {
     /// The selection whose PDF report is being written.
     pub(super) exporting: Option<u64>,
     /// The last file written from this page.
-    saved: Option<PathBuf>,
+    saved: Option<(u64, PathBuf)>,
     /// The picture of the film already on its way to the page.
     pub(super) sent: (usize, usize),
 }
 
 impl Flights {
+    fn saved_for(&self, selection: u64) -> Option<&Path> {
+        self.saved
+            .as_ref()
+            .filter(|(id, _)| *id == selection)
+            .map(|(_, path)| path.as_path())
+    }
+
     /// A past flight is on screen: what is around now does not belong on it.
     pub(crate) fn reviewing(&self) -> bool {
         self.here && self.open
@@ -136,7 +143,7 @@ pub(super) fn tick(app: &mut CometaApp) {
             Ok(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 app.toast(fill("Guardado: ~", &[&name]), Tone::Ok);
-                app.flights.saved = Some(path);
+                app.flights.saved = Some((app.missions.selection, path));
             }
             Err(why) => app.toast(t(why).to_owned(), Tone::Warn),
         }
@@ -220,8 +227,7 @@ fn review(app: &mut CometaApp) -> Value {
         "saving": app.player.share.busy(),
         "saved": app
             .flights
-            .saved
-            .as_deref()
+            .saved_for(center.selection)
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy()),
     })
@@ -361,8 +367,7 @@ fn target(app: &CometaApp, what: &str, n: usize) -> Result<Option<PathBuf>, Stri
             .filter(|path| check_path(path, false).is_ok()),
         "saved" => app
             .flights
-            .saved
-            .as_deref()
+            .saved_for(center.selection)
             .and_then(Path::parent)
             .map(Path::to_owned),
         other => return Err(other.into()),
@@ -417,7 +422,10 @@ fn scenes() -> Vec<CometaApp> {
     apps.push(list_app);
     let mut ready = super::interaction::isolated_app();
     tests::open(&mut ready, tests::flight(8));
-    ready.flights.saved = Some(PathBuf::from("vuelo/cometa-review.json"));
+    ready.flights.saved = Some((
+        ready.missions.selection,
+        PathBuf::from("vuelo/cometa-review.json"),
+    ));
     apps.push(ready);
     let mut failed = super::interaction::isolated_app();
     failed.missions.refresh = false;
@@ -482,6 +490,23 @@ pub(crate) mod tests {
 
     fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
         command(app, name, &Args::of(args))
+    }
+
+    #[test]
+    fn closing_a_review_invalidates_both_the_saved_name_and_its_folder() {
+        let mut app = isolated_app();
+        open(&mut app, flight(4));
+        let root = tempfile::tempdir().unwrap();
+        app.flights.saved = Some((app.missions.selection, root.path().join("first.json")));
+        assert_eq!(review(&mut app)["saved"], "first.json");
+        assert_eq!(
+            target(&app, "saved", 0).unwrap().as_deref(),
+            Some(root.path())
+        );
+        run(&mut app, "flights.close", json!({})).unwrap();
+        open(&mut app, flight(7));
+        assert!(review(&mut app)["saved"].is_null());
+        assert_eq!(target(&app, "saved", 0).unwrap(), None);
     }
 
     #[test]

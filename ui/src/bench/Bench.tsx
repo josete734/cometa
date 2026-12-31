@@ -1,6 +1,8 @@
+import { type Signal, useSignal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import relief from '../assets/relief.svg'
-import { ask, useSlice } from '../bridge/client'
+import { ask, leaving, linked, slice, useSlice } from '../bridge/client'
+import type { Act } from '../bridge/types'
 import { Steps } from '../connect/Steps'
 import type { Connect } from '../connect/types'
 import { Button, Choices } from '../kit/controls'
@@ -12,7 +14,7 @@ import { bytes, cx, figure, NONE } from '../lib/format'
 import { msg, t } from '../lib/t'
 import { Board } from './Board'
 import { Sticks } from './Sticks'
-import type { Bench, Check } from './types'
+import type { Bench, Check, Evidence } from './types'
 
 type Tab = 'summary' | 'axes' | 'rc' | 'failsafe' | 'blackbox'
 
@@ -25,6 +27,14 @@ const TABS: readonly { id: Tab; name: string; icon: IconName }[] = [
   { id: 'blackbox', name: msg('Caja negra'), icon: 'box' },
 ]
 
+const FAILSAFE = {
+  idle: msg('Sin probar'),
+  running: msg('En curso'),
+  passed: msg('Superada en la mesa'),
+  failed: msg('Fallado'),
+  unsure: msg('Sin concluir'),
+} as const
+
 /** How each part is going, in two words, under its name. */
 function status(tab: Tab, bench: Bench): string {
   if (bench.waiting) return NONE
@@ -36,11 +46,12 @@ function status(tab: Tab, bench: Bench): string {
       return bench.axes.state === 'running' ? t('En curso') : t('Sin probar')
     case 'rc':
       if (!bench.rc.channels.length) return NONE
-      return bench.rc.lost ? t('Sin emisora') : t('En vivo')
+      if (bench.rc.lost === null) return t('Sin confirmar')
+      if (bench.rc.lost) return t('Sin emisora')
+      if (bench.rc.alerts.length > 1) return t('~ cosas por revisar', bench.rc.alerts.length)
+      return bench.rc.alerts.length ? t('1 cosa por revisar') : t('En vivo')
     case 'failsafe':
-      if (bench.failsafe.passed) return t('Superado')
-      if (bench.failsafe.failed) return t('Fallado')
-      return bench.failsafe.running ? t('En curso') : t('Sin probar')
+      return t(FAILSAFE[bench.failsafe.state])
     case 'blackbox':
       if (bench.blackbox.supported === false) return t('No tiene')
       return bytes(bench.blackbox.used)
@@ -54,8 +65,11 @@ const opening = (): Tab =>
 /** The page of the flight controller on the cable: its drawing, held like the real one, and what it says. */
 export default function BenchPage({ connect }: { connect: Connect }) {
   const bench = useSlice('bench')
-  const [tab, setTab] = useState<Tab>(opening)
+  const [selected, setTab] = useState<Tab>(opening)
   if (!bench) return <main class="flex-1" />
+  // The other tabs can ask the pilot to move the board or switch on the radio.
+  const pending = bench.level.state === 'pending'
+  const tab = pending ? 'summary' : selected
   const Panel = PANELS[tab]
   return (
     <main class="flex min-w-0 flex-1 flex-col">
@@ -73,21 +87,26 @@ export default function BenchPage({ connect }: { connect: Connect }) {
               >
                 {bench.board ?? 'Betaflight'}
               </h1>
-              <p class="pt-1 text-paper-2">
-                {[bench.firmware, t('Solo lectura')].filter(Boolean).join(' · ')}
-              </p>
+              {bench.firmware && <p class="pt-1 text-paper-2">{bench.firmware}</p>}
             </div>
             {connect.stop && <Button onClick={() => ask('connect.stop')}>{connect.stop.label}</Button>}
           </header>
           <p class="px-8 pb-5 text-amber text-sm compact:px-6 tight:px-5">
-            {t('Cometa solo lee: no bloquea el armado. Quita las hélices antes de conectar la batería.')}
+            {t('Cometa no bloquea el armado. Quita las hélices antes de conectar la batería.')}
           </p>
           {/* A new tab starts at its top. The channels have nothing to focus: the page itself takes the keys. */}
           <div
-            key={tab}
+            key={pending ? 'pending' : tab}
             {...(tab === 'rc' && { tabIndex: 0, role: 'region', 'aria-label': t('Receptor') })}
             class="min-h-0 flex-1 overflow-y-auto px-8 pb-8 compact:px-6 compact:pb-5 tight:px-5"
           >
+            {bench.statusStalled && (
+              <div class="pb-4" role="status">
+                <Note tone="warn" title={t('La placa no confirma si está armada.')}>
+                  {t('Si el aviso persiste, vuelve a conectar el USB.')}
+                </Note>
+              </div>
+            )}
             {bench.waiting ? (
               <div class="text-pretty">
                 <Note tone="warn" title={bench.waiting}>
@@ -103,6 +122,7 @@ export default function BenchPage({ connect }: { connect: Connect }) {
       <Choices
         label={t('Partes del banco')}
         value={tab}
+        disabled={pending}
         options={TABS.map((one) => one.id)}
         onChange={setTab}
         class="grid h-24 shrink-0 grid-cols-5 border-line border-t bg-plate compact:h-18"
@@ -122,7 +142,7 @@ export default function BenchPage({ connect }: { connect: Connect }) {
               <Icon name={one.icon} size={28} class="compact:hidden" />
               <span class="min-w-0">
                 <span class="block truncate font-semibold tight:text-sm">{t(one.name)}</span>
-                <span class="block truncate text-paper-2 text-sm tight:whitespace-normal tight:text-balance tight:text-xs">
+                <span class="block text-balance text-paper-2 text-sm tight:text-xs">
                   {status(one.id, bench)}
                 </span>
               </span>
@@ -146,7 +166,7 @@ function Stage({ bench, tab }: { bench: Bench; tab: Tab }) {
       <img src={relief} alt="" class="absolute inset-0 h-full w-full object-cover" />
       <div class="relative flex min-h-0 flex-1 items-center justify-center p-6 compact:p-3">
         {sticks ? (
-          <div class={cx('w-full', rc.lost && 'opacity-40')}>
+          <div class={cx('w-full', rc.lost !== false && 'opacity-40')}>
             <Sticks
               left={[yaw, first ? pitch : gas]}
               right={[roll, first ? gas : pitch]}
@@ -158,12 +178,7 @@ function Stage({ bench, tab }: { bench: Bench; tab: Tab }) {
             />
           </div>
         ) : (
-          <Board
-            at={at}
-            move={tab === 'axes' ? axes.move : null}
-            passed={axes.passed}
-            dim={!!bench.waiting}
-          />
+          <Board at={at} axes={tab === 'axes' && !bench.waiting ? axes : undefined} dim={!!bench.waiting} />
         )}
       </div>
       <dl class="relative grid grid-cols-3 gap-3 px-8 pb-6 compact:px-5 compact:pb-4 tight:gap-1 tight:px-3">
@@ -248,6 +263,97 @@ function Folded({ title, checks, why }: { title: string; checks: Check[]; why?: 
   )
 }
 
+const LEVEL_TONE = {
+  checking: 'idle',
+  blocked: 'warn',
+  ready: 'warn',
+  level: 'ok',
+  pending: 'info',
+  verified: 'ok',
+  review: 'warn',
+  unknown: 'warn',
+} as const
+
+function calibrationTicket(bench: Bench) {
+  return linked.value &&
+    !leaving.value &&
+    !bench.waiting &&
+    bench.power.age == null &&
+    bench.level.state === 'ready'
+    ? bench.level.ticket
+    : null
+}
+
+type Consent = 'off' | 'confirmed' | 'sent'
+
+/** Recheck the latest slice even if the click beat the next render. */
+export function requestCalibration(ticket: string, consent: Signal<Consent>) {
+  if (!ticket || consent.peek() !== 'confirmed') return
+  const current = ticket === calibrationTicket(slice('bench').peek())
+  consent.value = current ? 'sent' : 'off'
+  if (current) ask('bench.calibrate', { ticket })
+}
+
+/** Mounted only for the lifetime of one offer. The core asks separately before writing. */
+function Calibration({ ticket }: { ticket: string }) {
+  const consent = useSignal<Consent>('off')
+  const checked = consent.value === 'confirmed'
+  const sent = consent.value === 'sent'
+  return (
+    <>
+      <label class="relative flex min-h-11 items-start gap-3 py-2 text-sm has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-flare">
+        <input
+          type="checkbox"
+          class="sr-only"
+          checked={checked}
+          disabled={sent}
+          onChange={(event) => {
+            consent.value = event.currentTarget.checked ? 'confirmed' : 'off'
+          }}
+        />
+        <span
+          class={cx(
+            'cut cut-6 flex size-6 shrink-0 items-center justify-center',
+            checked ? 'bg-paper text-ink' : 'edge bg-plate-3',
+          )}
+        >
+          {checked && <Icon name="check" size={16} />}
+        </span>
+        {t(
+          'He quitado las hélices, desconectado la batería y apagado la emisora. El plano de los motores está horizontal y el cable USB queda holgado.',
+        )}
+      </label>
+      <Button disabled={!checked} busy={sent} onClick={() => requestCalibration(ticket, consent)}>
+        {t('Calibrar…')}
+      </Button>
+    </>
+  )
+}
+
+function Level({ bench }: { bench: Bench }) {
+  const { state, detail, pitch, roll } = bench.level
+  const ticket = calibrationTicket(bench)
+  return (
+    <section class="grid gap-1 border-line border-b py-4">
+      <h2 class="font-semibold text-md">{t('Acelerómetro')}</h2>
+      <p class={cx('text-sm', TEXT[LEVEL_TONE[state]])} role="status">
+        {detail}
+      </p>
+      {(pitch != null || roll != null) && (
+        <p class="flex flex-wrap gap-x-4 text-sm tabular-nums">
+          <span>
+            {t('Cabeceo')} {pitch == null ? NONE : `${figure(pitch, 1)}°`}
+          </span>
+          <span>
+            {t('Alabeo')} {roll == null ? NONE : `${figure(roll, 1)}°`}
+          </span>
+        </p>
+      )}
+      {ticket && <Calibration key={ticket} ticket={ticket} />}
+    </section>
+  )
+}
+
 function Summary(bench: Bench) {
   const { review, good, skipped, power, update, report, tone } = bench
   const old = power.age != null && t('Dato de hace ~ s', figure(power.age))
@@ -265,6 +371,7 @@ function Summary(bench: Bench) {
       >
         {report.label}
       </Button>
+      <Level bench={bench} />
       {review.length > 0 && (
         <ul class="pt-2">
           {review.map((check) => (
@@ -286,7 +393,9 @@ function Summary(bench: Bench) {
               ? t('Sin batería, solo USB')
               : `${figure(power.volts, 2)} V · ${power.cells}S`}
         </Fact>
-        <Fact label={t('Consumo')}>{power.cells ? `${figure(power.amps, 2)} A` : NONE}</Fact>
+        <Fact label={t('Consumo')}>
+          {power.cells && power.amps != null ? `${figure(power.amps, 2)} A` : NONE}
+        </Fact>
         <Fact label={t('Carga del procesador')}>{power.load == null ? NONE : `${figure(power.load)} %`}</Fact>
         <Fact label={t('Temperatura')}>{power.celsius == null ? NONE : `${figure(power.celsius)} °C`}</Fact>
       </dl>
@@ -316,61 +425,247 @@ function Lead({ title, children }: { title: string; children: preact.ComponentCh
   )
 }
 
-function Axes({ axes }: Bench) {
-  const running = axes.state === 'running'
-  const title = running
-    ? (axes.prompt ?? '').replace(/[.。]$/, '')
-    : axes.state === 'done'
-      ? t('~ de 6 movimientos bien', axes.passed)
-      : t('¿Responde hacia donde toca?')
+/** Starts a guided check, or says why it cannot start now. */
+function Start({ start, onClick }: { start: Act; onClick: () => void }) {
+  return (
+    <div class="grid gap-2 pb-6">
+      <Button kind="primary" icon="play" class="w-full" disabled={!start.can} onClick={onClick}>
+        {start.label}
+      </Button>
+      {start.why && <p class="text-paper-2 text-sm">{start.why}</p>}
+    </div>
+  )
+}
+
+type AxesState = Bench['axes']
+
+// The two tilts, nose up/down, and the two turns as seen from behind the aircraft.
+function Direction({ index }: { index: number }) {
+  const icon = index < 2 ? 'arrow-right' : index < 4 ? 'arrow-up' : 'rotate-ccw'
+  const transform = [
+    'rotate(25deg)',
+    'scaleX(-1) rotate(25deg)',
+    'none',
+    'rotate(180deg)',
+    'scaleX(-1)',
+    'none',
+  ][index]
+  return (
+    <span aria-hidden="true" style={{ transform }}>
+      <Icon name={icon} size={19} />
+    </span>
+  )
+}
+
+function AxisSteps({ axes }: { axes: AxesState }) {
+  return (
+    <ol class="divide-y divide-line border-line border-y">
+      {axes.steps.map(({ label, state, detail }, i) => {
+        const now = state === 'now'
+        const passed = state === 'done'
+        const unresolved = !!detail && !passed
+        const tone = passed
+          ? 'text-mint'
+          : state === 'failed'
+            ? 'text-red'
+            : unresolved
+              ? 'text-amber'
+              : now
+                ? 'text-flare'
+                : 'text-paper-3'
+        const peak = axes.peaks[i] ?? 0
+        return (
+          <li
+            key={label}
+            aria-current={now ? 'step' : undefined}
+            class={cx(
+              'flex min-h-11 items-center gap-3 px-2 py-2 compact:min-h-9 compact:py-1.5',
+              now && 'bg-flare/10',
+            )}
+          >
+            <span class={cx('flex shrink-0', tone)}>
+              <Direction index={i} />
+            </span>
+            <div class="min-w-0 flex-1">
+              <span class={cx('block font-medium', now ? 'text-paper' : 'text-paper-2')}>{label}</span>
+              {unresolved && <span class={cx('block text-sm', tone)}>{detail}</span>}
+              {passed && <span class="sr-only">{detail}</span>}
+            </div>
+            {(passed || (peak > 0 && !!detail)) && (
+              <span
+                title={t('Máximo en el sentido pedido ~°', peak)}
+                class="font-mono text-paper-2 text-sm tabular-nums"
+              >
+                {peak}°
+              </span>
+            )}
+            <span class={cx('flex w-5 shrink-0 justify-center', tone)}>
+              {passed ? (
+                <Icon name="check" size={18} />
+              ) : unresolved ? (
+                <Icon name="triangle-alert" size={17} />
+              ) : now ? (
+                <span class="size-2 rotate-45 bg-current" />
+              ) : (
+                <span class="size-2 rotate-45 border border-line-2" />
+              )}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function Guide({ axes }: { axes: AxesState }) {
+  const { stage, progress, homeTurn, target, seconds, index } = axes
+  const center = stage === 'center'
+  const holding = stage === 'hold'
+  const wrong = stage === 'reverse' || stage === 'cross'
+  const steady = center && !!progress
+  const title = center
+    ? steady || !index
+      ? t('Mantén el dron quieto')
+      : t('Vuelve al centro')
+    : holding
+      ? t('Mantén posición')
+      : stage === 'reverse'
+        ? t('Responde al revés')
+        : stage === 'cross'
+          ? t('Se mueve otro eje')
+          : (axes.prompt ?? '').replace(/[.。]$/, '')
+  const hint = center
+    ? homeTurn
+      ? homeTurn > 0
+        ? t('Gira ~° a la derecha hasta el rumbo inicial.', homeTurn)
+        : t('Gira ~° a la izquierda hasta el rumbo inicial.', -homeTurn)
+      : t('Déjalo plano y quieto medio segundo.')
+    : holding
+      ? t('Espera a que se marque el movimiento.')
+      : wrong
+        ? t('Vuelve al centro y sigue el dibujo.')
+        : t('Sigue la silueta y mantén la posición.')
+  const tone = center ? 'text-ice' : holding ? 'text-mint' : wrong ? 'text-red' : 'text-flare'
+  const percent = Math.round((progress ?? 0) * 100)
+  const detail = center || holding || wrong ? `${percent}%` : t('Mínimo ~°', target)
+  return (
+    <div class="pb-4">
+      <div class="flex items-center justify-between gap-2 pb-2 font-medium text-sm">
+        <span class={cx('flex items-center gap-2', tone)}>
+          {center ? <Icon name="crosshair" size={18} /> : <Direction index={index} />}
+          {center ? t('Centro') : t('Paso ~ de ~', index + 1, 6)}
+        </span>
+        <span class="flex items-center gap-1.5 text-paper-2 tabular-nums">
+          {center ? (
+            t('Pausa')
+          ) : (
+            <>
+              <Icon name="clock" size={15} />
+              {seconds} s
+            </>
+          )}
+        </span>
+      </div>
+      <div role="status" aria-atomic="true">
+        <h2 class="display text-pretty text-d2">{title}</h2>
+        <p class="pt-1 text-paper-2 text-sm">{hint}</p>
+      </div>
+      <div class="flex items-center gap-4 py-3">
+        <div
+          role="progressbar"
+          aria-label={center ? t('Centro') : t('Movimiento')}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={center || holding || wrong ? detail : `${axes.degrees}° · ${detail}`}
+          class={cx('relative h-1.5 flex-1 bg-plate-3', tone)}
+        >
+          <div class="absolute inset-y-0 left-0 bg-current" style={{ width: `${percent}%` }} />
+        </div>
+        <span class="font-mono text-sm tabular-nums">{detail}</span>
+      </div>
+      <div class="flex flex-wrap gap-1 text-sm">
+        <Button disabled={center} onClick={() => ask('bench.axes', { do: 'skip' })}>
+          {t('No responde, saltar')}
+        </Button>
+        <Button kind="quiet" onClick={() => ask('bench.axes', { do: 'reset' })}>
+          {t('Dejar la prueba')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Axes({ axes, report }: Bench) {
+  const usb = t('La prueba de ejes requiere solo USB, sin batería.')
+  const start =
+    !axes.interrupted && !axes.start.can && axes.start.why === usb ? { ...axes.start, why: null } : axes.start
+  const done = axes.state === 'done'
+  const passed = axes.passed === 6
   return (
     <>
-      <Lead title={title}>
-        {running
-          ? t('Haz el movimiento del dibujo y vuelve a dejarla plana.')
-          : t('Coge la placa sin batería y haz seis movimientos. Cometa mira si gira igual.')}
-      </Lead>
-      {running ? (
-        <div class="grid gap-3 pb-6">
-          <Progress label={t('Movimiento')} value={axes.progress} />
-          <div class="flex flex-wrap gap-2">
-            <Button onClick={() => ask('bench.axes', { do: 'skip' })}>{t('No responde, saltar')}</Button>
-            <Button kind="quiet" onClick={() => ask('bench.axes', { do: 'reset' })}>
-              {t('Dejar la prueba')}
-            </Button>
-          </div>
-        </div>
+      {axes.state === 'running' ? (
+        <Guide axes={axes} />
       ) : (
-        <Button
-          kind="primary"
-          icon="play"
-          class="mb-6 w-full"
-          disabled={!axes.start.can}
-          onClick={() => ask('bench.axes', { do: 'start' })}
-        >
-          {axes.start.label}
+        <>
+          {done ? (
+            <h2 aria-live="polite" class={cx('display pb-4 text-d2', passed ? 'text-mint' : 'text-paper')}>
+              {t('~ de 6 movimientos bien', axes.passed)}
+            </h2>
+          ) : (
+            <Lead title={t('¿Responde hacia donde toca?')}>
+              {axes.interrupted
+                ? t('Prueba interrumpida. Comprueba el estado de la placa antes de repetirla.')
+                : axes.start.can
+                  ? t('Solo USB, sin batería. Sigue la silueta y vuelve al centro entre movimientos.')
+                  : usb}
+            </Lead>
+          )}
+          <Start start={start} onClick={() => ask('bench.axes', { do: 'start' })} />
+        </>
+      )}
+      <AxisSteps axes={axes} />
+      {done && (
+        <Button icon="save" class="mt-4 w-full" disabled={!report.can} onClick={() => ask('bench.report')}>
+          {report.label}
         </Button>
       )}
-      <Steps steps={axes.steps} />
     </>
   )
 }
+
+/** Where a channel is along its bar, from 900 to 2100 µs. */
+const along = (us: number) => Math.min(100, Math.max(0, (us - 900) / 12))
 
 function Receiver({ rc }: Bench) {
   if (!rc.channels.length)
     return <Lead title={t('Sin canales')}>{t('La placa todavía no ha dado los canales del receptor.')}</Lead>
   return (
     <>
-      {rc.lost ? (
+      {rc.lost === null ? (
+        <Lead title={t('Sin confirmar')}>
+          {t('Se leen los canales, pero la placa no confirma el estado del enlace.')}
+        </Lead>
+      ) : rc.lost ? (
         <Lead title={t('No llega la emisora')}>
           {t('Es normal si está apagada o sin enlazar. Enciéndela para ver los canales moverse.')}
         </Lead>
       ) : (
         <Lead title={t('Mueve la emisora')}>
-          {t('Cada barra tiene que seguir a su palanca o a su interruptor.')}
+          {t('Cada barra tiene que seguir a su palanca o a su interruptor.')}{' '}
+          {t('Lleva alabeo, cabeceo y guiñada hasta los topes y suéltalos; el gas, abajo.')}
         </Lead>
       )}
-      <ul class={cx('grid', rc.lost && 'text-paper-3')}>
+      {rc.alerts.length > 0 && (
+        <ul class="grid gap-2 pb-4">
+          {rc.alerts.map((alert) => (
+            <li key={alert}>
+              <Note tone="warn" title={alert} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul class={cx('grid', rc.lost !== false && 'text-paper-3')}>
         {rc.channels.map((channel) => (
           <li
             key={channel.name}
@@ -384,16 +679,66 @@ function Receiver({ rc }: Bench) {
             </span>
             <span class="relative h-3 bg-plate-2" aria-hidden="true">
               <span
-                class={cx('absolute inset-y-0 left-0', rc.lost ? 'bg-line-2' : 'bg-paper')}
-                style={{ width: `${Math.min(100, Math.max(0, (channel.us - 900) / 12))}%` }}
+                class={cx('absolute inset-y-0 left-0', rc.lost !== false ? 'bg-line-2' : 'bg-paper')}
+                style={{ width: `${along(channel.us)}%` }}
               />
               <span class="absolute -inset-y-1 left-1/2 w-px bg-paper-3" />
+              {channel.min != null && channel.max != null && (
+                <span
+                  class="absolute -bottom-1 h-0.5 bg-flare"
+                  style={{ left: `${along(channel.min)}%`, right: `${100 - along(channel.max)}%` }}
+                />
+              )}
             </span>
             <span class="text-right text-sm tabular-nums">{channel.us}</span>
           </li>
         ))}
       </ul>
+      {rc.sticks.length > 0 && (
+        <>
+          <h2 class="pt-6 font-semibold text-md">{t('Palancas')}</h2>
+          <dl>
+            {rc.sticks.map((stick) => (
+              <Fact key={stick.label} label={stick.label}>
+                <span class="block text-balance">{stick.detail.replace(' · ', '\u00a0· ')}</span>
+              </Fact>
+            ))}
+          </dl>
+          <p class="pt-2 pb-4 text-paper-3 text-sm tabular-nums">{rc.quality}</p>
+          <Button icon="rotate-ccw" onClick={() => ask('bench.radio', { do: 'reset' })}>
+            {t('Medir de nuevo')}
+          </Button>
+        </>
+      )}
     </>
+  )
+}
+
+const SEEN = {
+  seen: { icon: 'check', label: msg('Visto'), tone: 'ok' },
+  missing: { icon: 'minus', label: msg('Sin ver'), tone: 'idle' },
+  wrong: { icon: 'octagon-alert', label: msg('Mal'), tone: 'danger' },
+} as const
+
+function Seen({ evidence }: { evidence: Evidence[] }) {
+  return (
+    <ul>
+      {evidence.map((one) => {
+        const mark = SEEN[one.state]
+        return (
+          <li key={one.label} class="flex gap-3 border-line border-b py-2.5">
+            <span class={cx('pt-0.5', TEXT[mark.tone])}>
+              <Icon name={mark.icon} />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block font-medium">{one.label}</span>
+              {one.detail && <span class="block text-paper-2 text-sm tabular-nums">{one.detail}</span>}
+            </span>
+            <span class={cx('pt-0.5 text-sm', TEXT[mark.tone])}>{t(mark.label)}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -408,22 +753,18 @@ function Failsafe({ failsafe }: Bench) {
           {failsafe.detail}
         </p>
       </div>
-      {failsafe.running ? (
+      {failsafe.state === 'running' ? (
         <Button class="mb-6" onClick={() => ask('bench.failsafe', { do: 'reset' })}>
           {t('Dejar la prueba')}
         </Button>
       ) : (
-        <Button
-          kind="primary"
-          icon="play"
-          class="mb-6 w-full"
-          disabled={!failsafe.start.can}
-          onClick={() => ask('bench.failsafe', { do: 'start' })}
-        >
-          {failsafe.start.label}
-        </Button>
+        <Start start={failsafe.start} onClick={() => ask('bench.failsafe', { do: 'start' })} />
       )}
-      <Steps steps={failsafe.steps} />
+      {failsafe.evidence.length > 0 ? (
+        <Seen evidence={failsafe.evidence} />
+      ) : (
+        <Steps steps={failsafe.steps} />
+      )}
     </>
   )
 }
@@ -440,10 +781,21 @@ function Blackbox({ blackbox }: Bench) {
       <p class="pb-3 text-paper-2">{t('grabados de ~', bytes(total))}</p>
       <div class="mb-5 h-2 bg-plate-2" aria-hidden="true">
         <div
-          class={cx('h-full', full >= 0.8 ? 'bg-amber' : 'bg-paper')}
-          style={{ width: `${full * 100}%` }}
+          class={cx('h-full', full >= 1 ? 'bg-red' : full >= 0.75 ? 'bg-amber' : 'bg-paper')}
+          style={{ width: `${Math.min(1, full) * 100}%` }}
         />
       </div>
+      {full >= 0.75 && (
+        <div class="pb-4">
+          <Note
+            tone={full >= 1 ? 'danger' : 'warn'}
+            title={full >= 1 ? t('Caja negra llena. No caben más datos.') : t('Flash casi llena.')}
+          >
+            {t('Quedan ~ libres.', bytes(Math.max(0, (total ?? 0) - (used ?? 0))))}{' '}
+            {t('Descarga y verifica la copia antes de borrar la memoria en Betaflight.')}
+          </Note>
+        </div>
+      )}
       {blackbox.state === 'downloading' ? (
         <div class="grid gap-3">
           <Progress

@@ -55,13 +55,28 @@ async function checkQuota(env: AppEnv, userId: string, oldSize: number, newSize:
   return null;
 }
 
-async function updateUsed(env: AppEnv, userId: string, oldSize: number, newSize: number): Promise<void> {
-  await env.DB.prepare(
-    `UPDATE users SET storage_used = (CASE WHEN storage_used >= ?1 THEN storage_used - ?1 ELSE 0 END) + ?2,
-     updated_at = ?3 WHERE id = ?4`,
-  )
-    .bind(oldSize, newSize, nowS(), userId)
-    .run();
+// Claim the pre-existing size before touching R2. Only the first writer
+// seeds a legacy object, whose size is already part of users.storage_used.
+async function trackFile(env: AppEnv, userId: string, path: string, before: number) {
+  await env.DB.prepare("INSERT INTO file_usage (user_id, path, bytes) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(userId, path, before).run();
+}
+
+// A delayed completion must count the object that exists now, not its own
+// upload. Compare the database revision on both sides of the R2 observation.
+// Even a same-size write advances the revision to invalidate older reads.
+async function reconcileFile(env: AppEnv, userId: string, path: string) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const row = await env.DB.prepare("SELECT revision FROM file_usage WHERE user_id = ? AND path = ?")
+      .bind(userId, path).first<{ revision: number }>();
+    if (!row) return;
+    const current = await env.BUCKET.head(fileKey(userId, path));
+    const result = await env.DB.prepare(
+      "UPDATE file_usage SET bytes = ?, revision = revision + 1 WHERE user_id = ? AND path = ? AND revision = ?"
+    ).bind(current?.size ?? 0, userId, path, row.revision).run();
+    if (result.meta.changes === 1) return;
+  }
+  throw new Error("concurrent_sync");
 }
 
 type Row = Record<string, unknown>;
@@ -145,12 +160,13 @@ async function updateCatalog(env: AppEnv, user: User, path: string, delta: Catal
       const error = await checkQuota(env, user.id, before, bytes.length);
       if (error) return error;
     }
+    if (!manifest) await trackFile(env, user.id, path, before);
     const saved = await env.BUCKET.put(key, bytes, {
       onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: "*" },
       httpMetadata: { contentType: "application/json; charset=utf-8" },
     });
     if (!saved) continue;
-    if (!manifest) await updateUsed(env, user.id, before, saved.size);
+    if (!manifest) await reconcileFile(env, user.id, path);
     return null;
   }
   return json({ error:"concurrent_sync" },409);
@@ -298,6 +314,7 @@ export async function putFile(env: AppEnv, user: User, request: Request, path: s
   const quotaError = await checkQuota(env, user.id, oldSize, length);
   if (quotaError) return quotaError;
   const sha = (request.headers.get("X-Cometa-Sha256") || "").toLowerCase().slice(0, 64);
+  await trackFile(env, user.id, path, oldSize);
   let stored: R2Object;
   try {
     const body =
@@ -313,10 +330,10 @@ export async function putFile(env: AppEnv, user: User, request: Request, path: s
   }
   if (stored.size !== length) {
     await env.BUCKET.delete(key);
-    await updateUsed(env, user.id, oldSize, 0);
+    await reconcileFile(env, user.id, path);
     return json({ error: "bad_length" }, 400);
   }
-  await updateUsed(env, user.id, oldSize, stored.size);
+  await reconcileFile(env, user.id, path);
   if (await removed(env,user,path)) return deleteFile(env,user,path);
   return json({ ok: true, path, size: stored.size, old_size: oldSize });
 }
@@ -325,9 +342,14 @@ export async function deleteFile(env: AppEnv, user: User, path: string): Promise
   if (!isSafeSyncPath(path)) return json({ error: "bad_path" }, 400);
   const key = fileKey(user.id, path);
   const old = await env.BUCKET.head(key);
-  if (!old) return json({ ok: true, deleted: false });
+  if (!old) {
+    // A previous DELETE may have succeeded in R2 before losing its reply.
+    await reconcileFile(env, user.id, path);
+    return json({ ok: true, deleted: false });
+  }
+  await trackFile(env, user.id, path, old.size);
   await env.BUCKET.delete(key);
-  await updateUsed(env, user.id, old.size, 0);
+  await reconcileFile(env, user.id, path);
   return json({ ok: true, deleted: true, size: old.size });
 }
 
@@ -374,7 +396,9 @@ export async function uploadPart(env: AppEnv, user: User, request: Request, url:
   const path = url.searchParams.get("path") || "";
   const uploadId = url.searchParams.get("uploadId") || "";
   const partNumber = Number(url.searchParams.get("partNumber"));
-  if (!isSafeSyncPath(path) || !uploadId || uploadId.length > 256 || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+  // R2 issues opaque IDs, including values longer than 256 characters.
+  // The reservation below must match the entire ID, owner and path.
+  if (!isSafeSyncPath(path) || !uploadId || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
     return json({ error: "bad_request" }, 400);
   }
   const length = Number(request.headers.get("Content-Length"));
@@ -467,6 +491,7 @@ export async function completeMultipart(env: AppEnv, user: User, request: Reques
   const quotaError = await checkQuota(env, user.id, oldSize, size);
   if (quotaError) return quotaError;
   const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
+  await trackFile(env, user.id, path, oldSize);
   let stored: R2Object;
   try {
     stored = await upload.complete(parts);
@@ -476,14 +501,14 @@ export async function completeMultipart(env: AppEnv, user: User, request: Reques
   const actualSize = stored.size;
   const discard = async (response: Response) => {
     await env.BUCKET.delete(key);
-    await updateUsed(env, user.id, oldSize, 0);
+    await reconcileFile(env, user.id, path);
     await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ?").bind(uploadId).run();
     return response;
   };
   if (actualSize !== size) return discard(json({ error: "bad_length" }, 400));
   const postQuota = await checkQuota(env, user.id, oldSize, actualSize);
   if (postQuota) return discard(postQuota);
-  await updateUsed(env, user.id, oldSize, actualSize);
+  await reconcileFile(env, user.id, path);
   if (await removed(env,user,path)) return deleteFile(env,user,path);
   await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ?").bind(uploadId).run();
   return json({ ok: true, path, size: actualSize, old_size: oldSize });

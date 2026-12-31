@@ -29,6 +29,9 @@ struct Row {
     speed_ms: Option<f64>,
     rx_age_s: Option<f64>,
     osd_age_s: Option<f64>,
+    position_age_s: Option<f64>,
+    battery_age_s: Option<f64>,
+    batt_mv: Option<f64>,
     sats: Option<u8>,
     dropped_pairs: Option<u64>,
     recovered_without_snapshot: Option<bool>,
@@ -41,6 +44,7 @@ impl Row {
             altitude: self.altitude_m,
             altitude_ref: self.altitude_ref.unwrap_or_default(),
             battery: self.battery,
+            batt_mv: self.batt_mv,
             speed: self.speed_ms,
             link_age_ms: [self.rx_age_s, self.osd_age_s]
                 .into_iter()
@@ -50,8 +54,19 @@ impl Row {
                 .map(|age| age * 1000.),
             sats: self.sats,
             yaw: self.heading_deg,
-            ..Default::default()
         };
+        if !cometa_core::telemetry::current_measurement(self.position_age_s) {
+            s.gps = None;
+            s.altitude = None;
+            s.altitude_ref = Default::default();
+            s.speed = None;
+            s.yaw = None;
+            s.sats = None;
+        }
+        if !cometa_core::telemetry::current_measurement(self.battery_age_s) {
+            s.battery = None;
+            s.batt_mv = None;
+        }
         s.sanitize();
         s
     }
@@ -758,6 +773,26 @@ mod tests {
         };
         m.save(root).unwrap();
         m
+    }
+
+    #[test]
+    fn independent_frame_clocks_survive_reopening_the_recording() {
+        let read = |pos: f64, pack: f64| {
+            serde_json::from_value::<Row>(serde_json::json!({
+                "pts_ms":10,"position_age_s": pos,"battery_age_s":pack,"rx_age_s":0.01,
+                "batt_mv":7650,"battery":68,"altitude_m":12
+            }))
+            .unwrap()
+            .sample()
+        };
+        let a = read(5., 0.01);
+        assert_eq!(a.link_age_ms, Some(10.));
+        assert_eq!(
+            (a.altitude, a.batt_mv, a.battery),
+            (None, Some(7650.), Some(68.))
+        );
+        let b = read(0.01, 5.);
+        assert_eq!((b.altitude, b.batt_mv, b.battery), (Some(12.), None, None));
     }
 
     fn write_rows(folder: &Path, id: impl Fn(i64) -> Option<&'static str>) {

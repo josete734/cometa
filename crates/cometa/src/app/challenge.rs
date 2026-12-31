@@ -1,6 +1,6 @@
 //! Optional challenges for the local demo. The exercise only observes the pose.
-//! A trial, its checkpoints and the route die with DemoState. The marks last
-//! until Cometa closes.
+//! A trial and its checkpoints die with DemoState. The marks and one bounded
+//! map trace per record last until Cometa closes.
 use super::{lock, CometaApp, DemoState, Pose, Sim};
 use crate::{
     autopilot::Source,
@@ -14,9 +14,11 @@ use cometa_core::{
 use serde_json::{json, Value};
 
 mod flight;
+mod workshop;
 use flight::{distance, walker, Issue, Phase, Progress, Sight, HOME, OAK, OUT, PAD, WALK_S};
 
 type Point = [f64; 2];
+type Trace = std::sync::Arc<[Point]>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Course {
@@ -136,7 +138,27 @@ impl Mark {
 struct Marks {
     trial: Trial,
     previous: Option<Mark>,
-    best: Option<Mark>,
+    best: Option<Best>,
+}
+
+struct Best {
+    mark: Mark,
+    trace: Trace,
+}
+
+impl Marks {
+    fn record(&mut self, run: &mut Run, result: Mark) {
+        run.previous = self.previous.replace(result);
+        if result.status == End::Complete
+            && self.best.as_ref().is_none_or(|old| result.beats(old.mark))
+        {
+            self.best = Some(Best {
+                mark: result,
+                trace: run.track.trace(),
+            });
+        }
+        run.best = self.best.as_ref().map(|best| best.mark);
+    }
 }
 
 fn round(n: f64) -> f64 {
@@ -154,6 +176,8 @@ struct Track {
     events: Vec<[f64; 5]>,
     open: Option<Issue>,
     spacing: f64,
+    // Frozen at the start. Even a new record can only compare with its predecessor.
+    ghost: Option<Trace>,
 }
 
 impl Track {
@@ -201,6 +225,39 @@ impl Track {
             reason as u8 as f64,
             round(time),
         ]);
+    }
+
+    fn trace(&self) -> Trace {
+        self.points.iter().map(|&[e, n, ..]| [e, n]).collect()
+    }
+
+    fn samples(&self, p: &Pose, time: f64, walking: f64) -> Vec<[f64; 4]> {
+        let mut samples = self.points.clone();
+        let time = round(time);
+        if samples.last().is_none_or(|last| last[2] < time) {
+            samples.push([round(p.e), round(p.n), time, walking]);
+        }
+        samples
+    }
+
+    fn review(
+        &self,
+        samples: &[[f64; 4]],
+        reference: &[Point],
+        sections: &[Checkpoint],
+        comparable: bool,
+    ) -> Value {
+        let path: Vec<_> = samples.iter().map(|&[e, n, t, _]| [e, n, t]).collect();
+        let mut route = json!({
+            "path": path,
+            "events": self.events,
+            "sections": sections.iter().map(|save| round(save.progress.time)).collect::<Vec<_>>(),
+            "reference": reference,
+        });
+        if let Some(trace) = self.ghost.as_deref().filter(|_| comparable) {
+            route["ghost"] = json!(trace);
+        }
+        route
     }
 }
 
@@ -273,14 +330,21 @@ impl Run {
             .map_or_else(|| self.sections.last(), last)
     }
 
+    fn comparable(&self, sim: &Sim) -> bool {
+        !self.rehearsal
+            && !self.state.assisted
+            && !sim.automatic_landing()
+            && !sim.workshop()
+            && sim.profile() == self.trial.profile
+            && sim.wind_enabled() == self.trial.wind
+            && !sim.sport
+    }
+
     /// Generated only for a finished run or on an explicit pause review.
-    fn route(&self, p: &Pose) -> Value {
-        let mut samples = self.track.points.clone();
-        let time = round(self.state.time);
-        if samples.last().is_none_or(|last| last[2] < time) {
-            samples.push([round(p.e), round(p.n), time, self.state.walking]);
-        }
-        let path: Vec<_> = samples.iter().map(|&[e, n, t, _]| [e, n, t]).collect();
+    fn route(&self, sim: &Sim) -> Value {
+        let samples = self
+            .track
+            .samples(&sim.pose(), self.state.time, self.state.walking);
         let reference = match self.trial.course {
             Course::Oak => vec![OAK],
             Course::Walk => samples
@@ -292,12 +356,9 @@ impl Run {
                 .collect(),
             Course::Pad => vec![OUT],
         };
-        let mut route = json!({
-            "path": path,
-            "events": self.track.events,
-            "sections": self.sections.iter().map(|save| round(save.progress.time)).collect::<Vec<_>>(),
-            "reference": reference,
-        });
+        let mut route =
+            self.track
+                .review(&samples, &reference, &self.sections, self.comparable(sim));
         if let Some(time) = self.focus() {
             route["focus"] = json!(time);
         }
@@ -377,7 +438,7 @@ impl Run {
         let contact = sim.in_contact() || self.state.contacts > was.contacts;
         self.state.assisted |= sim.automatic_landing();
         // A switch of wind or sport during a run makes it a rehearsal.
-        self.rehearsal |= self.state.assisted || sim.wind_enabled() != self.trial.wind || sim.sport;
+        self.rehearsal = !self.comparable(sim);
         if sim.phase() == Flight::Flying && !sim.crashed() {
             self.state.update(self.trial, &p, dt, contact);
         } else {
@@ -424,20 +485,40 @@ impl Run {
 #[derive(Default)]
 pub(super) struct Challenges {
     run: Option<Box<Run>>,
+    crossing: Option<workshop::Crossing>,
     marks: Vec<Marks>,
+    crossing_bests: workshop::Bests,
 }
 
 impl Challenges {
+    fn start(&mut self, trial: Trial, checkpoint: Option<Box<Checkpoint>>, p: &Pose) {
+        let mut run = Run::new(trial, checkpoint, p);
+        if !run.rehearsal {
+            run.track.ghost = self
+                .marks
+                .iter()
+                .find(|slot| slot.trial == trial)
+                .and_then(|slot| slot.best.as_ref())
+                .map(|best| best.trace.clone());
+        }
+        self.run = Some(Box::new(run));
+    }
+
     pub(super) fn reset(&mut self) {
         self.run = None;
+        self.crossing = None;
     }
 
     pub(super) fn active(&self) -> bool {
-        self.run.as_ref().is_some_and(|r| r.result.is_none())
+        self.crossing.as_ref().is_some_and(|c| !c.finished())
+            || self.run.as_ref().is_some_and(|r| r.result.is_none())
     }
 
     pub(super) fn finished(&self) -> bool {
-        self.run.as_ref().is_some_and(|r| r.result.is_some())
+        self.crossing
+            .as_ref()
+            .is_some_and(workshop::Crossing::finished)
+            || self.run.as_ref().is_some_and(|r| r.result.is_some())
     }
 
     pub(super) fn walker(&self, _eye: Point) -> Option<[f64; 4]> {
@@ -453,6 +534,14 @@ impl Challenges {
     }
 
     pub(super) fn tick(&mut self, sim: &Sim, dt: f64) {
+        if let Some(crossing) = &mut self.crossing {
+            if workshop::eligible(sim) {
+                crossing.observe(sim, dt, &mut self.crossing_bests);
+            } else {
+                self.reset();
+            }
+            return;
+        }
         let Some(run) = &mut self.run else { return };
         if sim.workshop() || sim.profile() != run.trial.profile {
             self.reset();
@@ -477,11 +566,7 @@ impl Challenges {
                 self.marks.last_mut().expect("just added")
             }
         };
-        run.previous = slot.previous.replace(result);
-        if result.status == End::Complete && slot.best.is_none_or(|old| result.beats(old)) {
-            slot.best = Some(result);
-        }
-        run.best = slot.best;
+        slot.record(run, result);
     }
 }
 
@@ -529,7 +614,7 @@ fn begin(app: &mut CometaApp, trial: Trial, checkpoint: Option<Box<Checkpoint>>)
     d.sim
         .write(&mut d.snapshot, &DemoState::sim_config(&app.settings));
     app.snapshot = d.snapshot.clone();
-    d.challenge.run = Some(Box::new(Run::new(trial, checkpoint, &p)));
+    d.challenge.start(trial, checkpoint, &p);
     DONE
 }
 
@@ -544,6 +629,28 @@ pub(super) fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         return DONE;
     }
     match name {
+        "challenge.crossing" => {
+            // This exercise can only restart an existing, paused indoor demo.
+            if app.demo_paused
+                && !app.menu_open
+                && !app.dry
+                && app.demo_workshop
+                && app.controller.idle_for_demo()
+                && app.demo.as_ref().is_some_and(|d| {
+                    workshop::eligible(&d.sim)
+                        && !d.snapshot.dry
+                        && d.fpv.is_some()
+                        && d.video.is_none()
+                })
+            {
+                app.restart_demo(true);
+                if let Some(d) = app.demo.as_mut() {
+                    d.challenge.crossing =
+                        Some(workshop::Crossing::new(&d.sim, &d.challenge.crossing_bests));
+                }
+            }
+            DONE
+        }
         "challenge.start" => {
             if app.demo.is_some() && !app.demo_paused && !app.menu_open {
                 return DONE;
@@ -577,21 +684,32 @@ pub(super) fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             DONE
         }
         "challenge.review" => {
-            let Some(d) = app
-                .demo
-                .as_ref()
-                .filter(|d| app.demo_paused && d.challenge.active() && d.sim.engaged())
-            else {
+            let Some(d) = app.demo.as_ref().filter(|_| app.demo_paused) else {
                 return DONE;
             };
+            if let Some(crossing) = &d.challenge.crossing {
+                return Ok(Some(crossing.route(&d.sim)));
+            }
+            if !d.challenge.active() || !d.sim.engaged() {
+                return DONE;
+            }
             Ok(Some(
                 d.challenge
                     .run
                     .as_ref()
-                    .map_or(Value::Null, |run| run.route(&d.sim.pose())),
+                    .map_or(Value::Null, |run| run.route(&d.sim)),
             ))
         }
         "challenge.free" => {
+            if app.demo_paused
+                && app
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.challenge.crossing.is_some())
+            {
+                app.restart_demo(true);
+                return DONE;
+            }
             if let Some(d) = app
                 .demo
                 .as_mut()
@@ -610,6 +728,15 @@ pub(super) fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         }
         _ => Ok(None),
     }
+}
+
+pub(super) fn crossing(app: &CometaApp) -> Option<Value> {
+    let demo = app.demo.as_ref()?;
+    let run = demo.challenge.crossing.as_ref()?;
+    let pad = app.settings.input_source == InputSource::Gamepad && app.pad_reading.is_some();
+    let hint = super::cockpit::neutral_hint(app)
+        .or_else(|| super::cockpit::manual_launch_hint(app, demo, pad).map(|(hint, _)| hint));
+    Some(run.view(&demo.sim, hint))
 }
 
 /// The controls of the device that is flying, before the first input.
@@ -770,7 +897,7 @@ pub(super) fn practice(app: &CometaApp) -> Value {
         Phase::Home => "home",
     };
     let review = run.result.map(|mark| {
-        let mut review = run.route(&pose);
+        let mut review = run.route(&d.sim);
         review["result"] = mark.json();
         review["previous"] = run.previous.map_or(Value::Null, Mark::json);
         review["best"] = run.best.map_or(Value::Null, Mark::json);
@@ -822,6 +949,16 @@ pub(super) fn scenes() -> Vec<CometaApp> {
     };
     run.state.phase = Phase::Home;
     run.track.events.push([-4., 7., 8., 0., 9.]);
+    run.track.ghost = Some(Trace::from([
+        HOME,
+        [-4., 5.],
+        [-10., 3.],
+        [-18., 11.],
+        [-10., 19.],
+        [-2., 11.],
+        [-4., 5.],
+        [0.7, 0.],
+    ]));
     run.result = Some(mark);
     run.previous = Some(mark);
     run.best = Some(mark);

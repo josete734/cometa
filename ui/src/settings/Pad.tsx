@@ -4,10 +4,11 @@ import { Button, Segmented, Select } from '../kit/controls'
 import { Note, Row, Section } from '../kit/layout'
 import { Progress } from '../kit/lists'
 import { Sure, useLayer } from '../kit/overlay'
-import { cx } from '../lib/format'
+import { cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import { AXIS } from './Flight'
 import { Gamepad } from './Gamepad'
+import { PadWarning } from './PadWarning'
 import { Cap } from './parts'
 import { PAD_NOTE } from './shortcuts'
 import type { Axes, Control, PadLive, PadSetup, WizardStep } from './types'
@@ -91,10 +92,10 @@ function Moment({ pad, live, axes }: { pad: PadSetup; live: PadLive['pad']; axes
         seen={pad.check?.seen}
       />
       <div class="grid content-start min-[1500px]:order-1 min-[1500px]:content-center">
-        <Legend rows={LEFT} held={held} stick={sides(lv, lh)} />
+        <Legend rows={pad.elrs ? [] : LEFT} held={held} stick={sides(lv, lh)} />
       </div>
       <div class="grid content-start min-[1500px]:order-3 min-[1500px]:content-center">
-        <Legend rows={RIGHT} held={held} stick={sides(rv, rh)} />
+        <Legend rows={pad.elrs ? [] : RIGHT} held={held} stick={sides(rv, rh)} />
       </div>
     </div>
   )
@@ -166,6 +167,103 @@ function Assistant({ step, live }: { step: WizardStep; live: PadLive['pad'] }) {
   )
 }
 
+const THROTTLE = {
+  leftDown: msg('Solo la palanca izquierda, abajo del todo.'),
+  leftUp: msg('Solo la palanca izquierda, arriba del todo.'),
+  rightDown: msg('Solo la palanca derecha, abajo del todo.'),
+  rightUp: msg('Solo la palanca derecha, arriba del todo.'),
+}
+
+type Probe = NonNullable<NonNullable<PadSetup['check']>['elrs']>
+
+const INPUTS = {
+  lx: msg('Palanca izquierda horizontal'),
+  ly: msg('Palanca izquierda vertical'),
+  rx: msg('Palanca derecha horizontal'),
+  ry: msg('Palanca derecha vertical'),
+  lt: msg('Gatillo izquierdo'),
+  rt: msg('Gatillo derecho'),
+}
+
+export function offlineHint({
+  phase,
+  roll,
+  blocker,
+  practiced,
+}: Pick<Probe, 'phase' | 'roll' | 'blocker' | 'practiced'>) {
+  if (phase === 'lost') return null
+  if (blocker) {
+    if (blocker.control === 'button') return t('Hay un botón pulsado.')
+    return t(
+      '~ · ~ % · Para centrar, menos del 6 % en ambos sentidos.',
+      t(INPUTS[blocker.control]),
+      figure(blocker.percent, 2, true),
+    )
+  }
+  if (phase !== 'passed' || roll.state === 'running') return null
+  return practiced
+    ? t('Gesto de desarme detectado. No se han enviado órdenes.')
+    : t('Con la radio desconectada, mantén LB + RB durante 0,3 s para ensayar el desarme.')
+}
+
+function OfflineCheck({ probe }: { probe: Probe }) {
+  const hint = offlineHint(probe)
+  const { phase, direction, roll } = probe
+  const running = roll.state === 'running'
+  const steps = {
+    waiting: t('Centra las palancas y suelta los botones'),
+    minimum: t(THROTTLE[direction]),
+    release: t('Suelta las palancas, los gatillos y los botones.'),
+    passed: t('Mínimo de gas y vuelta al centro detectados.'),
+    lost: t('Lectura interrumpida. Reinicia la comprobación.'),
+  }
+  return (
+    <div class="grid gap-2 pt-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <p class="text-paper-3 text-sm">{t('Mando ELRS sin radio · Enlace y dron sin comprobar')}</p>
+          {(!running || phase === 'lost') && (
+            <p aria-live="polite" class={cx('font-semibold', phase === 'lost' && 'text-amber')}>
+              {steps[phase]}
+            </p>
+          )}
+        </div>
+        <Button kind="primary" disabled={running || phase === 'lost'} onClick={() => ask('pad.roll')}>
+          {t('Probar alabeo')}
+        </Button>
+      </div>
+      {hint && (
+        <p
+          class={cx('text-sm tabular-nums', probe.blocker ? 'text-amber' : 'text-paper-2')}
+          aria-live={probe.blocker ? 'off' : 'polite'}
+        >
+          {hint}
+        </p>
+      )}
+      {roll.state !== 'idle' && phase !== 'lost' && (
+        <div class="grid gap-1 border-line border-l-2 pl-3">
+          <p aria-live="polite" class={cx('font-semibold', roll.state === 'warn' && 'text-amber')}>
+            {roll.prompt}
+          </p>
+          {!running && (
+            <p class="text-paper-2 text-sm tabular-nums">
+              {t(
+                'Pico hacia la izquierda ~ · hacia la derecha ~ · ~ lecturas',
+                `${roll.left}%`,
+                `${roll.right}%`,
+                roll.polls,
+              )}
+            </p>
+          )}
+          <p class="text-paper-3 text-sm">
+            {t('Solo se miden el reposo, el gas y el rebote. La prueba no cambia el mando.')}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Pad() {
   const pad = useSlice('pad')
   const live = useSlice('pad_live')?.pad ?? null
@@ -177,20 +275,26 @@ export default function Pad() {
   const unknown = pad.profile === 'unknown'
   return (
     <div class="max-w-260">
+      <PadWarning mute={pad.mute} />
+      {check?.elrs && <OfflineCheck probe={check.elrs} />}
       <Moment pad={pad} live={live} axes={pad.axes} />
-      <p class="pt-4 text-paper-3 text-sm">{t(PAD_NOTE)}</p>
-      {check && (
+      {!pad.elrs && <p class="pt-4 text-paper-3 text-sm">{t(PAD_NOTE)}</p>}
+      {check && check.elrs?.roll.state !== 'running' && check.elrs?.roll.state !== 'warn' && (
         <div class="pt-4" aria-live="polite">
           <Progress
             label={
-              check.complete
-                ? t('Todo responde')
-                : t('Pulsa cada botón y lleva las palancas y gatillos a sus topes')
+              check.seen.length < check.total
+                ? t('Pulsa cada botón y lleva las palancas y gatillos a sus topes')
+                : !check.complete || (check.elrs && (check.elrs.phase !== 'passed' || !check.elrs.practiced))
+                  ? t('Botones y ejes comprobados')
+                  : check.elrs && check.elrs.roll.state !== 'done'
+                    ? t('Botones y ejes comprobados · Falta probar el alabeo')
+                    : t('Todo responde')
             }
             detail={t('Vistos: ~ de ~', check.seen.length, check.total)}
             value={check.seen.length / check.total}
           />
-          {check.complete && !check.neutral && (
+          {check.seen.length === check.total && !check.neutral && (
             <p class="text-amber text-sm">{t('Suéltalo todo: las palancas tienen que volver al centro.')}</p>
           )}
         </div>
@@ -202,11 +306,6 @@ export default function Pad() {
             title={t('~ puede estar quedándose con el mando', pad.steam)}
             action={<Button onClick={() => ask('pad.steam')}>{t('Cerrar ~', pad.steam)}</Button>}
           />
-        )}
-        {pad.mute && (
-          <Note tone="danger" title={t('El mando no envía nada')}>
-            {t('Lo tiene otro programa (Legion Space, Steam o un modo de escritorio). Ciérralo.')}
-          </Note>
         )}
         {!active && (
           <Note tone="idle" title={t('No hay ningún mando')}>

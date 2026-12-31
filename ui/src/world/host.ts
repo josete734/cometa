@@ -32,11 +32,27 @@ let loading = false
 
 /** Everyone showing the world. The last one has the canvas; the others, their copy. */
 const hosts: { box: HTMLElement; copy: HTMLCanvasElement }[] = []
+
+/** A finished manoeuvre, drawn again with the same scene for whoever reviews it. */
+export interface Replay {
+  box: HTMLElement
+  /** What its camera had in front, for the picture of `now`. */
+  view: (now: number) => Pose
+  /** It had to stop on its own. */
+  onEnd: () => void
+}
+/**
+ * It borrows the canvas from the live world, which keeps its copies and its beat. The core never
+ * hears of it: no report, picture or mark of a replay may pass for the flight behind it.
+ */
+let guest: (Replay & { drawn: Pose | null; at: number }) | null = null
 let frame = 0
 let unused = 0
 
 let current: Pose | null = null
 let drawn: Pose | null = null
+/** Width and height of the last live picture: a replay has others. */
+let size = [0, 0]
 let painted: number | null = null
 let lastDraw = 0
 /** When the core is owed its next picture. */
@@ -60,6 +76,7 @@ slice('pose').subscribe((pose) => flight.hear(pose, performance.now()))
 
 const encoder = new TextEncoder()
 function say(report: Record<string, unknown>) {
+  if (guest && !hosts.length) return
   const json = encoder.encode(JSON.stringify(report))
   const message = new Uint8Array(json.length + 1)
   message[0] = 1
@@ -71,6 +88,7 @@ function say(report: Record<string, unknown>) {
 function resetFrames() {
   renderer?.discard()
   drawn = null
+  if (guest) guest.drawn = null
   due = reported = lastTick = lastTurn = lastDraw = images = 0
   drew = false
   intervals = []
@@ -79,9 +97,19 @@ function resetFrames() {
 /** Shows or hides every picture of the world: hidden, the one of the core is seen. */
 function reveal(on: boolean) {
   if (!on) camera.value = null
-  canvas.classList.toggle('invisible', !on)
+  if (!guest) canvas.classList.toggle('invisible', !on)
   for (const { copy } of hosts) copy.classList.toggle('invisible', !on)
 }
+
+/** A canvas that changes size loses its picture: only for whoever is about to draw. */
+function fitCanvas(width: number, height: number) {
+  if (canvas.width === width && canvas.height === height) return
+  canvas.width = width
+  canvas.height = height
+}
+
+/** Whether it is too soon after `last`: the nearest whole number of refreshes, allowing for jitter. */
+const early = (now: number, last: number, rest: number) => now - last < (Math.round(rest / turn) - 0.5) * turn
 
 /** What has just been drawn, for the small ones. Only valid in the turn that drew it. */
 function mirror() {
@@ -121,7 +149,7 @@ async function prepare(scene: Scene) {
     })
     if (!gl) throw new Error('WebGL 2')
     const assets = await load(scene.version)
-    if (!hosts.length || document.hidden || gl.isContextLost()) {
+    if (!(hosts.length || guest) || document.hidden || gl.isContextLost()) {
       for (const image of [assets.sky, ...assets.photos.map((photo) => photo.image)]) image.close()
       if (gl.isContextLost()) throw new Error('context lost')
       return
@@ -145,7 +173,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 })
 
 function visibility() {
-  if (!hosts.length) return
+  if (!hosts.length && !guest) return
   if (document.hidden) {
     if (frame) cancelAnimationFrame(frame)
     frame = 0
@@ -159,9 +187,16 @@ function visibility() {
 document.addEventListener('visibilitychange', visibility)
 
 function tick(now: number) {
-  if (document.hidden || !hosts.length) return
+  if (document.hidden || !(hosts.length || guest)) return
   frame = requestAnimationFrame(tick)
   const scene = slice('scene').peek()
+  // Before anything else: what is detected, recorded or streamed is never a replay.
+  if (guest && (!scene || scene.readback || (failed && failed !== RELEASED))) stop(guest)
+  if (hosts.length) live(now, scene)
+  if (guest && scene) again(guest, now, scene)
+}
+
+function live(now: number, scene: Scene | null) {
   if (!scene) {
     if (current) resetFrames()
     current = null
@@ -207,9 +242,8 @@ function tick(now: number) {
   if (wait > 0 && wait < 100 && (!drew || wait < turn * 0.75)) turn += (wait - turn) / 20
   drew = false
   const ack = view.gesture != null && view.gesture !== painted
-  // The first picture of a command takes the very next turn. Normally rest
-  // for the nearest whole number of screen refreshes, allowing for jitter.
-  if (!ack && lastTick && now - lastTick < (Math.round(scene.rest / turn) - 0.5) * turn) return
+  // The first picture of a command takes the very next turn. Normally rest.
+  if (!ack && lastTick && early(now, lastTick, scene.rest)) return
   lastTick = now
   const host = hosts.at(-1)?.box
   if (!host?.clientWidth || !host.clientHeight) return
@@ -222,9 +256,8 @@ function tick(now: number) {
     devicePixelRatio,
     scene.quality * factor,
   )
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
+  if (size[0] !== width || size[1] !== height) {
+    size = [width, height]
     drawn = null
   }
   canvas.style.imageRendering = scene.fast ? 'pixelated' : 'auto'
@@ -232,8 +265,10 @@ function tick(now: number) {
   const changed = !sameFrame(drawn, view)
   try {
     if (changed || ack) {
+      fitCanvas(width, height)
       renderer.draw(view, width, height, view.walker)
       drew = true
+      if (guest) guest.drawn = null
       if (ack) {
         painted = view.gesture ?? null
         say({ state: 'painted', epoch: view.epoch, seq: view.seq, gesture: painted })
@@ -286,11 +321,43 @@ function tick(now: number) {
   }
 }
 
+/** Draws the replay, last: whatever the live world left on the canvas this turn is already copied. */
+function again(replay: NonNullable<typeof guest>, now: number, scene: Scene) {
+  if (!renderer) {
+    if (!loading && !failed) void prepare(scene)
+    return
+  }
+  const { box } = replay
+  if (!box.clientWidth || !box.clientHeight) return
+  if (replay.drawn && early(now, replay.at, scene.rest)) return
+  try {
+    const view = replay.view(now)
+    const [width, height] = pictureSize(
+      box.clientWidth,
+      box.clientHeight,
+      devicePixelRatio,
+      scene.quality * factor,
+    )
+    if (sameFrame(replay.drawn, view) && canvas.width === width && canvas.height === height) return
+    fitCanvas(width, height)
+    canvas.style.imageRendering = scene.fast ? 'pixelated' : 'auto'
+    renderer.draw(view, width, height, view.walker)
+    canvas.classList.remove('invisible')
+    replay.drawn = view
+    replay.at = now
+    drew = true
+  } catch (error) {
+    console.warn('replay', error)
+    stop(replay)
+  }
+}
+
 /** The last one gets the canvas and the rest their copy, drawn again at once. */
 function settle() {
-  for (const { box, copy } of hosts.slice(0, -1)) box.append(copy)
+  for (const { box, copy } of guest ? hosts : hosts.slice(0, -1)) box.append(copy)
   const last = hosts.at(-1)
-  if (last) {
+  if (guest) guest.box.append(canvas)
+  else if (last) {
     last.copy.remove()
     last.box.append(canvas)
   } else canvas.remove()
@@ -322,13 +389,43 @@ export function show(box: HTMLElement) {
   return () => {
     hosts.splice(hosts.indexOf(host), 1)
     copy.remove()
-    settle()
-    if (hosts.length) return
-    if (frame) cancelAnimationFrame(frame)
-    frame = 0
-    resetFrames()
-    current = null
-    painted = null
-    unused = setTimeout(release, UNUSED_MS)
+    leave()
   }
+}
+
+/** Someone has gone. Without anybody left, everything stops. */
+function leave() {
+  settle()
+  if (hosts.length) return
+  resetFrames()
+  current = null
+  painted = null
+  if (guest) return
+  if (frame) cancelAnimationFrame(frame)
+  frame = 0
+  unused = setTimeout(release, UNUSED_MS)
+}
+
+/** Shows a finished manoeuvre inside its box until the function it returns is called. */
+export function showReplay(replay: Replay) {
+  const mine = { ...replay, drawn: null, at: 0 }
+  guest = mine
+  // Each side hides the picture of the other until it draws its own.
+  canvas.classList.add('invisible')
+  clearTimeout(unused)
+  settle()
+  if (!frame) visibility()
+  return () => close(mine)
+}
+
+function close(replay: Replay) {
+  if (guest !== replay) return
+  guest = null
+  canvas.classList.add('invisible')
+  leave()
+}
+
+function stop(replay: Replay) {
+  close(replay)
+  replay.onEnd()
 }

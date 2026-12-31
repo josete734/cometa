@@ -29,6 +29,7 @@ function wireCopyLink(button) {
   });
 }
 
+let sampleRequest;
 (() => {
   // The language redirect runs in the inline <head> script (before first paint); here the switch stores the visitor's choice.
   const LANG_KEY = "cometa.lang";
@@ -120,7 +121,10 @@ function wireCopyLink(button) {
   }
 
   const replay = document.getElementById("replay");
-  if (replay) lazyReplay(replay, reduceMotion);
+  if (replay) {
+    initReview(replay);
+    lazyReplay(replay, reduceMotion);
+  }
 })();
 
 // The other hero tabs are fetched on the first hover, touch or focus of the tab list, so switching is instant.
@@ -364,9 +368,7 @@ async function initReplay(section, reduceMotion) {
   const consoleEl = section.querySelector(".console");
   let rows;
   try {
-    const response = await fetch(section.dataset.csv);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    rows = parseFlightCsv(await response.text());
+    rows = parseFlightCsv(await sampleCsv(section));
   } catch {
     section.querySelector(".console-grid").hidden = true;
     const message = document.createElement("p");
@@ -592,7 +594,7 @@ async function initReplay(section, reduceMotion) {
   let rafId = 0;
   let lastFrame = 0;
   let interacted = false;
-  const playbackRate = 15;
+  let playbackRate = 15;
 
   // Only play, pause and the end are announced (a polite status line); the button keeps one stable label plus aria-pressed.
   const announce = (message) => {
@@ -675,6 +677,21 @@ async function initReplay(section, reduceMotion) {
     });
   });
 
+  const rateButton = $("#replay-rate");
+  const rateLabel = rateButton.getAttribute("aria-label");
+  rateButton.setAttribute("aria-label", rateLabel + " " + rateButton.textContent);
+  rateButton.onclick = () => {
+    touched();
+    playbackRate = ({15:1, 1:2, 2:4, 4:8, 8:15})[playbackRate];
+    rateButton.textContent = playbackRate + "×";
+    rateButton.setAttribute("aria-label", rateLabel + " " + rateButton.textContent);
+  };
+  section.addEventListener("review-open", () => { touched(); stop(); });
+  section.addEventListener("review-back", event => {
+    if (Number.isFinite(event.detail)) {
+      touched(); stop(); current = event.detail; render(current);
+    }
+  });
   render(current);
 
   // It stops when it leaves the screen. The first time it is mostly on screen it plays once from 00:00 (never with reduced motion, never after the visitor touched it).
@@ -686,10 +703,95 @@ async function initReplay(section, reduceMotion) {
       if (!entry.isIntersecting) stop();
       if (!autoplay || !entry.isIntersecting || shown < Math.min(entry.boundingClientRect.height * 0.6, window.innerHeight * 0.7)) return;
       autoplay = false;
-      if (interacted || playing) return;
+      if (interacted || playing || consoleEl.hidden) return;
       current = 0;
       render(0);
       play();
     }, { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }).observe(consoleEl);
   }
+}
+
+// Both views share one request for the public example. Imports stay in memory.
+function sampleCsv(section) {
+  return sampleRequest ??= fetch(section.dataset.csv).then(response => {
+    if (!response.ok) throw Error("sample");
+    return response.text();
+  }).catch(error => { sampleRequest = null; throw error; });
+}
+
+function initReview(section) {
+  const es = section.dataset.lang === "es";
+  const t = (a,b) => es ? a : b;
+  const get = id => section.querySelector("#review-" + id);
+  const input = get("file"), message = get("message"), view = get("view");
+  const classic = section.querySelector(".console"), panel = get("advanced-panel");
+  let generation = 0, review, local = false, time = 0;
+  function show(advanced) {
+    classic.hidden = advanced;
+    panel.hidden = !advanced;
+    get("sample").setAttribute("aria-pressed", String(!advanced));
+    get("advanced").setAttribute("aria-pressed", String(advanced));
+  }
+  function close() {
+    generation++;
+    const wasOpen = !!review;
+    review?.destroy();
+    review = null;
+    message.textContent = "";
+    get("name").textContent = "";
+    get("sample").textContent = t("Repetición", "Replay");
+    show(false);
+    if (wasOpen) section.dispatchEvent(new CustomEvent("review-back", {detail:local ? null : time}));
+    local = false;
+  }
+  async function load(file) {
+    if (!file && review && !local) return;
+    const id = ++generation;
+    message.textContent = t("Leyendo vuelo…","Reading flight…");
+    try {
+      if (file && file.size > CometaReview.maxBytes) throw Error("size");
+      const data = CometaReview.readCsv(file ? await file.text() : await sampleCsv(section));
+      if (id !== generation) return;
+      const start = file ? 0 : Number(section.querySelector("#replay-range").value);
+      section.dispatchEvent(new Event("review-open"));
+      review?.destroy();
+      show(true);
+      review = CometaReview.mount(view,data.rows,{spanish:es, start, onTime:seconds => { time = seconds; }});
+      local = !!file;
+      get("clear").hidden = !local;
+      get("sample").textContent = local ? t("Volver al ejemplo","Back to sample") : t("Repetición","Replay");
+      get("name").textContent = file ? file.name : "oaks.csv";
+      get("count").textContent = data.rows.length.toLocaleString(es?"es-ES":"en-US") + t(" muestras"," samples");
+      get("source").textContent = local ? t("Archivo local","Local file") : t("Vuelo simulado","Simulated flight");
+      message.textContent = data.skipped ? t("Filas omitidas por tiempo inválido o repetido","Skipped invalid or repeated timestamps") + " · " + data.skipped : "";
+    } catch (error) {
+      if (id !== generation) return;
+      message.textContent = !file ? t("No se pudo leer el ejemplo.","Could not load the sample.") :
+        error.message === "size" ? t("El CSV supera el límite de tamaño o muestras.","This CSV exceeds the file or sample limit.") :
+        t("Usa un CSV de Cometa con tiempo y telemetría válidos.","Choose a Cometa CSV with valid timestamps and telemetry.");
+    }
+  }
+  section.querySelector(".review-tools").hidden = false;
+  get("import").onclick = () => input.click();
+  get("sample").onclick = close;
+  get("advanced").onclick = () => { if (!review) load(null); };
+  get("clear").onclick = () => { close(); get("import").focus(); };
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = "";
+    if (file) load(file);
+  };
+  section.ondragover = event => {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      section.classList.add("receiving");
+    }
+  };
+  section.ondragleave = event => { if (!section.contains(event.relatedTarget)) section.classList.remove("receiving"); };
+  section.ondrop = event => {
+    event.preventDefault();
+    section.classList.remove("receiving");
+    if (event.dataTransfer.files.length === 1) load(event.dataTransfer.files[0]);
+    else message.textContent = t("Elige un único CSV.","Choose one CSV file.");
+  };
 }

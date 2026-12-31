@@ -950,6 +950,25 @@ pub struct Battery {
     pub soc: u8,
 }
 
+impl Battery {
+    // Preserve the existing integral driver layout. MAVLink may report only
+    // part of the pack. These two values cannot occur on its wire.
+    pub(crate) const UNKNOWN_CURRENT: i32 = i32::MIN;
+    pub(crate) const UNKNOWN_PERCENT: u8 = u8::MAX;
+
+    pub fn percent(self) -> Option<u8> {
+        (self.soc <= 100).then_some(self.soc)
+    }
+
+    pub fn measured_voltage_mv(self) -> Option<u32> {
+        (self.voltage_mv > 0).then_some(self.voltage_mv)
+    }
+
+    pub fn measured_current_ma(self) -> Option<i32> {
+        (self.current_ma != Self::UNKNOWN_CURRENT).then_some(self.current_ma)
+    }
+}
+
 /// Battery Dynamic Data 0x0D/0x02 (% real y voltios mV en el Neo 1).
 pub fn decode_battery(payload: &[u8]) -> Option<Battery> {
     if payload.len() < 21 {

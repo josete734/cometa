@@ -129,6 +129,40 @@ fn every_row_is_used() {
 }
 
 #[test]
+fn bench_diagnostic_sentences_have_translations() {
+    // The bench sends whole explanations and instructions to the UI via
+    // text(why). They are not literal t() calls in the application.
+    let catalogue = rows();
+    let mut missing = Vec::new();
+    for (name, source) in sources("crates/core/src/bench", &["rs"]) {
+        if !matches!(
+            name.as_str(),
+            "checks.rs" | "axes.rs" | "blackbox.rs" | "failsafe.rs" | "firmware.rs" | "radio.rs"
+        ) {
+            continue;
+        }
+        for (i, line) in without_tests(&source).lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for sentence in line.split('"').skip(1).step_by(2) {
+                if sentence.ends_with(['.', '?', '!'])
+                    && sentence.contains(' ')
+                    && !sentence.contains('{')
+                    && !catalogue.contains_key(sentence)
+                {
+                    missing.push(format!("{name}:{} {sentence}", i + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "Missing USB bench translations: {missing:#?}"
+    );
+}
+
+#[test]
 fn every_literal_t_call_in_cometa_src_exists_in_ui_tsv() {
     let map = rows();
     let mut missing = Vec::new();

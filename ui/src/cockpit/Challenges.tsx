@@ -1,11 +1,12 @@
 import { useState } from 'preact/hooks'
 import { ask, call, slice } from '../bridge/client'
-import type { Challenge } from '../bridge/types'
+import type { Challenge, Practice, WorkshopCrossing } from '../bridge/types'
 import { Button } from '../kit/controls'
 import { Icon, type IconName } from '../kit/Icon'
 import { Dialog } from '../kit/overlay'
 import { cx, figure } from '../lib/format'
 import { t } from '../lib/t'
+import type { SimSetup } from '../settings/types'
 import { camera, project } from '../world/math'
 
 type Course = Challenge['kind'] | 'quarter' | 'calm'
@@ -21,7 +22,7 @@ export function useAttempt() {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const run = async (
-    command: 'challenge.start' | 'challenge.retry' | 'challenge.section',
+    command: 'challenge.start' | 'challenge.retry' | 'challenge.section' | 'challenge.crossing',
     choice?: Course | number,
   ) => {
     if (busy) return
@@ -232,6 +233,46 @@ export function framing(c: Challenge) {
   return { percent: c.framed, low: walk && c.framed < 65 }
 }
 
+export function offersCrossing(practice: Practice, sim?: SimSetup) {
+  return Boolean(
+    practice.paused &&
+      practice.workshop &&
+      !practice.clip &&
+      !practice.challenge &&
+      !practice.crossing &&
+      !practice.lesson &&
+      !practice.drill &&
+      sim?.running &&
+      sim.workshop &&
+      sim.craft === 'gas' &&
+      !sim.attempt &&
+      !sim.external &&
+      !sim.video,
+  )
+}
+
+export function crossingSteps(run: WorkshopCrossing) {
+  const step = (index: number, label: string) => {
+    const done = index < run.step || run.complete === true
+    const current = index === run.step && !done
+    return { label, done, current, fill: done ? 1 : current ? run.progress : 0 }
+  }
+  return [
+    step(0, t('Mantén posición')),
+    step(1, t('Cruza la puerta naranja')),
+    step(2, t('Frena antes de la mesa')),
+  ] as const
+}
+
+export function challengeBarClass(viewer: boolean) {
+  return cx(
+    'cut cut-8 edge absolute z-10 flex min-h-13 items-center gap-3 bg-plate/95 py-1 pr-1 pl-4 text-sm',
+    viewer
+      ? 'bottom-5 left-[54%] w-[min(400px,calc(100vw-530px))] -translate-x-1/2 tight:right-4 tight:left-auto tight:w-[min(400px,calc(100vw-270px))] tight:translate-x-0'
+      : 'bottom-14 left-1/2 w-[min(490px,calc(100vw-390px))] -translate-x-1/2 compact:bottom-13 tight:w-[calc(100vw-232px)]',
+  )
+}
+
 export function ChallengeBar({ c, viewer }: { c: Challenge; viewer: boolean }) {
   const round = c.quarter ? 90 : 360
   // The next objective is shown immediately on completion. Never ask for
@@ -245,15 +286,7 @@ export function ChallengeBar({ c, viewer }: { c: Challenge; viewer: boolean }) {
         : null
   const framed = framing(c)
   return (
-    <section
-      aria-label={challengeTitle(c)}
-      class={cx(
-        'cut cut-8 edge absolute z-10 flex min-h-13 items-center gap-3 bg-plate/95 py-1 pr-1 pl-4 text-sm',
-        viewer
-          ? 'bottom-5 left-[54%] w-[min(400px,calc(100vw-530px))] -translate-x-1/2 tight:right-4 tight:left-auto tight:w-[min(400px,calc(100vw-270px))] tight:translate-x-0'
-          : 'bottom-14 left-1/2 w-[min(490px,calc(100vw-390px))] -translate-x-1/2 compact:bottom-13 tight:w-[calc(100vw-232px)]',
-      )}
-    >
+    <section aria-label={challengeTitle(c)} class={challengeBarClass(viewer)}>
       <div class="min-w-0 flex-1">
         <p class="flex items-center gap-2 text-paper-2">
           {c.practice && <span class="text-ice">{t('Ensayo')}</span>}

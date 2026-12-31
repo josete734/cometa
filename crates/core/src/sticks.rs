@@ -125,6 +125,15 @@ pub struct PadSample {
 /// Proveedor de mando (gilrs en `gamepad.rs`; nulo en headless).
 pub trait GamepadProvider: Send + Sync {
     fn read_full(&self) -> Option<GamepadReading>;
+    /// Only a pinned, spring-centred controller with an independent physical
+    /// disarm chord can opt in. Never infer it from an axis value or UI mode.
+    fn full_travel_descent(&self) -> bool {
+        false
+    }
+    /// Require recent, level ANGLE telemetry for a new arming request.
+    fn check_angle_level(&self) -> bool {
+        false
+    }
     /// Time of the actual poll, not the last change of button state. Cached
     /// providers must override this so a frozen poll cannot complete a hold.
     fn read_sample(&self) -> Option<PadSample> {

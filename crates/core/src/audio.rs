@@ -14,6 +14,7 @@ pub enum AlertCue {
     Landing,
     Fauna,
     LowBattery,
+    MotorLoad,
     LinkLost,
     LinkPoor,
     VideoPoor,
@@ -22,11 +23,12 @@ pub enum AlertCue {
 }
 
 impl AlertCue {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Takeoff,
         Self::Landing,
         Self::Fauna,
         Self::LowBattery,
+        Self::MotorLoad,
         Self::LinkLost,
         Self::LinkPoor,
         Self::VideoPoor,
@@ -41,6 +43,14 @@ impl AlertCue {
             Self::Landing => &[(783.99, 80), (659.25, 80), (523.25, 160)],
             Self::Fauna => &[(880.0, 70), (0.0, 45), (1174.66, 110)],
             Self::LowBattery => &[(440.0, 140), (0.0, 80), (440.0, 140)],
+            // A siren: the only one that asks for the hands right now.
+            Self::MotorLoad => &[
+                (1046.5, 90),
+                (698.46, 90),
+                (1046.5, 90),
+                (698.46, 90),
+                (1046.5, 180),
+            ],
             Self::LinkPoor => &[(392.0, 100), (0.0, 55), (349.23, 100)],
             Self::VideoPoor => &[(587.33, 100)],
             Self::LinkLost => &[
@@ -180,6 +190,13 @@ mod tests {
             let data_len = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
             assert_eq!(wav.len(), 44 + data_len);
         }
+    }
+
+    #[test]
+    fn no_two_cues_sound_the_same() {
+        let heard: std::collections::HashSet<_> =
+            AlertCue::ALL.map(|cue| synthesize_wav(cue, 0.8)).into();
+        assert_eq!(heard.len(), AlertCue::ALL.len());
     }
 
     #[test]

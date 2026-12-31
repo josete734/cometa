@@ -43,6 +43,15 @@ struct Sample {
     source: &'static str,
     battery: Option<u8>,
     heading_deg: Option<f64>,
+    // Betaflight's relative yaw and its own clock. GPS course is independent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attitude_yaw_deg: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attitude_age_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attitude_seq: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    motion_centered: Option<bool>,
     altitude_m: Option<f64>,
     #[serde(default, skip_serializing_if = "alt_ref_unknown")]
     altitude_ref: AltitudeReference,
@@ -53,6 +62,12 @@ struct Sample {
     rx_age_s: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     osd_age_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position_age_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    battery_age_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    batt_mv: Option<f64>,
     vision_age_ms: Option<u128>,
     models: Vec<String>,
     marks: Vec<Mark>,
@@ -105,13 +120,18 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
     if !current_measurement(age) {
         return sample;
     }
-    let gps_current = current_measurement(s.gps_age_s);
+    let position_current = s.method != "mavlink" || current_measurement(s.osd_age_s);
+    let gps_current = position_current && current_measurement(s.gps_age_s);
     let battery = s.batt.filter(|_| current_measurement(s.battery_age_s));
     sample.battery = battery.and(s.battery_percent()).map(f64::from);
-    sample.batt_mv = battery.map(|b| b.voltage_mv as f64);
+    sample.batt_mv = battery.and_then(|b| b.measured_voltage_mv()).map(f64::from);
     sample.gps = fix(s).filter(|_| gps_current);
     sample.sats = s.osd.as_ref().filter(|_| gps_current).map(|o| o.sats);
-    sample.altitude = s.osd.as_ref().filter(|_| !crsf).map(|o| o.height_m);
+    sample.altitude = s
+        .osd
+        .as_ref()
+        .filter(|_| !crsf && position_current)
+        .map(|o| o.height_m);
     sample.altitude_ref = if sample.altitude.is_some() {
         s.osd
             .as_ref()
@@ -121,7 +141,7 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
         AltitudeReference::Unknown
     };
     // Over ELRS both come with the position.
-    let moving = !crsf || gps_current;
+    let moving = if crsf { gps_current } else { position_current };
     sample.speed = s.speed_ms.filter(|_| moving);
     sample.yaw = s.heading_deg.filter(|_| moving);
     sample.sanitize();
@@ -138,7 +158,28 @@ pub(crate) struct FrameReading {
     pub sample: crate::mission::Sample,
     rx_age_s: Option<f64>,
     osd_age_s: Option<f64>,
+    position_age_s: Option<f64>,
+    battery_age_s: Option<f64>,
     attitude: Option<(f64, f64)>,
+    pub(crate) orientation: Option<cometa_core::visual_watch::Orientation>,
+    pub(crate) motion_centered: Option<bool>,
+}
+
+/// Recording the source of the observation never changes the controls.
+pub(crate) fn motion_centered(s: &Snapshot) -> bool {
+    use cometa_core::drivers::crsf::Balance;
+    if s.method != "crsf" || s.stage != Stage::Live || s.link_health.is_none() {
+        return false;
+    }
+    if s.dry {
+        return matches!(s.fc_mode.as_deref(), Some("STAB*" | "ANGL*"));
+    }
+    s.crsf_gas.confirmed
+        && s.crsf_gas.enabled
+        && !s.crsf_gas.holding_cut
+        && s.betaflight_mode().is_some_and(|m| m.can_start(true))
+        && s.crsf_monitor.settled
+        && matches!(s.crsf_monitor.balance, Balance::Measuring | Balance::Level)
 }
 
 fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameReading> {
@@ -149,10 +190,11 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
         lag_s <= FRAME_SKEW_S
             || age.is_some_and(|age| age.is_finite() && age + FRAME_SKEW_S >= lag_s)
     };
+    let mavlink = s.method == "mavlink";
     let osd_known = known_at_frame(s.osd_age_s);
     // The Neo carries GPS with its OSD. CRSF has separate sensors.
     let fix_known = known_at_frame(s.gps_age_s.or(if crsf { None } else { s.osd_age_s }));
-    if !fix_known {
+    if !fix_known || (mavlink && !osd_known) {
         sample.gps = None;
         sample.sats = None;
     }
@@ -171,9 +213,13 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
     let rx_age_s = s
         .link_age_s
         .filter(|_| sample.link_age_ms.is_some() && known_at_frame(s.link_age_s));
+    let position_age_s = s.osd_age_s.filter(|_| mavlink && related && osd_known);
+    let battery_age_s = s
+        .battery_age_s
+        .filter(|_| related && known_at_frame(s.battery_age_s));
     let osd_age_s = s
         .osd_age_s
-        .filter(|_| !crsf && sample.link_age_ms.is_some() && osd_known);
+        .filter(|_| !crsf && !mavlink && sample.link_age_ms.is_some() && osd_known);
     let attitude = s
         .osd
         .as_ref()
@@ -181,7 +227,7 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
             related
                 && osd_known
                 && !sample.stale()
-                && (!crsf
+                && (!(crsf || mavlink)
                     || s.osd_age_s
                         .is_some_and(|age| current_measurement(Some(age))))
         })
@@ -195,11 +241,30 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
     if lag_s > FRAME_SKEW_S && sample == crate::mission::Sample::default() && attitude.is_none() {
         return None;
     }
+    let orientation = (crsf && external && rx_age_s.is_some())
+        .then(|| {
+            let (roll, pitch) = attitude?;
+            let yaw = s.osd.as_ref()?.yaw;
+            let age_s = s.osd_age_s?;
+            if !yaw.is_finite() || !(0.0..=1.0).contains(&age_s) || s.crsf_attitude_seq == 0 {
+                return None;
+            }
+            Some(cometa_core::visual_watch::Orientation {
+                angles: [roll, pitch, yaw],
+                seq: s.crsf_attitude_seq,
+                age_s: (age_s - lag_s).max(0.0),
+            })
+        })
+        .flatten();
     Some(FrameReading {
         sample,
         rx_age_s,
         osd_age_s,
+        position_age_s,
+        battery_age_s,
         attitude,
+        orientation,
+        motion_centered: orientation.map(|_| motion_centered(s)),
     })
 }
 
@@ -576,6 +641,10 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>)
         dropped_pairs: 0,
         source,
         heading_deg: reading.yaw,
+        attitude_yaw_deg: frame.orientation.map(|o| o.angles[2]),
+        attitude_age_s: frame.orientation.map(|o| o.age_s),
+        attitude_seq: frame.orientation.map(|o| o.seq),
+        motion_centered: frame.motion_centered,
         speed_ms: reading.speed,
         altitude_m: reading.altitude,
         altitude_ref: if reading.altitude.is_some() {
@@ -589,6 +658,9 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>)
         gps_lat_lon: reading.gps,
         rx_age_s: frame.rx_age_s,
         osd_age_s: frame.osd_age_s,
+        position_age_s: frame.position_age_s,
+        battery_age_s: frame.battery_age_s,
+        batt_mv: reading.batt_mv,
         marks: vec![],
         models: vec![],
         vision_age_ms: None,
@@ -847,6 +919,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_centered_snapshot_alone_does_not_authorize_visual_evidence() {
+        use cometa_core::drivers::crsf::Balance;
+        use cometa_core::link_health::LinkHealth;
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.method = "crsf".into();
+        s.fc_mode = Some("ANGL".into());
+        s.dry = false;
+        s.link_health = Some(LinkHealth::evaluate(
+            Some(0.1),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        s.crsf_gas.confirmed = true;
+        s.crsf_gas.enabled = true;
+        s.crsf_monitor.balance = Balance::Measuring;
+        assert!(!motion_centered(&s));
+        s.crsf_monitor.settled = true;
+        assert!(motion_centered(&s));
+        s.crsf_monitor.balance = Balance::Left;
+        assert!(!motion_centered(&s));
+        s.crsf_monitor.balance = Balance::Level;
+        s.crsf_gas.holding_cut = true;
+        assert!(!motion_centered(&s));
+    }
+
+    #[test]
+    fn hdmi_preserves_relative_yaw_without_inventing_a_gps_heading() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.method = "crsf".into();
+        s.crsf_attitude_seq = 5;
+        s.fc_mode = Some("STAB*".into());
+        s.dry = true;
+        s.gps_age_s = None;
+        s.link_age_s = Some(0.11);
+        s.osd_age_s = Some(0.1);
+        s.osd.as_mut().unwrap().yaw = -35.;
+        let frame = picture_reading(&s, true, 0.06).unwrap();
+        let imu = frame.orientation.unwrap();
+        assert_eq!(imu.seq, 5);
+        assert_eq!(imu.angles[2], -35.);
+        assert!((imu.age_s - 0.04).abs() < 1e-6);
+        assert!(frame.sample.yaw.is_none());
+        assert!(picture_reading(&s, false, 0.)
+            .unwrap()
+            .orientation
+            .is_none());
+        s.osd_age_s = Some(0.01);
+        s.link_age_s = Some(0.31);
+        assert!(picture_reading(&s, true, 0.30).is_none_or(|f| f.orientation.is_none()));
+        s.osd_age_s = Some(0.08);
+        s.osd.as_mut().unwrap().yaw = f64::NAN;
+        assert!(picture_reading(&s, true, 0.).unwrap().orientation.is_none());
+    }
+
+    #[test]
     fn hdmi_ignores_unrelated_wifi_and_keeps_crsf_sensor_clocks_separate() {
         let mut s = cometa_core::demo::demo_snapshot();
         let hdmi = reading(&s, true, 12.);
@@ -978,6 +1112,35 @@ mod tests {
     }
 
     #[test]
+    fn mavlink_position_gaps_do_not_age_the_link_or_hide_a_fresh_pack() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.method = "mavlink".into();
+        s.link_age_s = Some(0.01);
+        s.battery_age_s = Some(0.01);
+        s.osd_age_s = Some(5.);
+        s.gps_age_s = Some(0.);
+        let frame = picture_reading(&s, false, 0.).unwrap();
+        assert_eq!(frame.position_age_s, Some(5.));
+        assert!(frame.osd_age_s.is_none() && frame.attitude.is_none());
+        let sample = frame.sample;
+        assert_eq!(sample.link_age_ms, Some(10.));
+        assert_eq!(sample.batt_mv, Some(7650.));
+        assert!(
+            sample.battery.is_some()
+                && sample.gps.is_none()
+                && sample.altitude.is_none()
+                && sample.speed.is_none()
+        );
+        s.osd_age_s = Some(0.01);
+        s.battery_age_s = Some(3.);
+        let sample = reading(&s, false, 0.);
+        assert!(sample.altitude.is_some() && sample.batt_mv.is_none());
+        s.battery_age_s = Some(0.01);
+        s.link_age_s = Some(3.);
+        assert!(reading(&s, false, 0.).battery.is_none());
+    }
+
+    #[test]
     fn recording_expires_on_either_clock_only_after_the_boundary() {
         for (link, osd) in [(1.0, 0.02), (0.02, 1.0), (1.001, 0.02), (0.02, 1.001)] {
             let mut s = cometa_core::demo::demo_snapshot();
@@ -1080,6 +1243,10 @@ mod tests {
                 source: "TEST",
                 battery: Some(73),
                 heading_deg: Some(53.),
+                attitude_yaw_deg: None,
+                attitude_age_s: None,
+                attitude_seq: None,
+                motion_centered: None,
                 altitude_m: Some(10.),
                 altitude_ref: AltitudeReference::Unknown,
                 speed_ms: Some(4.),
@@ -1088,6 +1255,9 @@ mod tests {
                 gps_lat_lon: None,
                 rx_age_s: Some(0.078),
                 osd_age_s: Some(0.078),
+                position_age_s: None,
+                battery_age_s: None,
+                batt_mv: None,
                 vision_age_ms: Some(67),
                 models: vec!["test".into()],
                 marks: vec![Mark {

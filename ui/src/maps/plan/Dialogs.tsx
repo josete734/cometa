@@ -55,7 +55,7 @@ function Question({ ask: what }: { ask: NonNullable<Plan['ask']> }) {
 }
 
 function Review({ plan, review }: { plan: Plan; review: NonNullable<Plan['review']> }) {
-  const { zones } = review
+  const { zones, fence } = review
   const [distance, unit] = far(plan.distance)
   const leave = () => ask('plan.cancel')
   return (
@@ -83,10 +83,30 @@ function Review({ plan, review }: { plan: Plan; review: NonNullable<Plan['review
         <Fact label={t('Tramos cerca del suelo')} tone={plan.low ? 'warn' : undefined}>
           {plan.terrain === 'checked' || plan.low ? figure(plan.low) : t('Sin comprobar')}
         </Fact>
+        <Fact label={t('Puntos fuera de la geocerca')} tone={fence.out ? 'warn' : undefined}>
+          {plan.fromHome || fence.out ? figure(fence.out) : t('Sin comprobar')}
+        </Fact>
         <Fact label={t('Espacio aéreo oficial')}>
           <span class={TEXT[zones.tone]}>{zones.state}</span>
         </Fact>
       </dl>
+      {fence.out > 0 && (
+        <p class="text-amber">
+          {t(
+            'Cometa avisa a más de ~ m de casa o ~ m de altura, incluso con el seguro puesto.',
+            figure(fence.far),
+            figure(fence.high),
+          )}
+          {fence.lands && (
+            <>
+              {' '}
+              {t(
+                'Sin seguro, si supera el límite en más del 20 %, pide aterrizar salvo que ArduCopter ya esté volviendo.',
+              )}
+            </>
+          )}
+        </p>
+      )}
       {zones.names.length > 0 && (
         <ul class="text-paper">
           {zones.names.map((name) => (

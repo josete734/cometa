@@ -6,7 +6,7 @@ use cometa_core::{
         dem::{self, DemStore},
         mosaic::{self, MosaicPlan},
         packs::{self, Area, Plan, Selection, WORLD},
-        Layer, Point, SheetFormat,
+        surfaces, Layer, Point, SheetFormat,
     },
     cred,
     sync::lock,
@@ -50,6 +50,8 @@ pub enum Part {
     Aerial,
     Topo,
     Relief,
+    /// Optional above-ground heights for the offline viewer, never a DEM.
+    Surface,
 }
 
 pub const PARTS: [Part; 4] = [Part::Streets, Part::Aerial, Part::Topo, Part::Relief];
@@ -59,10 +61,16 @@ pub const PARTS: [Part; 4] = [Part::Streets, Part::Aerial, Part::Topo, Part::Rel
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Choice {
     pub reach: Reach,
+    /// Optional lon/lat under the camera. Pin the download independently of
+    /// subsequent map pans and use one full sheet around that point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<Point>,
     pub streets: bool,
     pub aerial: bool,
     pub topo: bool,
     pub relief: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub surface: bool,
     /// 0 to 2.
     pub detail: u8,
     #[serde(default)]
@@ -81,10 +89,12 @@ impl Default for Choice {
     fn default() -> Self {
         Self {
             reach: Reach::View,
+            center: None,
             streets: true,
             aerial: true,
             topo: false,
             relief: true,
+            surface: false,
             detail: 1,
             px: None,
             png: false,
@@ -96,6 +106,35 @@ impl Default for Choice {
 }
 
 impl Choice {
+    pub fn centered_view(&self) -> Option<Area> {
+        let [lon, lat] = self.center?;
+        if self.reach != Reach::View || !(lon.abs() <= 180. && lat.abs() <= 85.) {
+            return None;
+        }
+        let (width, _) = self.sheet(Layer::Aerial);
+        // Leave a micrometre of slack. Subtracting projected coordinates at
+        // the edge of the world must not round up into four sheets.
+        let side = width - 1e-6;
+        let [x, y] = atlas::project([lat, lon]);
+        let edge = WORLD / 2. - width / 2.;
+        let middle = [x.clamp(-edge, edge), y.clamp(-edge, edge)];
+        Some(Area::from_view(middle, side, side))
+    }
+
+    /// Only a small, explicitly pinned square can be sent to the IGN.
+    /// A route, the position of a vehicle and the moving map frame cannot
+    /// select this layer. In particular, never silently clip a larger area.
+    pub fn surface_area(&self) -> Option<Area> {
+        self.centered_view()
+            .filter(|&area| surfaces::supported(area))
+    }
+
+    pub fn parts(&self) -> impl Iterator<Item = Part> {
+        PARTS
+            .into_iter()
+            .chain(self.surface_area().map(|_| Part::Surface))
+    }
+
     fn level(&self) -> usize {
         usize::from(self.detail.min(2))
     }
@@ -106,6 +145,7 @@ impl Choice {
             Part::Aerial => self.aerial,
             Part::Topo => self.topo,
             Part::Relief => self.relief,
+            Part::Surface => self.surface && self.surface_area().is_some(),
         };
         ticked && (self.reach != Reach::Spain || part == Part::Streets)
     }
@@ -261,6 +301,19 @@ fn size(part: Part, choice: &Choice, target: &Target, dir: &Path) -> Result<Size
         }
         Part::Aerial => photo(Layer::Aerial),
         Part::Topo => photo(Layer::Topo),
+        Part::Surface => {
+            let area = choice.surface_area().ok_or("Zona no disponible")?;
+            let have = surfaces::cached(dir, area);
+            let share = (choice.sheet(Layer::Aerial).0 / 1000.).powi(2);
+            Ok(Size {
+                bytes: if have {
+                    0
+                } else {
+                    (surfaces::ESTIMATE as f64 * share).round() as u64
+                },
+                have,
+            })
+        }
         Part::Relief => {
             if choice.reach == Reach::Spain {
                 return Err("Para todo el país solo hay calles y caminos".into());
@@ -303,9 +356,9 @@ fn heights_here(areas: &[Area], zoom: u8, dir: &Path) -> bool {
 
 /// What every part would take, ticked or not. Reads the disk, never the network.
 pub fn estimate(choice: &Choice, target: &Target, dir: &Path) -> Estimate {
-    PARTS
-        .iter()
-        .map(|&part| (part, size(part, choice, target, dir)))
+    choice
+        .parts()
+        .map(|part| (part, size(part, choice, target, dir)))
         .collect()
 }
 
@@ -316,31 +369,57 @@ pub fn free_space(dir: &Path) -> Option<u64> {
 /// How a download is going, and the way to stop it.
 #[derive(Default)]
 pub struct Monitor {
-    now: Mutex<(usize, Arc<Transfer>)>,
+    now: Mutex<Step>,
     stopped: AtomicBool,
+}
+
+#[derive(Default)]
+struct Step {
+    index: usize,
+    transfer: Arc<Transfer>,
+    surface: bool,
+    withdrawn: bool,
 }
 
 impl Monitor {
     /// The step under way and the bytes it has, out of how many when known.
     pub fn state(&self) -> (usize, u64, u64) {
-        let (step, transfer) = &*lock(&self.now);
-        let (received, total) = transfer.progress();
-        (*step, received, total)
+        let step = lock(&self.now);
+        let (received, total) = step.transfer.progress();
+        (step.index, received, total)
     }
 
     pub fn cancel(&self) {
         self.stopped.store(true, Ordering::Release);
-        lock(&self.now).1.cancel();
+        lock(&self.now).transfer.cancel();
+    }
+
+    /// Also covers a queued request. Moving to a different area or rechecking
+    /// the box cannot revive it: the next download gets its own monitor.
+    pub fn withdraw_surface(&self) {
+        let mut step = lock(&self.now);
+        step.withdrawn = true;
+        if step.surface {
+            step.transfer.cancel();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn surface_withdrawn(&self) -> bool {
+        lock(&self.now).withdrawn
     }
 
     pub fn cancelled(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }
 
-    fn begin(&self, step: usize) -> Result<Arc<Transfer>, String> {
+    fn begin(&self, index: usize, part: Part) -> Result<Arc<Transfer>, String> {
+        let mut step = lock(&self.now);
         let transfer = Arc::<Transfer>::default();
-        *lock(&self.now) = (step, transfer.clone());
-        if self.cancelled() {
+        step.index = index;
+        step.transfer = transfer.clone();
+        step.surface = part == Part::Surface;
+        if self.cancelled() || (step.surface && step.withdrawn) {
             transfer.cancel();
         }
         transfer.check()?;
@@ -358,7 +437,7 @@ pub fn run(
     monitor: &Monitor,
 ) -> Vec<(Part, Result<(), String>)> {
     let fetch = |step: usize, part: Part| -> Result<(), String> {
-        let transfer = monitor.begin(step)?;
+        let transfer = monitor.begin(step, part)?;
         let areas = target.areas(choice.reach)?;
         let io = cometa_core::runtime::io()?;
         match part {
@@ -387,6 +466,13 @@ pub fn run(
             Part::Relief => io
                 .block_on(dem::fetch_dem(&areas, choice.relief_zoom(), dir, &transfer))
                 .map(|_| ()),
+            Part::Surface => {
+                let area = choice
+                    .surface_area()
+                    .filter(|_| choice.surface)
+                    .ok_or("Zona no disponible")?;
+                io.block_on(surfaces::download(dir, area, &transfer))
+            }
         }
     };
     parts
@@ -413,6 +499,133 @@ mod tests {
             view: Some(Area::from_view([x, y], 3_000., 3_000.)),
             route: vec![[40.62, -3.64], [40.63, -3.63]],
         }
+    }
+
+    #[test]
+    fn a_centered_flyby_prepares_exactly_one_aerial_sheet() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut choice = Choice {
+            detail: 2,
+            ..Choice::default()
+        };
+        assert!(choice.centered_view().is_none());
+        for cell in [250, 1_000, 10_000] {
+            choice.cell_m = Some(cell);
+            let point = here().view.unwrap().center();
+            let [lat, lon] = atlas::unproject(point);
+            choice.center = Some([lon, lat]);
+            let view = choice.centered_view().unwrap();
+            let middle = view.center();
+            assert!((middle[0] - point[0]).hypot(middle[1] - point[1]) < 1e-6);
+            let target = Target {
+                view: Some(view),
+                ..Target::default()
+            };
+            let plan = photo_plan(&choice, &target, Layer::Aerial, dir.path()).unwrap();
+            assert_eq!(plan.sheets.len(), 1);
+            assert_eq!(plan.sheets[0].width, atlas::PX_4K);
+            let [x, y] = plan.sheets[0].center;
+            assert!((x - middle[0]).hypot(y - middle[1]) < 1e-5);
+        }
+        for invalid in [[f64::NAN, 1.], [1., 86.], [200., 3.]] {
+            choice.center = Some(invalid);
+            assert!(choice.centered_view().is_none());
+        }
+        choice.center = Some([180., 85.]);
+        let [w, s, e, n] = choice.centered_view().unwrap().0;
+        assert!(w < e && s < n && e <= WORLD / 2. && n <= WORLD / 2.);
+        choice.reach = Reach::Route;
+        assert!(choice.centered_view().is_none());
+    }
+
+    #[test]
+    fn withdrawing_heights_cancels_only_that_step_whether_running_or_queued() {
+        let queued = Monitor::default();
+        let photo = queued.begin(0, Part::Aerial).unwrap();
+        queued.withdraw_surface();
+        photo.check().unwrap();
+        queued.begin(1, Part::Relief).unwrap().check().unwrap();
+        assert_eq!(
+            queued.begin(2, Part::Surface).err().as_deref(),
+            Some(CANCELLED)
+        );
+        assert!(!queued.cancelled());
+        let active = Monitor::default();
+        let reading = active.begin(0, Part::Surface).unwrap();
+        active.withdraw_surface();
+        assert_eq!(reading.check().err().as_deref(), Some(CANCELLED));
+        active.begin(1, Part::Streets).unwrap().check().unwrap();
+        assert!(!active.cancelled());
+        active.cancel();
+        assert!(active.begin(2, Part::Relief).is_err());
+    }
+
+    #[test]
+    fn surface_heights_require_an_explicit_opt_in_on_a_small_pinned_square() {
+        let dir = tempfile::tempdir().unwrap();
+        let [lat, lon] = cometa_core::demo::HOME;
+        let mut choice = Choice {
+            center: Some([lon, lat]),
+            detail: 2,
+            ..Choice::default()
+        };
+        let target = Target {
+            view: choice.centered_view(),
+            ..Target::default()
+        };
+        let estimated = estimate(&choice, &target, dir.path());
+        let size = estimated
+            .iter()
+            .find(|e| e.0 == Part::Surface)
+            .unwrap()
+            .1
+            .as_ref()
+            .unwrap();
+        assert_eq!(size.bytes, surfaces::ESTIMATE);
+        assert!(size.bytes > 0 && !size.have);
+        let quarter = Choice {
+            cell_m: Some(500),
+            ..choice.clone()
+        };
+        let small = Target {
+            view: quarter.centered_view(),
+            ..Target::default()
+        };
+        let sizes = estimate(&quarter, &small, dir.path());
+        let adjusted = sizes.iter().find(|e| e.0 == Part::Surface).unwrap();
+        assert_eq!(adjusted.1.as_ref().unwrap().bytes, surfaces::ESTIMATE / 4);
+        assert!(!choice.wants(Part::Surface));
+        assert!(run(
+            &[Part::Surface],
+            &choice,
+            &target,
+            dir.path(),
+            &Monitor::default()
+        )[0]
+        .1
+        .is_err());
+        choice.surface = true;
+        assert!(choice.wants(Part::Surface));
+        let cancelled = Monitor::default();
+        cancelled.cancel();
+        assert_eq!(
+            run(&[Part::Surface], &choice, &target, dir.path(), &cancelled),
+            vec![(Part::Surface, Err(CANCELLED.into()))]
+        );
+        for reach in [Reach::Route, Reach::Spain] {
+            choice.reach = reach;
+            assert!(!choice.wants(Part::Surface));
+            assert!(!choice.parts().any(|v| v == Part::Surface));
+        }
+        choice.reach = Reach::View;
+        choice.cell_m = Some(2_000);
+        assert!(!choice.wants(Part::Surface));
+        choice.cell_m = None;
+        choice.center = Some([0., 0.]);
+        assert!(!choice.wants(Part::Surface));
+        choice.center = None;
+        assert!(!choice.wants(Part::Surface));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

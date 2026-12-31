@@ -19,6 +19,8 @@ pub(crate) fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
         drone: between(a.drone, b.drone),
         target: between(a.target, b.target),
         height: a.height + u * (b.height - a.height),
+        // The short way round, also across north.
+        yaw: (a.yaw + u * ((b.yaw - a.yaw + 180.).rem_euclid(360.) - 180.)).rem_euclid(360.),
     })
 }
 
@@ -33,12 +35,14 @@ mod tests {
             drone: [1., 2.],
             target: [2., 4.],
             height: 3.,
+            yaw: 350.,
         };
         let last = Sample {
             t: 1.,
             drone: [5., 6.],
             target: [6., 8.],
             height: 7.,
+            yaw: 30.,
         };
         assert_eq!(interpolate(&[], 3.), None);
         assert_eq!(interpolate(&[first], 0.), Some(first));
@@ -47,6 +51,11 @@ mod tests {
         assert_eq!(middle.target, [3., 5.]);
         assert_eq!(middle.drone, [2., 3.]);
         assert_eq!(middle.height, 4.);
+        assert_eq!(middle.yaw, 0.);
+        assert_eq!(interpolate(&samples, 0.5).unwrap().yaw, 10.);
+        // The other way round it does not turn through the south either.
+        let back = [Sample { yaw: 30., ..first }, Sample { yaw: 350., ..last }];
+        assert_eq!(interpolate(&back, 0.75).unwrap().yaw, 0.);
         assert_eq!(interpolate(&samples, 3.), Some(last));
     }
 }

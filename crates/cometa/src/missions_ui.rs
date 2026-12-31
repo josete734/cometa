@@ -10,7 +10,7 @@ use std::path::Path;
 const THREAD: usize = 64;
 const TIME_BAR: usize = 320;
 /// The most readings the page is sent.
-// shortcut: a longer flight shows one reading of every few in charts and table.
+// Keep the first occurrence of each extreme even when thinning a long flight.
 const MAX_ROWS: usize = 20_000;
 // The first Unix date: an earlier time is a clock that starts at zero.
 const FIRST_DATE_S: f64 = 946_684_800.;
@@ -69,6 +69,9 @@ pub(crate) fn index(root: &Path, list: &mut [Mission]) {
 /// The highest current height in each of `n` equal stretches of the flight.
 /// A stretch without one is a gap, never a straight line over it.
 fn heights(m: &Mission, n: usize) -> Vec<Option<f64>> {
+    if m.mixed_altitudes() {
+        return Vec::new();
+    }
     let duration = m.playback_duration();
     if duration <= 0. || !duration.is_finite() {
         return Vec::new();
@@ -214,6 +217,36 @@ fn ground_column(m: &Mission) -> bool {
             .is_some()
 }
 
+fn review_row(mut sample: ReplaySample) -> ReplaySample {
+    sample.sanitize();
+    sample.batt_mv = sample.batt_mv.filter(|mv| *mv > 0.);
+    sample.for_review()
+}
+
+const PEAKS: usize = 5;
+
+fn anchors(samples: &[ReplaySample]) -> Vec<usize> {
+    let mut peaks = [None::<(f64, usize)>; PEAKS];
+    for (i, sample) in samples.iter().enumerate() {
+        let s = review_row(*sample);
+        let scores = [
+            s.altitude,
+            s.speed,
+            s.battery.map(|x| -x),
+            s.link_age_ms,
+            s.batt_mv.map(|x| -x),
+        ];
+        for (peak, score) in peaks.iter_mut().zip(scores) {
+            if let Some(value) = score {
+                if peak.is_none_or(|(best, _)| value > best) {
+                    *peak = Some((value, i));
+                }
+            }
+        }
+    }
+    peaks.into_iter().flatten().map(|(_, i)| i).collect()
+}
+
 /// Everything about the chosen flight that does not move with the clock.
 /// `lent` is the address its photos are lent under.
 pub(crate) fn detail(m: &Mission, review: &Review, lent: &str) -> Value {
@@ -221,7 +254,22 @@ pub(crate) fn detail(m: &Mission, review: &Review, lent: &str) -> Value {
     let breaks = m.frame_breaks();
     let distance = travelled(m);
     let ground = ground_column(m);
-    let step = m.samples.len().div_ceil(MAX_ROWS).max(1);
+    let (step, keep) = if m.samples.len() > MAX_ROWS {
+        (
+            m.samples.len().div_ceil(MAX_ROWS - PEAKS - 1),
+            anchors(&m.samples),
+        )
+    } else {
+        (1, Vec::new())
+    };
+    // Index by wire column. A lost GPS fix must break the track without
+    // interrupting a voltage series that continued through the same interval.
+    // Keep original values available in the table, but never combine datums
+    // into a single graph, 3D curtain or maximum.
+    let mut altitude_refs = m.mixed_altitudes().then(Vec::new);
+    let mut holes: [Vec<usize>; 10] = Default::default();
+    let mut hidden = [false; 10];
+    let mut previous = [false; 10];
     let mut rows = Vec::new();
     let mut cuts = Vec::new();
     let mut before: Option<f64> = None;
@@ -230,17 +278,40 @@ pub(crate) fn detail(m: &Mission, review: &Review, lent: &str) -> Value {
         cut |= breaks.get(i) == Some(&true)
             || before.is_some_and(|t| sample.time - t > replay::MAX_GAP_S);
         before = Some(sample.time);
-        if i % step != 0 {
+        let s = review_row(*sample);
+        let show = i % step == 0 || i + 1 == m.samples.len() || keep.contains(&i);
+        if step > 1 {
+            for (column, present) in [
+                (1, s.altitude.is_some()),
+                (2, s.speed.is_some()),
+                (3, s.battery.is_some()),
+                (4, s.link_age_ms.is_some()),
+                (6, s.gps.is_some()),
+                (9, s.batt_mv.is_some()),
+            ] {
+                if show {
+                    if std::mem::take(&mut hidden[column]) && previous[column] && present && !cut {
+                        holes[column].push(rows.len());
+                    }
+                    previous[column] = present;
+                } else {
+                    hidden[column] |= !present;
+                }
+            }
+        }
+        if !show {
             continue;
         }
-        let mut s = *sample;
-        s.sanitize();
-        // A stale reading keeps its age, which is a diagnostic, and nothing else.
-        let s = s.for_review();
         if std::mem::take(&mut cut) {
             cuts.push(rows.len());
         }
         let at = clock_sum(sample.time, -origin);
+        if let Some(refs) = &mut altitude_refs {
+            refs.push(
+                s.altitude
+                    .map(|_| crate::i18n::text(s.altitude_ref.label_es())),
+            );
+        }
         rows.push(json!([
             at,
             s.altitude,
@@ -253,12 +324,16 @@ pub(crate) fn detail(m: &Mission, review: &Review, lent: &str) -> Value {
             s.gps
                 .filter(|_| ground)
                 .and_then(crate::map_studio::bundled::elevation),
+            s.batt_mv.map(|mv| mv / 1000.),
         ]));
     }
     let events: Vec<_> = review
         .events()
         .iter()
-        .map(|e| json!({"kind": e.kind, "from": e.start_s, "to": e.end_s, "at": e.inspect()}))
+        .map(|e| {
+            json!({"kind": e.kind, "from": e.start_s, "to": e.end_s, "at": e.inspect(),
+            "includeStart": e.active(e.start_s), "includeEnd": e.active(e.end_s)})
+        })
         .collect();
     let clips: Vec<_> = m
         .videos
@@ -303,8 +378,10 @@ pub(crate) fn detail(m: &Mission, review: &Review, lent: &str) -> Value {
         "samples": m.samples.len(),
         "skipped": m.skipped,
         "every": step,
+        "altitudeRefs": altitude_refs,
         "rows": rows,
         "cuts": cuts,
+        "holes": holes,
         "trace": heights(m, TIME_BAR),
         "events": events,
         "truncated": review.events_truncated,
@@ -331,6 +408,33 @@ pub(crate) fn selected_report(center: &crate::atlas_ui::Center) -> Option<&Path>
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn incompatible_altitudes_keep_labels_and_never_share_a_peak() {
+        use cometa_core::flight::AltitudeReference::*;
+        let m = Mission {
+            samples: vec![
+                ReplaySample {
+                    time: 0.,
+                    altitude: Some(10.),
+                    altitude_ref: RelativeHome,
+                    ..Default::default()
+                },
+                ReplaySample {
+                    time: 2.,
+                    altitude: Some(710.),
+                    altitude_ref: Amsl,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let out = detail(&m, &Review::new(&m), "flight/1/");
+        assert!(out["alt"].is_null() && out["trace"] == json!([]));
+        assert_eq!(out["rows"][0][1], 10.);
+        assert_eq!(out["rows"][1][1], 710.);
+        assert_ne!(out["altitudeRefs"][0], out["altitudeRefs"][1]);
+    }
 
     #[test]
     fn readings_break_at_gaps_and_never_measure_with_a_stale_row() {
@@ -363,6 +467,53 @@ mod tests {
         assert_eq!(trace[2], Some(5.));
         assert!(trace[5..10].iter().all(Option::is_none), "{trace:?}");
         assert_eq!(session.max_alt(), Some(5.));
+    }
+
+    #[test]
+    fn thinning_keeps_extremes_and_only_breaks_the_signals_that_disappeared() {
+        let session = Mission {
+            samples: (0..MAX_ROWS + 2)
+                .map(|i| ReplaySample {
+                    time: i as f64,
+                    altitude: Some(if i == 105 { 68. } else { 6. }),
+                    speed: Some(if i == 107 { 9. } else { 1. }),
+                    battery: Some(if i == 109 { 12. } else { 70. }),
+                    batt_mv: Some(match i {
+                        101 | 113 => 3210.,
+                        111 => 100.,
+                        129 => 0.,
+                        _ => 4000.,
+                    }),
+                    link_age_ms: Some(match i {
+                        103 => 2100.,
+                        111 => 1500.,
+                        _ => 20.,
+                    }),
+                    gps: (i != 133).then_some([41., -2.]),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let out = detail(&session, &Review::new(&session), "flight/2/");
+        let rows = out["rows"].as_array().unwrap();
+        assert!(rows.len() <= MAX_ROWS);
+        assert_eq!(rows.last().unwrap()[0], (MAX_ROWS + 1) as f64);
+        let pos = |n: f64| rows.iter().position(|row| row[0] == n).unwrap();
+        for (time, column, value) in [
+            (101., 9, 3.21),
+            (103., 4, 2100.),
+            (105., 1, 68.),
+            (107., 2, 9.),
+            (109., 3, 12.),
+        ] {
+            assert_eq!(rows[pos(time)][column], value);
+        }
+        assert!(rows[pos(103.)][9].is_null());
+        assert_eq!(out["holes"][9], json!([pos(112.), pos(130.)]));
+        assert_eq!(out["holes"][6], json!([pos(112.), pos(134.)]));
+        assert_eq!(out["holes"][1], json!([pos(112.)]));
+        assert_eq!(out["holes"][4], json!([]));
     }
 
     #[test]

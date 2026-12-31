@@ -74,7 +74,8 @@ function Status() {
   if (flight.source === 'none') return <span />
   const { gps, link } = flight
   const sim = flight.source === 'sim'
-  const challenge = sim && slice('practice').value?.challenge
+  const practice = slice('practice').value
+  const challenge = practice?.challenge || practice?.crossing
   return (
     <div class="relative flex justify-end gap-2">
       {sim && !challenge && (
@@ -120,7 +121,7 @@ function Status() {
           {link.age || NONE}
         </Pair>
         {flight.airborne != null && (
-          <Pair plain label={t('En vuelo')}>
+          <Pair plain label={flight.source === 'elrs' ? t('Armado') : t('En vuelo')}>
             {clock(flight.airborne)}
           </Pair>
         )}

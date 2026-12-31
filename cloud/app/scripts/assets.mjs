@@ -14,8 +14,12 @@ const extra = join(project, "static");
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "fonts"), { recursive: true });
-for (const file of ["app.css", "app.js", "i18n.js"]) {
-  cpSync(join(web, file), join(out, file));
+cpSync(join(web, "i18n.js"), join(out, "i18n.js"));
+// Keep the same two assets and restrictive CSP as the Rust panel.
+for (const ext of ["css", "js"]) {
+  const review = readFileSync(join(repo, "site", "review." + ext), "utf8");
+  const panel = readFileSync(join(web, "app." + ext), "utf8");
+  writeFileSync(join(out, "app." + ext), review + "\n" + panel);
 }
 // Same single source as the desktop build: the workspace version from Cargo.toml.
 const cargo = readFileSync(join(repo, "Cargo.toml"), "utf8");

@@ -11,6 +11,223 @@ fn ask(app: &mut CometaApp, name: &str, values: Value) -> Value {
     command(app, name, &Args::of(values)).unwrap().unwrap()
 }
 
+fn play_crossing(sim: &mut Sim, game: &mut Challenges) {
+    let settings = cometa_core::settings::Settings::default();
+    let cfg = DemoState::sim_config(&settings);
+    assert!(sim.command(Command::Takeoff, &cfg).is_none());
+    // Fixed stick positions in 10 ms ticks. No pose injection or steering
+    // by the observer, including during lift, coast and counter-pitch.
+    'flight: for (frames, pitch, gas) in [
+        (135, 0., 1.),
+        (31, 0., -0.685),
+        (200, 0., 0.),
+        (5, 0., 1.),
+        (440, 1., 0.),
+        (125, 0., 0.),
+        (110, -1., 0.),
+        (130, 0., 0.),
+    ] {
+        let input = cometa_core::demo_sim::meteor_input(
+            [0., gas, 0., pitch],
+            settings.deadzone,
+            settings.mode,
+            [false; 4],
+            settings.expo,
+            settings.gain,
+            sim.meteor_angle_curve,
+        );
+        for _ in 0..frames {
+            sim.step(0.01, &input, &cfg);
+            game.tick(sim, 0.01);
+            if game.finished() {
+                break 'flight;
+            }
+        }
+    }
+    let result = game.crossing.as_ref().unwrap().view(sim, None);
+    assert_eq!(result["complete"], true, "{result}");
+    assert_eq!(result["step"], 2);
+    assert_eq!(result["progress"], 1.);
+    assert!((4.6..=5.8).contains(&sim.pose().n));
+    assert_eq!(sim.contact_count(), 0);
+    assert!(game.marks.is_empty());
+}
+
+#[test]
+fn workshop_crossing_is_playable_with_the_simulated_sticks_from_the_pad() {
+    let mut sim = Sim::with_world(&demo_snapshot(), World::bundled());
+    sim.set_profile(SimProfile::MeteorElrs);
+    let mut game = Challenges::default();
+    for first in [true, false] {
+        sim.reset_at_home(true, true);
+        game.crossing = Some(workshop::Crossing::new(&sim, &game.crossing_bests));
+        let prior = game.crossing_bests[0].clone();
+        play_crossing(&mut sim, &mut game);
+        let route = game.crossing.as_ref().unwrap().route(&sim);
+        assert_eq!(route["reference"], json!([[0., 4.]]));
+        assert_eq!(route["path"][0], json!([0., 0., 0.]));
+        assert_eq!(route.get("ghost").is_none(), first);
+        let best = game.crossing_bests[0].as_ref().unwrap();
+        assert_eq!(
+            best.last(),
+            Some(&[round(sim.pose().e), round(sim.pose().n)])
+        );
+        if let Some(prior) = prior {
+            assert!(Trace::ptr_eq(&prior, best));
+            assert_eq!(route["ghost"], json!(&*prior));
+        }
+        game.reset();
+    }
+    // The alternate curve has its own record. Changing it mid-run makes
+    // the attempt ineligible even if the original curve is restored.
+    sim.reset_at_home(true, true);
+    sim.meteor_angle_curve = true;
+    game.crossing = Some(workshop::Crossing::new(&sim, &game.crossing_bests));
+    sim.meteor_angle_curve = false;
+    play_crossing(&mut sim, &mut game);
+    sim.meteor_angle_curve = true;
+    let route = game.crossing.as_ref().unwrap().route(&sim);
+    assert!(route.get("ghost").is_none() && game.crossing_bests[1].is_none());
+}
+
+#[test]
+fn workshop_crossing_only_starts_in_a_paused_manual_demo() {
+    let mut app = isolated_app();
+    let start = |app: &mut CometaApp| ask(app, "challenge.crossing", json!({}));
+    start(&mut app);
+    assert!(app.demo.is_none());
+    app.toggle_demo();
+    app.demo_paused = true;
+    app.set_demo_profile(SimProfile::MeteorElrs);
+    start(&mut app);
+    assert!(crossing(&app).is_none());
+    app.change_workshop(true);
+    for profile in [
+        SimProfile::Assisted,
+        SimProfile::WhoopAngle,
+        SimProfile::WhoopAcro,
+    ] {
+        app.set_demo_profile(profile);
+        start(&mut app);
+        assert!(crossing(&app).is_none() && app.demo_paused);
+        assert_eq!(app.demo.as_ref().unwrap().sim.profile(), profile);
+    }
+    app.set_demo_profile(SimProfile::MeteorElrs);
+    app.demo_paused = false;
+    start(&mut app);
+    assert!(crossing(&app).is_none());
+    app.demo_paused = true;
+    app.keys.focused = false;
+    start(&mut app);
+    assert!(crossing(&app).is_none());
+    app.keys.focused = true;
+    app.dry = true;
+    start(&mut app);
+    assert!(crossing(&app).is_none() && app.dry);
+    app.dry = false;
+    start(&mut app);
+    assert!(crossing(&app).is_some() && practice(&app).is_null());
+    assert!(app.sticks_hold && !app.demo_paused);
+    assert!(!app.demo.as_ref().unwrap().sim.engaged());
+    app.change_workshop(false);
+    assert!(crossing(&app).is_none());
+    assert!(app.controller.shared().is_none());
+}
+
+#[test]
+fn workshop_pause_holds_the_flight_and_a_retry_starts_on_the_pad_after_impact() {
+    let mut app = isolated_app();
+    app.toggle_demo();
+    app.set_demo_profile(SimProfile::MeteorElrs);
+    app.change_workshop(true);
+    app.demo_paused = true;
+    ask(&mut app, "challenge.crossing", json!({}));
+    assert_eq!(crossing(&app).unwrap()["cue"], t("T inicia los motores"));
+    assert_eq!(crossing(&app).unwrap()["canReview"], false);
+    assert!(ask(&mut app, "challenge.review", json!({})).is_null());
+    let advance = |app: &mut CometaApp| {
+        let next = app.demo.as_ref().unwrap().sim_at + std::time::Duration::from_millis(50);
+        app.tick_demo_at(next);
+    };
+    advance(&mut app);
+    assert!(app.sim_command(Command::Takeoff));
+    for _ in 0..6 {
+        advance(&mut app);
+    }
+    // The throttle is still at zero. Time on the pad isn't a route.
+    assert_eq!(crossing(&app).unwrap()["canReview"], false);
+    app.settings.mode = 1;
+    app.settings.invert_throttle = true;
+    assert_eq!(
+        crossing(&app).unwrap()["cue"],
+        t("Mantén ↓ para subir el gas")
+    );
+    app.settings.mode = 2;
+    app.settings.invert_throttle = false;
+    for (frames, gas) in [(27, 1.), (6, -0.7), (25, 0.)] {
+        app.key_axes[1] = gas;
+        for _ in 0..frames {
+            advance(&mut app);
+        }
+    }
+    ask(&mut app, "challenge.pause", json!({}));
+    let paused = crossing(&app).unwrap();
+    let route = ask(&mut app, "challenge.review", json!({}));
+    assert!(route["path"].as_array().unwrap().len() > 2);
+    assert!(route.get("ghost").is_none());
+    assert!(
+        app.demo_paused && (0.1..0.9).contains(&paused["progress"].as_f64().unwrap()),
+        "{paused}"
+    );
+    app.key_axes[1] = 1.;
+    for _ in 0..80 {
+        advance(&mut app);
+    }
+    assert_eq!(crossing(&app).unwrap(), paused);
+    assert_eq!(ask(&mut app, "challenge.review", json!({})), route);
+    app.resume_demo();
+    advance(&mut app);
+    assert!(app.sticks_hold);
+    assert_eq!(crossing(&app).unwrap()["height"], paused["height"]);
+    assert_eq!(crossing(&app).unwrap()["progress"], paused["progress"]);
+    app.key_axes[1] = 0.;
+    advance(&mut app);
+    assert!(!app.sticks_hold);
+    app.key_axes[1] = 1.;
+    for _ in 0..120 {
+        advance(&mut app);
+        if app.demo_paused {
+            break;
+        }
+    }
+    assert!(app.demo_paused && app.demo.as_ref().unwrap().sim.contact_count() > 0);
+    assert_eq!(crossing(&app).unwrap()["complete"], false);
+    let contact = ask(&mut app, "challenge.review", json!({}));
+    assert_eq!(contact["events"][0][3], 1.);
+    assert_eq!(contact["events"].as_array().unwrap().len(), 1);
+    let impact_time = contact["events"][0][2].as_f64().unwrap();
+    let end_time = contact["path"].as_array().unwrap().last().unwrap()[2]
+        .as_f64()
+        .unwrap();
+    assert!(impact_time < end_time);
+    assert!(contact.get("ghost").is_none());
+    app.resume_demo();
+    assert!(app.demo_paused);
+    ask(&mut app, "challenge.crossing", json!({}));
+    let reset = crossing(&app).unwrap();
+    assert!(reset["complete"].is_null() && app.sticks_hold && !app.demo_paused);
+    assert_eq!(reset["height"], 0.);
+    assert_eq!(reset["progress"], 0.);
+    assert_eq!(reset["canReview"], false);
+    ask(&mut app, "challenge.pause", json!({}));
+    ask(&mut app, "challenge.free", json!({}));
+    assert!(crossing(&app).is_none() && !app.demo_paused);
+    let d = app.demo.as_ref().unwrap();
+    assert!(d.sim.workshop() && !d.sim.airborne() && d.sim.contact_count() == 0);
+    assert_eq!(d.sim.profile(), SimProfile::MeteorElrs);
+    assert!(app.controller.shared().is_none());
+}
+
 fn oak_pose(deg: f64, radius: f64) -> Pose {
     let (sin, cos) = deg.to_radians().sin_cos();
     let (e, n) = (OAK[0] + radius * sin, OAK[1] + radius * cos);
@@ -408,6 +625,95 @@ fn simulated_sticks_complete_every_course_and_both_orbit_directions() {
 }
 
 #[test]
+fn each_review_keeps_the_best_trace_from_before_its_own_result() {
+    let trial = Trial::new("oak", true).unwrap();
+    let mut sim = Sim::new(&demo_snapshot());
+    sim.set_wind(trial.wind);
+    let mut game = Challenges::default();
+    game.marks.push(Marks {
+        trial,
+        previous: None,
+        best: None,
+    });
+    let mut finish = |id, status, framed, error, contacts| {
+        game.start(trial, None, &sim.pose());
+        let run = game.run.as_mut().unwrap();
+        let p = Pose {
+            e: id,
+            n: 1.,
+            ..Pose::default()
+        };
+        run.track.record(&p, 1., 0., true);
+        let mark = Mark {
+            status,
+            framed: Some(framed),
+            error: Some(error),
+            contacts,
+        };
+        game.marks[0].record(run, mark);
+        let review = run.route(&sim);
+        review["ghost"][1].clone()
+    };
+    assert_eq!(finish(1., End::Incomplete, 100, 0., 0), Value::Null);
+    assert_eq!(finish(2., End::Complete, 80, 0.3, 0), Value::Null);
+    // A better frame wins, even with a worse landing. Then precision,
+    // then contacts. Ties at centimetre precision and failures never win.
+    assert_eq!(finish(3., End::Complete, 90, 0.7, 2), json!([2., 1.]));
+    assert_eq!(finish(4., End::Complete, 90, 0.4, 3), json!([3., 1.]));
+    assert_eq!(finish(5., End::Complete, 90, 0.4, 2), json!([4., 1.]));
+    assert_eq!(finish(6., End::Complete, 90, 0.399, 2), json!([5., 1.]));
+    assert_eq!(finish(7., End::Crash, 100, 0., 0), json!([5., 1.]));
+    assert_eq!(finish(8., End::Complete, 80, 0., 0), json!([5., 1.]));
+    assert_eq!(game.marks[0].best.as_ref().unwrap().trace[1], [5., 1.]);
+}
+
+#[test]
+fn a_paused_review_must_match_the_record_even_if_conditions_change_then_revert() {
+    let mut app = isolated_app();
+    let trial = Trial::new("oak", true).unwrap();
+    begin(&mut app, trial, None).unwrap();
+    let d = app.demo.as_mut().unwrap();
+    play(&mut d.sim, &mut d.challenge, 1., 30);
+    let best = d.challenge.marks[0].best.as_ref().unwrap().trace.clone();
+    for variant in [
+        Trial::new("walk", true).unwrap(),
+        Trial::new("quarter", true).unwrap(),
+        Trial::new("calm", false).unwrap(),
+        Trial::new("oak", false).unwrap(),
+        Trial {
+            profile: SimProfile::WhoopAngle,
+            ..trial
+        },
+    ] {
+        d.challenge.start(variant, None, &d.sim.pose());
+        assert!(d.challenge.run.as_ref().unwrap().track.ghost.is_none());
+    }
+    for change in ["sport", "wind", "automatic"] {
+        begin(&mut app, trial, None).unwrap();
+        let cfg = DemoState::sim_config(&app.settings);
+        let d = app.demo.as_mut().unwrap();
+        d.sim.set_sport(false);
+        d.challenge.tick(&d.sim, 0.05);
+        assert!(ask(&mut app, "challenge.review", json!({})).is_null());
+        app.demo_paused = true;
+        let route = ask(&mut app, "challenge.review", json!({}));
+        assert_eq!(route["ghost"], json!(&*best));
+        let d = app.demo.as_mut().unwrap();
+        match change {
+            "sport" => d.sim.set_sport(true),
+            "wind" => d.sim.set_wind(false),
+            _ => assert!(d.sim.command(Command::GoHome, &cfg).is_none()),
+        }
+        d.challenge.tick(&d.sim, 0.05);
+        d.sim.set_sport(false);
+        d.sim.set_wind(true);
+        assert!(d.challenge.run.as_ref().unwrap().rehearsal);
+        let changed = ask(&mut app, "challenge.review", json!({}));
+        assert!(changed["path"].is_array() && changed.get("ghost").is_none());
+    }
+}
+
+#[test]
 fn records_are_local_and_section_practice_restores_the_actual_pose_without_moving() {
     let mut app = isolated_app();
     ask(&mut app, "challenge.start", json!({"kind":"pad"}));
@@ -418,6 +724,7 @@ fn records_are_local_and_section_practice_restores_the_actual_pose_without_movin
         assert!(result["review"]["path"].as_array().unwrap().len() > 5);
         assert_eq!(result["review"]["previous"].is_null(), n == 0);
         assert_eq!(result["review"]["best"]["complete"], true);
+        assert_eq!(result["review"].get("ghost").is_none(), n == 0);
         app.demo_paused = true;
         if n == 0 {
             ask(&mut app, "challenge.retry", json!({}));
@@ -436,12 +743,16 @@ fn records_are_local_and_section_practice_restores_the_actual_pose_without_movin
     assert_eq!(d.challenge.marks.len(), 1);
     let scores = |game: &Challenges| {
         let slot = &game.marks[0];
-        (slot.previous.map(Mark::json), slot.best.map(Mark::json))
+        (
+            slot.previous.map(Mark::json),
+            slot.best.as_ref().map(|best| best.mark.json()),
+        )
     };
     let before = scores(&d.challenge);
     play(&mut d.sim, &mut d.challenge, 1., 30);
     assert_eq!(scores(&d.challenge), before);
     assert!(practice(&app)["review"]["best"].is_null());
+    assert!(practice(&app)["review"].get("ghost").is_none());
     app.demo_paused = true;
     ask(&mut app, "challenge.start", json!({"kind":"walk"}));
     let d = app.demo.as_ref().unwrap();
@@ -456,6 +767,10 @@ fn records_are_local_and_section_practice_restores_the_actual_pose_without_movin
     let game = &app.demo.as_ref().unwrap().challenge;
     assert_eq!(scores(game), before);
     assert!(!game.active() && !game.finished());
+    app.demo_paused = true;
+    ask(&mut app, "challenge.start", json!({"kind":"pad"}));
+    let game = &app.demo.as_ref().unwrap().challenge;
+    assert!(game.run.as_ref().unwrap().track.ghost.is_some());
 }
 
 #[test]
@@ -609,7 +924,7 @@ fn a_hard_impact_plays_the_fall_before_pausing_and_counts_only_one_contact() {
     let run = game.run.as_ref().unwrap();
     assert_eq!(run.result.unwrap().status, End::Crash);
     assert_eq!(run.state.contacts, 1);
-    let review = run.route(&sim.pose());
+    let review = run.route(&sim);
     let impact = run
         .track
         .events
@@ -684,6 +999,10 @@ fn the_track_stays_bounded_and_keeps_the_last_position_and_recent_events() {
     assert_eq!(trace.points.last().unwrap()[2], 9_999.);
     assert_eq!(trace.events.len(), 40);
     assert_eq!(trace.events.last().unwrap()[2], 9_984.);
+    let ghost = trace.trace();
+    assert!(ghost.len() <= 360);
+    assert_eq!(ghost.first(), Some(&[0., 0.]));
+    assert_eq!(ghost.last(), Some(&[9_999., 0.]));
 }
 
 #[test]

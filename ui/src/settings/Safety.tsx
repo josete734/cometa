@@ -1,10 +1,10 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Field, Select } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Note, Row, Section, TEXT } from '../kit/layout'
 import { Sure } from '../kit/overlay'
-import { cx, figure } from '../lib/format'
+import { clock, cx, day, figure, moment } from '../lib/format'
 import { t } from '../lib/t'
 import { Split } from './parts'
 import { Amount, Toggle } from './Setting'
@@ -18,6 +18,7 @@ const place = {
 
 function Elevation({ values }: { values: Values }) {
   const { distance, height } = slice('motion').value
+  const autopilot = slice('flight').value.source === 'mavlink'
   const tall = values.geofence_alt_m
   const far = values.geofence_dist_m
   const seen = distance != null && height != null
@@ -94,7 +95,14 @@ function Elevation({ values }: { values: Values }) {
         {seen
           ? t('El dron: ~ de alto y ~ de lejos.', `${figure(height, 1)} m`, `${figure(distance)} m`)
           : t('Sin posición del dron.')}
-        {values.geofence_land && <span class="text-amber"> {t('Desciende si cruza la línea ámbar.')}</span>}
+        {values.geofence_land && (
+          <span class="text-amber">
+            {' '}
+            {autopilot
+              ? t('La línea ámbar marca el umbral de aterrizaje.')
+              : t('Desciende si cruza la línea ámbar.')}
+          </span>
+        )}
       </p>
       <Reserve at={values.batt_land_soc} />
     </figure>
@@ -103,7 +111,7 @@ function Elevation({ values }: { values: Values }) {
 
 /** The battery, and the share of it at which the aircraft lands by itself. */
 function Reserve({ at }: { at: number }) {
-  const battery = slice('flight').value.battery
+  const { battery, source } = slice('flight').value
   const now = battery?.percent ?? null
   return (
     <div class="grid gap-1 pt-2">
@@ -115,7 +123,11 @@ function Reserve({ at }: { at: number }) {
         )}
       </div>
       <p class="flex justify-between gap-4 text-sm tabular-nums">
-        <span class="text-red">{t('Aterriza solo al ~', `${at} %`)}</span>
+        <span class="text-red">
+          {source === 'mavlink'
+            ? t('Umbral de aterrizaje · ~', `${at} %`)
+            : t('Aterriza solo al ~', `${at} %`)}
+        </span>
         <span class="text-paper-3">
           {now == null ? t('Batería sin dato') : t('Batería ahora: ~', `${figure(now)} %`)}
         </span>
@@ -147,15 +159,84 @@ function charge(pack: Battery) {
     : charges().find((item) => item.value === pack.charge)?.label
 }
 
+function PackHistory({ pack, disabled }: { pack: Battery; disabled: boolean }) {
+  const [measured, setMeasured] = useState('')
+  const capacity = Number(measured)
+  const valid = Number.isInteger(capacity) && capacity > 0 && capacity <= pack.mah * 1.2
+  return (
+    <div class="mt-3 grid gap-2 border-line border-t pt-3 text-sm">
+      {!!pack.runs?.length && (
+        <>
+          <strong>{t('Sesiones ELRS · tiempo armado')}</strong>
+          <ol class="max-h-44 overflow-y-auto tabular-nums">
+            {pack.runs.map((row) => (
+              <li key={row.when} class="flex flex-wrap gap-x-4 border-line border-b py-2">
+                <span class="text-paper-2">{moment(row.when)}</span>
+                <span>{clock(row.seconds)}</span>
+                <span>{figure(row.used_mah)} mAh</span>
+                <span>↓ {figure(row.min_mv / 1000, 1)} V</span>
+                <span>↑ {figure(row.peak_ma / 1000, 1)} A</span>
+                {row.mohm != null && <span>{row.mohm} mΩ</span>}
+                {row.incident && <span class="text-amber">{t('Consumo alto con gas mínimo')}</span>}
+              </li>
+            ))}
+          </ol>
+          <p class="text-paper-2">
+            {t('La resistencia (mΩ) sube con el desgaste, y también con el frío. Compara vuelos parecidos.')}
+          </p>
+        </>
+      )}
+      <form
+        class="flex flex-wrap items-end gap-2"
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          if (!disabled && valid) {
+            ask('battery.measure', { id: pack.id, mah: capacity })
+            setMeasured('')
+          }
+        }}
+      >
+        <Field
+          label={t('Capacidad medida (mAh)')}
+          value={measured}
+          inputMode="numeric"
+          onInput={(value) => setMeasured(value.replace(/\D/g, ''))}
+          disabled={disabled}
+          maxLength={5}
+        />
+        <Button type="submit" disabled={disabled || !valid}>
+          {t('Guardar')}
+        </Button>
+      </form>
+      <p class="text-paper-2">
+        {t('Solo mediciones externas comparables. Los mAh de un vuelo no miden el desgaste.')}
+      </p>
+      <ul class="max-h-32 overflow-y-auto">
+        {pack.measurements?.map((m) => (
+          <li class="flex flex-wrap gap-x-3 py-1 tabular-nums" key={`${m.when}-${m.mah}`}>
+            <span>{day(m.when, 'short')}</span>
+            <span>{m.mah} mAh</span>
+            <span>{t('~ % de la capacidad nominal', figure((100 * m.mah) / pack.mah))}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Batteries({ safety }: { safety: SafetyState }) {
   const [name, setName] = useState('')
-  const [cells, setCells] = useState('2')
+  const [cells, setCells] = useState(slice('flight').value.source === 'elrs' ? '1' : '2')
   const [mah, setMah] = useState('')
   const [chemistry, setChemistry] = useState<Battery['chemistry']>('unknown')
   const [editing, setEditing] = useState<string>()
   const [doomed, setDoomed] = useState<Battery | null>(null)
+  const disabled = safety.demo || safety.battery_locked
+  useEffect(() => {
+    if (disabled) setDoomed(null)
+  }, [disabled])
   const capacity = Number(mah)
-  const ready = !!name.trim() && capacity >= 100 && capacity <= 20000 && !safety.demo
+  const ready = !!name.trim() && capacity >= 100 && capacity <= 20000 && !disabled
   const add = () => {
     if (!ready) return
     ask('battery.add', { name: name.trim(), cells: Number(cells), mah: capacity, chemistry })
@@ -168,7 +249,9 @@ function Batteries({ safety }: { safety: SafetyState }) {
       note={
         safety.batteries.length
           ? slice('flight').value.source === 'elrs'
-            ? t('Con ELRS los ciclos no se suman solos: hazlo tú tras cada vuelo.')
+            ? t(
+                'Con ELRS y baterías 1S se suma un ciclo cada vez que gastas su capacidad, en uno o varios vuelos.',
+              )
             : undefined
           : t('Apunta tus baterías para llevar la cuenta de sus ciclos y saber cuándo retirarlas.')
       }
@@ -187,6 +270,15 @@ function Batteries({ safety }: { safety: SafetyState }) {
                 {pack.chemistry !== 'unknown' && (pack.chemistry === 'lihv' ? 'LiHV · ' : 'LiPo · ')}
                 {`${pack.cells}S · ${pack.mah} mAh · `}
                 {t('Ciclos: ~', pack.cycles)}
+                {!!pack.measurements?.[0] &&
+                  ' · ' +
+                    t('~ % de la capacidad nominal', figure((100 * pack.measurements[0].mah) / pack.mah))}
+                {pack.resistance &&
+                  ` · ${t('Resistencia ≈ ~ mΩ', pack.resistance.mohm)}${
+                    pack.resistance.change == null
+                      ? ''
+                      : ` · ${t('~ % desde los primeros vuelos', figure(pack.resistance.change, 0, true))}`
+                  }`}
                 {pack.min_cell != null &&
                   ` · ${t('mínimo en vuelo ~ por celda', `${figure(pack.min_cell, 2)} V`)}`}
                 {' · '}
@@ -215,18 +307,18 @@ function Batteries({ safety }: { safety: SafetyState }) {
                 {t('En uso')}
               </span>
             ) : (
-              <Button disabled={safety.demo} onClick={() => ask('battery.use', { id: pack.id })}>
+              <Button disabled={disabled} onClick={() => ask('battery.use', { id: pack.id })}>
                 {t('Usar')}
               </Button>
             )}
-            <Button kind="quiet" disabled={safety.demo} onClick={() => ask('battery.cycle', { id: pack.id })}>
+            <Button kind="quiet" disabled={disabled} onClick={() => ask('battery.cycle', { id: pack.id })}>
               {t('Sumar un ciclo')}
             </Button>
             <Button
               kind="quiet"
               icon="trash-2"
               label={t('Quitar la batería ~', pack.name)}
-              disabled={safety.demo}
+              disabled={disabled}
               onClick={() => setDoomed(pack)}
             />
             {editing === pack.id && (
@@ -235,19 +327,29 @@ function Batteries({ safety }: { safety: SafetyState }) {
                   <Select
                     label={t('Tipo de batería')}
                     value={pack.chemistry}
-                    disabled={safety.demo}
+                    disabled={disabled}
                     options={chemistries()}
                     onChange={(chemistry) => ask('battery.chemistry', { id: pack.id, chemistry })}
                   />
                   <Select
                     label={t('Carga en reposo')}
                     value={pack.charge}
-                    disabled={safety.demo}
+                    disabled={disabled}
                     options={charges()}
                     onChange={(charge) => ask('battery.charge', { id: pack.id, charge })}
                   />
                 </div>
-                <p class="text-paper-2 text-sm">{t('Anotación manual. Se borra al sumar un ciclo.')}</p>
+                <p class="text-paper-2 text-sm">
+                  {t('Anotación manual. Se borra al volar con ELRS o al sumar un ciclo.')}
+                </p>
+                {pack.cells === 1 && (
+                  <p class="pt-1 text-paper-2 text-sm">
+                    {t(
+                      'Selecciona tu batería y marca Llena solo si lo está. El tiempo estimado deja un 20 % de reserva.',
+                    )}
+                  </p>
+                )}
+                <PackHistory pack={pack} disabled={disabled} />
                 {pack.chemistry === 'lihv' && pack.cells === 1 && pack.mah === 680 && (
                   <p class="pt-1 text-paper-2 text-sm">
                     {t('LAVA II 1S · Llena ~ V · Almacenamiento ~ V', figure(4.35, 2), figure(3.85, 2))}
@@ -273,20 +375,20 @@ function Batteries({ safety }: { safety: SafetyState }) {
           placeholder="Neo 1"
           value={name}
           maxLength={40}
-          disabled={safety.demo}
+          disabled={disabled}
           onInput={setName}
         />
         <Select
           label={t('Tipo de batería')}
           value={chemistry}
-          disabled={safety.demo}
+          disabled={disabled}
           options={chemistries()}
           onChange={setChemistry}
         />
         <Select
           label={t('Celdas')}
           value={cells}
-          disabled={safety.demo}
+          disabled={disabled}
           options={['1', '2', '3', '4', '5', '6'].map((value) => ({ value, label: `${value}S` }))}
           onChange={setCells}
         />
@@ -297,14 +399,14 @@ function Batteries({ safety }: { safety: SafetyState }) {
           value={mah}
           inputMode="numeric"
           maxLength={5}
-          disabled={safety.demo}
+          disabled={disabled}
           onInput={(value) => setMah(value.replace(/\D/g, ''))}
         />
         <Button icon="plus" disabled={!ready} onClick={add}>
           {t('Añadir')}
         </Button>
       </form>
-      {!safety.demo && (
+      {!disabled && (
         <Button
           kind="quiet"
           class="mt-1"
@@ -324,7 +426,10 @@ function Batteries({ safety }: { safety: SafetyState }) {
       {safety.demo && (
         <p class="pt-2 text-paper-3 text-sm">{t('En el simulador no se cambian las baterías.')}</p>
       )}
-      {doomed && (
+      {safety.battery_locked && (
+        <p class="pt-2 text-amber text-sm">{t('Desarma antes de cambiar la batería')}</p>
+      )}
+      {doomed && !disabled && (
         <Sure
           title={t('¿Quitar la batería ~?', doomed.name)}
           yes={t('Quitar la batería')}
@@ -403,7 +508,16 @@ export default function Safety() {
               detail={t('Solo si pasa un 20 % del límite.')}
             />
           </Section>
-          <Section title={t('Batería')}>
+          <Section
+            title={t('Batería')}
+            note={
+              autopilot
+                ? t(
+                    'Con el seguro puesto, Cometa solo avisa. Si ArduCopter ya vuelve a casa, ni la batería ni la geocerca de Cometa interrumpen el retorno.',
+                  )
+                : undefined
+            }
+          >
             <Amount of="batt_land_soc" title={t('Aterrizar al llegar a')} format={(n) => `${figure(n)} %`} />
           </Section>
         </>

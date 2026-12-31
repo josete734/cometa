@@ -13,6 +13,56 @@ fn launch(profile: SimProfile, workshop: bool) -> Sim {
     sim
 }
 
+#[test]
+fn manual_pack_preview_matches_each_restart_and_never_chases_height() {
+    let mut sim = launch(SimProfile::MeteorElrs, false);
+    let mut previous = 0.;
+    let mut full = 0.;
+    for charge in (50..=100).rev().step_by(5) {
+        let (voltage, gas) = Sim::meteor_hover(charge);
+        assert!(gas > previous && (24.0..34.).contains(&gas));
+        previous = gas;
+        sim.reset_free_flight_with_pack(true, false, charge);
+        assert_eq!(sim.meteor_stick_percent(), Some(0.));
+        assert!(sim.motors.volts > voltage && sim.meteor_locked);
+        sim.reset_free_flight_with_pack(false, false, charge);
+        assert_eq!(sim.meteor_stick_percent(), Some(gas));
+        assert_eq!(sim.motors.volts, voltage);
+        assert_eq!(sim.soc, f64::from(charge));
+        assert!((sim.motors.lift() - 1.).abs() < 1e-10);
+        if charge == 100 {
+            full = sim.meteor_level;
+        }
+        sim.engaged = true;
+        let level = sim.meteor_level;
+        fly(&mut sim, 0.25, &SimInput::neutral(), &cfg());
+        assert_eq!(sim.meteor_level, level);
+        assert!(sim.vel[2].abs() < 0.025, "{charge}: {:?}", sim.vel);
+        assert!(sim.soc < f64::from(charge));
+        let remaining = sim.soc;
+        sim.return_to_clearing();
+        assert_eq!(sim.soc, remaining);
+    }
+    // The full-pack setting cannot keep the half-used aircraft level.
+    sim.engaged = true;
+    sim.meteor_level = full;
+    fly(&mut sim, 0.5, &SimInput::neutral(), &cfg());
+    assert!(sim.vel[2] < -0.6 && sim.meteor_level == full);
+    sim.reset_free_flight_with_pack(false, true, 50);
+    assert_eq!(sim.soc, 100.);
+    assert_eq!(sim.meteor_stick_percent(), None);
+    for legacy in [
+        SimProfile::WhoopAngle,
+        SimProfile::WhoopAcro,
+        SimProfile::Assisted,
+    ] {
+        sim.set_profile(legacy);
+        sim.reset_free_flight_with_pack(false, false, 50);
+        assert_eq!(sim.soc, 100.);
+        assert_eq!(sim.meteor_stick_percent(), None);
+    }
+}
+
 fn control(raw: [f64; 4], gain: f64) -> SimInput {
     sim_input_for_profile(
         SimProfile::Assisted,
@@ -424,22 +474,120 @@ fn landing_on_a_workbench_and_taking_off_underneath_both_return_control() {
 }
 
 #[test]
-fn cut_is_latched_and_roll_cannot_spin_motors_up() {
+fn invalid_input_cuts_immediately_and_roll_cannot_spin_motors_up() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.001, 1.001] {
+        let raw = [0., bad, 0., 0.];
+        for input in [
+            meteor_input(raw, 0.2, 2, [false; 4], 0.3, 0.6, false),
+            SimInput::from_axes([0., 0., bad, 0.], 0.),
+        ] {
+            let mut sim = launch(SimProfile::MeteorElrs, false);
+            let load = sim.sound_state()[0];
+            sim.step(0.01, &input, &cfg());
+            assert!(sim.meteor_locked && sim.meteor_level == 0.);
+            assert!(sim.sound_state()[0] < load && sim.sound_state()[0] > load * 0.65);
+            fly(&mut sim, 0.35, &sticks(1., -1., 1., 1.), &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(0));
+            assert!(sim.sound_state()[0] < 0.002, "no idle RPM after cut");
+            assert!(!sim.crashed() && sim.pos[2] < START_AGL - 0.3);
+        }
+    }
+}
+
+#[test]
+fn cancelling_an_automatic_landing_does_not_inherit_a_hidden_partial_descent() {
     let mut sim = launch(SimProfile::MeteorElrs, false);
-    let load = sim.sound_state()[0];
-    sim.step(0.01, &sticks(1., 0., -1., 0.), &cfg());
-    assert!(sim.sound_state()[0] < load && sim.sound_state()[0] > load * 0.65);
-    fly(&mut sim, 0.35, &sticks(1., -1., 1., 1.), &cfg());
-    assert_eq!(sim.meteor_throttle(), Some(0));
-    assert!(sim.sound_state()[0] < 0.002, "no idle RPM after cut");
-    assert!(!sim.crashed() && sim.pos[2] < START_AGL - 0.3);
+    let level = sim.meteor_level;
+    assert!(level > 0.);
+    sim.phase = Phase::Landing;
+    sim.reason = Reason::Battery;
+    sim.cancel_armed = false;
+    fly(&mut sim, 0.4, &sticks(0., 0., -0.9, 0.), &cfg());
+    assert_eq!(sim.phase(), Phase::Landing);
+    assert_eq!(sim.meteor_level, level);
+    sim.step(0.01, &sticks(0., 0., 1., 0.), &cfg());
+    assert_eq!(sim.phase(), Phase::Flying);
+    assert!(sim.meteor_level >= level);
+}
+
+#[test]
+fn soft_gas_matches_the_transmitter_in_free_flight_and_keeps_workshop_scoring() {
+    let mut sim = launch(SimProfile::MeteorElrs, false);
+    sim.meteor_soft_gas = true;
+    for workshop in [false, true, false] {
+        sim.reset_free_flight(false, workshop);
+        let initial = sim.meteor_level;
+        sim.step(0.05, &sticks(0., 0., 0.5, 0.), &cfg());
+        let expected = crate::drivers::crsf::progressive_level(initial, 0.5, 0.05, !workshop);
+        assert!((sim.meteor_level - expected).abs() < 1e-9);
+        sim.step(0.05, &sticks(0., 0., -0.5, 0.), &cfg());
+        let expected = if workshop {
+            (initial - 0.00375).max(0.)
+        } else {
+            initial
+        };
+        assert!((sim.meteor_level - expected).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn encoded_minimum_requires_a_fresh_start_at_both_stick_positions() {
+    for (soft, up, down, steps) in [
+        (true, 0.010, 0.010, 12),
+        (true, 0.011, 0.010, 1),
+        (false, 0.018, 0.010, 1),
+    ] {
+        for mode in [1, 2] {
+            let mut sim = launch(SimProfile::MeteorElrs, false);
+            sim.meteor_level = 0.;
+            sim.meteor_soft_gas = soft;
+            let input = |gas: f64| {
+                let pad = if mode == 1 {
+                    [0., 0., 0., -gas]
+                } else {
+                    [0., gas, 0., 0.]
+                };
+                meteor_input(pad, 0.2, mode, [mode == 1; 4], 0.3, 0.6, false)
+            };
+            for (gas, duration) in [(1., up), (-1., down)] {
+                for _ in 0..steps {
+                    sim.step(duration, &input(gas), &cfg());
+                }
+            }
+            assert_eq!(sim.meteor_throttle(), Some(0));
+            assert!(sim.meteor_locked);
+            sim.step(0.01, &input(0.), &cfg());
+            sim.step(0.01, &input(1.), &cfg());
+            assert_eq!(sim.meteor_level, 0.);
+        }
+    }
+}
+
+#[test]
+fn only_the_raw_bottom_latches_zero_after_the_ramp() {
+    let mut sim = launch(SimProfile::MeteorElrs, false);
+    // Mode 1 with inverted throttle. The threshold is before the deadzone.
+    let input = |y| meteor_input([0., 0., 0., y], 0.2, 1, [true; 4], 0.3, 0.6, false);
+    sim.meteor_level = 0.02;
+    sim.step(0.1, &input(0.949), &cfg());
+    assert_eq!(sim.meteor_level, 0.);
+    assert!(!sim.meteor_locked);
+    sim.step(0.1, &input(-1.), &cfg());
+    assert!((sim.meteor_level - 0.02).abs() < 1e-9);
+    sim.step(0.05, &input(0.95), &cfg());
+    assert!((sim.meteor_level - (0.02 - 0.35 * 0.9375 * 0.05)).abs() < 1e-9);
+    assert!(!sim.meteor_locked);
+    sim.step(0.05, &input(0.95), &cfg());
+    assert!(sim.meteor_locked && sim.meteor_level == 0.);
+    sim.step(0.1, &input(-1.), &cfg());
+    assert_eq!(sim.meteor_level, 0.);
 }
 
 #[test]
 fn pilot_keeps_manual_control_and_outdoor_guides_do_not_start_in_workshop() {
     use crate::demo_guide::{End, Guide, Task};
     let sim = launch(SimProfile::Assisted, true);
-    for task in [Task::Follow, Task::Watch, Task::Search] {
+    for task in [Task::Follow, Task::Watch, Task::Search, Task::Orbit] {
         let mut guide = Guide::new(task, &sim);
         assert_eq!(guide.end(), Some(End::Unavailable));
         assert_eq!(guide.step(&sim, 0.01).channels, NEUTRAL_STICKS);
@@ -485,7 +633,7 @@ fn the_three_meteors_reject_a_direct_request_for_return_to_home() {
 }
 
 #[test]
-fn manual_keyboard_can_lift_and_cut_on_the_floor_and_on_a_table() {
+fn manual_keyboard_can_lift_and_ramp_down_on_the_floor_and_on_a_table() {
     // Mode 2. W and S drive the left vertical channel at full travel.
     let key = |y| meteor_input([0., y, 0., 0.], 0.20, 2, [false; 4], 0.3, 0.6, false);
     let mut snapshot = demo_snapshot();
@@ -506,14 +654,16 @@ fn manual_keyboard_can_lift_and_cut_on_the_floor_and_on_a_table() {
         sim.write(&mut snapshot, &cfg());
         let osd = snapshot.osd.as_ref().unwrap();
         assert!(osd.motor_on && osd.on_ground && !osd.in_air);
-        fly(&mut sim, 1.3, &key(1.), &cfg());
+        fly(&mut sim, 1.45, &key(1.), &cfg());
         fly(&mut sim, 0.2, &key(0.), &cfg());
         let rise = sim.pos[2] - height;
         assert!(rise > 0.08 && sim.vel[2] > 0.);
         assert!(!sim.awaiting_manual_lift());
-        assert_eq!(sim.meteor_throttle(), Some(26));
+        assert_eq!(sim.meteor_throttle(), Some(29));
         assert_eq!(key(-1.).throttle, -1.);
-        sim.step(0.01, &key(-1.), &cfg());
+        fly(&mut sim, 0.2, &key(-1.), &cfg());
+        assert_eq!(sim.meteor_throttle(), Some(22));
+        fly(&mut sim, 0.65, &key(-1.), &cfg());
         assert_eq!(sim.meteor_throttle(), Some(0));
         let mut locked = sim.clone();
         locked.pos[2] = height;
@@ -521,7 +671,7 @@ fn manual_keyboard_can_lift_and_cut_on_the_floor_and_on_a_table() {
         assert_ne!(
             sim.phase(),
             Phase::Landed,
-            "cut in midair must finish the fall"
+            "minimum alone must not report touchdown"
         );
         fly(&mut sim, 2.5, &key(0.), &cfg());
         assert_eq!(sim.phase(), Phase::Landed);
@@ -551,6 +701,7 @@ fn slipping_off_a_bench_invalidates_support_before_disarm() {
     sim.step(0.01, &sticks(0., 0., -1., 0.), &cfg());
     assert_eq!(sim.phase(), Phase::Flying);
     assert_eq!(sim.ground_s, 0.);
+    fly(&mut sim, 1.25, &sticks(0., 0., -1., 0.), &cfg());
     fly(&mut sim, 2.5, &SimInput::neutral(), &cfg());
     assert_eq!(sim.phase(), Phase::Landed);
     assert_eq!(sim.pos[2], 0.);
@@ -716,12 +867,16 @@ fn every_gain_uses_the_whole_stick_travel() {
 }
 
 #[test]
-fn the_cut_works_during_a_meteor_landing_and_stays_cut() {
+fn full_down_ramps_to_a_locked_minimum_during_a_meteor_landing() {
     let mut sim = launch(SimProfile::MeteorElrs, false);
     sim.pos[2] = 8.;
     sim.command(Command::Land, &cfg());
     fly(&mut sim, 0.5, &SimInput::neutral(), &cfg());
-    fly(&mut sim, 0.4, &sticks(0., 0., -1., 0.), &cfg());
+    let level = sim.meteor_level;
+    fly(&mut sim, 0.2, &sticks(0., 0., -1., 0.), &cfg());
+    assert!((sim.meteor_level - (level - 0.07)).abs() < 1e-9);
+    fly(&mut sim, 1.3, &sticks(0., 0., -1., 0.), &cfg());
+    assert!(sim.meteor_locked);
     assert!(sim.sound_state()[0] < 0.01, "{:?}", sim.sound_state());
     // Asking to land again must not spin them up.
     sim.command(Command::Land, &cfg());

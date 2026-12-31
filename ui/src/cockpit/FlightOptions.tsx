@@ -37,11 +37,6 @@ export function Playground() {
         </div>
         <FlightOptions preview />
       </div>
-      {!sim.workshop && (
-        <span class="absolute top-2 right-2 bg-night/60 px-1.5 py-0.5 text-xs tight:hidden">
-          PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es
-        </span>
-      )}
     </div>
   )
 }
@@ -64,14 +59,14 @@ export function FlightOptions({
         value={sim.workshop ? 'room' : 'woods'}
         options={['woods', 'room']}
         onChange={(where) => ask('sim.workshop', { on: where === 'room' })}
-        class={cx('grid min-w-0 gap-2', !compact && 'grid-cols-2')}
+        class={cx('grid min-w-0 gap-2', compact ? 'tight:grid-cols-2' : 'grid-cols-2')}
         each={(_, here) =>
           cx(
             'cut cut-8 group flex min-w-0 items-end overflow-hidden bg-plate-2',
             compact
               ? observer != null
-                ? 'h-20 tight:h-12'
-                : 'h-22 tight:h-12'
+                ? 'h-16 tight:h-12'
+                : 'h-18 tight:h-12'
               : preview
                 ? 'h-24 compact:h-20 tight:h-15'
                 : 'h-33 compact:h-25',
@@ -92,11 +87,15 @@ export function FlightOptions({
             />
             <span class="relative flex w-full items-center gap-1 bg-linear-to-t from-night/95 via-night/60 to-transparent px-3 pt-5 pb-2 font-semibold tight:px-2">
               <span class="mr-auto min-w-0 truncate">{where === 'woods' ? 'El Encinar' : t('Taller')}</span>
-              {here && <Icon name="check" size={18} class={preview ? 'tight:hidden' : undefined} />}
+              {here && (
+                <Icon name="check" size={18} class={preview || compact ? 'tight:hidden' : undefined} />
+              )}
             </span>
           </>
         )}
       </Choices>
+      {/* The outdoor thumbnail is visible even when the workshop is selected. */}
+      <p class="text-paper-2 text-xs">El Encinar · {sim.woodsCredit}</p>
       {sim.attempt ? (
         <p class="text-amber text-sm">{t('Cambiar de escenario termina el intento.')}</p>
       ) : !compact && !preview ? (

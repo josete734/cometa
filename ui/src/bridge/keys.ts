@@ -37,10 +37,26 @@ function release() {
 
 export function startKeyboard() {
   const root = document.documentElement
+  const camera = new Set<string>()
   const onKey = (event: KeyboardEvent) => {
     const name = keyName(event)
     const pressed = event.type === 'keydown'
     root.classList.remove('pad')
+    // A button can disappear while held, briefly returning focus to body.
+    // Keep movement in the viewer, including repeats after it closes. A
+    // release for a key already reported before opening must still get out.
+    if (!pressed && camera.delete(name) && !down.has(name)) return
+    if (pressed && camera.has(name) && event.repeat) return
+    if (pressed && /^(Arrow|PageUp$|PageDown$|[WASD]$)/.test(name)) {
+      camera.delete(name)
+      const owner =
+        (event.target instanceof Element && event.target.closest('dialog')) ||
+        document.querySelector('dialog[data-map-camera][open]')
+      if (owner?.hasAttribute('data-map-camera') && (name.length > 1 || owner.hasAttribute('data-urban'))) {
+        camera.add(name)
+        return
+      }
+    }
     if (pressed) down.add(name)
     else down.delete(name)
     // While Cmd is held macOS never says that the other keys went up.

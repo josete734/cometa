@@ -13,27 +13,32 @@ import { Export } from './Export'
 import { useJson } from './json'
 import { Side } from './Side'
 import { Track } from './Track'
-import { CAUSES, type Data, type Film, type Review, seek } from './types'
+import { CAUSES, type Data, type Film, instant, type Review, seek } from './types'
 
 const step = (by: number) => ask('film.step', { by })
-
-/** The time as the pilot can also type it: tenths only when there are any. */
-export const instant = (seconds: number) => {
-  const tenths = Math.floor(seconds * 10 + 1e-6) % 10
-  return tenths ? `${clock(seconds)}${figure(0.5, 1).charAt(1)}${tenths}` : clock(seconds)
-}
 
 /** Space plays and the arrows step, unless what has the focus uses the key itself. */
 function useKeys() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]')) return
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector('dialog[open]')
+      )
+        return
       const at = event.target as HTMLElement
       if (event.code === 'Space') {
         if (at.closest('button, input:not([type=range]), select, summary, textarea, a')) return
         event.preventDefault()
         const film = slice('film').value
         if (film && !event.repeat) ask('film.play', { on: !film.playing })
+      } else if (event.key === ',' || event.key === '.') {
+        if (at.closest('input:not([type=range]), select, textarea')) return
+        event.preventDefault()
+        step(event.key === ',' ? -0.1 : 0.1)
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         if (at.closest('input, select, textarea')) return
         event.preventDefault()
@@ -52,6 +57,7 @@ function marks(data: Data): Moment[] {
     const key = `${event.kind}${Math.floor((event.from / (data.length || 1)) * 200)}`
     if (!seen.has(key))
       seen.set(key, {
+        id: key,
         at: event.from,
         to: event.to > event.from ? event.to : undefined,
         tone: CAUSES[event.kind].tone,
@@ -61,10 +67,9 @@ function marks(data: Data): Moment[] {
 }
 
 export function ReviewPage({ review }: { review: Extract<Review, { state: 'ready' }> }) {
-  const data = useJson<Data>(review.data)
+  const { value: data, failed, retry } = useJson<Data>(review.data)
   const film = useSlice('film')
   const [export_, setExport] = useState(false)
-  useKeys()
   return (
     <main class="flex min-w-0 flex-1 flex-col">
       <header class="flex min-h-22 shrink-0 items-center gap-4 px-8 compact:min-h-16 compact:gap-3 compact:px-5">
@@ -80,7 +85,15 @@ export function ReviewPage({ review }: { review: Extract<Review, { state: 'ready
           {t('Llevarse el vuelo')}
         </Button>
       </header>
-      {data && film ? (
+      {failed ? (
+        <div role="alert" class="flex flex-wrap items-center gap-3 px-8 py-4 compact:px-5">
+          <Icon name="triangle-alert" class="text-amber" />
+          {t('No se pudieron cargar los datos del vuelo.')}
+          <Button icon="rotate-ccw" data-flight-retry="" onClick={retry}>
+            {t('Reintentar')}
+          </Button>
+        </div>
+      ) : data && film ? (
         <Body data={data} film={film} />
       ) : (
         <p role="status" class="flex items-center gap-3 px-8 text-paper-2 compact:px-5">
@@ -113,6 +126,7 @@ function Title({ data }: { data: Data }) {
 }
 
 function Body({ data, film }: { data: Data; film: Film }) {
+  useKeys()
   const path = useMemo(() => data.rows.some((row) => row[6] != null), [data])
   const moments = useMemo(() => marks(data), [data])
   const trace = useMemo(
@@ -145,9 +159,10 @@ function Body({ data, film }: { data: Data; film: Film }) {
             )}
           </div>
         )}
-        <Readings film={film} video={video} path={path} />
-        <div class="flex shrink-0 items-center gap-4 px-8 compact:gap-2 compact:px-5 tight:flex-wrap">
+        <Readings data={data} film={film} video={video} path={path} />
+        <div class="flex shrink-0 flex-wrap items-center gap-4 px-8 compact:gap-2 compact:px-5">
           <Transport film={film} />
+          <Loop film={film} />
           <Timeline
             label={t('Momento del vuelo')}
             class="min-w-40 flex-1"
@@ -155,19 +170,23 @@ function Body({ data, film }: { data: Data; film: Film }) {
             length={film.length}
             at={film.at}
             moments={moments}
+            repeat={film.repeat}
             onSeek={seek}
           />
           <Select
             label={t('Velocidad de reproducción')}
-            class="w-24 shrink-0"
+            class="w-28 shrink-0"
             value={String(film.speed)}
             onChange={(x) => ask('film.speed', { x: Number(x) })}
-            options={[0.5, 1, 2, 4].map((x) => ({ value: String(x), label: `${figure(x, x < 1 ? 1 : 0)}×` }))}
+            options={[0.25, 0.5, 1, 2, 4].map((x) => ({
+              value: String(x),
+              label: `${figure(x, x === 0.25 ? 2 : x < 1 ? 1 : 0)}×`,
+            }))}
           />
         </div>
         <div class="flex min-h-68 flex-[9] gap-6 px-8 pt-3 pb-5 compact:min-h-60 compact:gap-4 compact:px-5 compact:pt-2 compact:pb-3 tight:flex-none tight:flex-col">
           <Charts data={data} film={film} />
-          <Side data={data} at={film.at} />
+          <Side data={data} at={film.at} repeat={film.repeat} />
         </div>
       </div>
     </div>
@@ -225,15 +244,16 @@ function Screen({ film, alone }: { film: Film; alone: boolean }) {
 }
 
 /** What was measured at this instant, and what is wrong with it. */
-function Readings({ film, video, path }: { film: Film; video: boolean; path: boolean }) {
+function Readings({ data, film, video, path }: { data: Data; film: Film; video: boolean; path: boolean }) {
   const r = film.reading
-  const values: [string, string, string][] = [
-    [t('Altura'), figure(r?.alt, 1), 'm'],
-    [t('Velocidad'), figure(r?.speed, 1), 'm/s'],
-    [t('Batería'), figure(r?.battery), '%'],
-    [t('Satélites'), figure(r?.sats), ''],
-    [t('Retraso'), figure(r?.age), 'ms'],
-  ]
+  // A decoded frame can carry values absent from the journal.
+  const values: [string, string, string][] = []
+  if (video || data.alt != null || data.altitudeRefs)
+    values.push([t('Altura'), figure(r?.alt, 1), data.altitudeRefs && r?.datum ? `m · ${r.datum}` : 'm'])
+  if (video || data.speed != null) values.push([t('Velocidad'), figure(r?.speed, 1), 'm/s'])
+  if (video || data.battery != null) values.push([t('Batería'), figure(r?.battery), '%'])
+  if (video || path || r?.sats != null) values.push([t('Satélites'), figure(r?.sats), ''])
+  values.push([t('Retraso'), figure(r?.age), 'ms'])
   const warning = film.warning && CAUSES[film.warning]
   const missing = !path
     ? t('Este vuelo no tiene posición GPS')
@@ -265,6 +285,77 @@ function Readings({ film, video, path }: { film: Film; video: boolean; path: boo
           <span class="text-paper-3">{missing}</span>
         )}
       </p>
+    </div>
+  )
+}
+
+function Loop({ film }: { film: Film }) {
+  const [a, setA] = useState<number | null>(null)
+  const repeat = film.repeat
+  useEffect(() => {
+    if (repeat) setA(null)
+  }, [repeat])
+  if (film.length < 1) return null
+  if (repeat)
+    return (
+      <div class="flex items-center gap-1 text-sm tabular-nums">
+        <Button kind="quiet" data-flight-start="" onClick={() => seek(repeat[0])}>
+          <span class="text-flare">
+            A {instant(repeat[0])} → B {instant(repeat[1])}
+          </span>
+        </Button>
+        <Button
+          icon="x"
+          label={t('Quitar la repetición')}
+          data-flight-unloop=""
+          onClick={() => ask('film.unloop')}
+        />
+      </div>
+    )
+  if (a == null)
+    return (
+      <Button
+        kind="quiet"
+        icon="repeat"
+        data-flight-a=""
+        disabled={film.length - film.at < 1 - 1e-9}
+        label={t('Marcar el inicio de la repetición')}
+        onClick={() => {
+          if (film.playing) ask('film.play', { on: false })
+          setA(film.at)
+        }}
+      >
+        A–B
+      </Button>
+    )
+  const ready = film.at - a >= 1 - 1e-9
+  return (
+    <div class="flex flex-wrap items-center gap-1 text-sm tabular-nums">
+      <span class="mr-1 text-flare">A {instant(a)}</span>
+      <Button
+        kind="quiet"
+        data-flight-back=""
+        label={t('Retroceder una décima')}
+        icon="chevron-left"
+        onClick={() => step(-0.1)}
+      />
+      <Button
+        kind="quiet"
+        data-flight-next=""
+        label={t('Avanzar una décima')}
+        icon="chevron-right"
+        onClick={() => step(0.1)}
+      />
+      <Button
+        kind="primary"
+        data-flight-b=""
+        disabled={!ready}
+        label={t('Marcar el final y repetir')}
+        onClick={() => ask('film.loop', { from: a, to: film.at })}
+      >
+        B · {ready ? t('Repetir') : t('Mínimo 1 s')}
+      </Button>
+      <Button kind="quiet" icon="x" label={t('Cancelar')} onClick={() => setA(null)} />
     </div>
   )
 }
@@ -315,14 +406,14 @@ function Transport({ film }: { film: Film }) {
             if (film.playing) ask('film.play', { on: false })
             setTyped(instant(film.at))
           }}
-          class="cut cut-8 flex h-11 w-38 items-baseline justify-center gap-1.5 pt-2 tabular-nums hover:bg-plate-2 compact:w-28"
+          class="cut cut-8 flex h-11 w-38 items-baseline justify-center gap-1.5 pt-2 tabular-nums hover:bg-plate-2 compact:w-36"
         >
           <span class="sr-only">{t('Ir a un instante')}</span>
-          <Num value={clock(film.at)} class="text-d1" />
+          <Num value={instant(film.at)} class="text-d1" />
           <span class="text-paper-3 text-sm">/ {clock(film.length)}</span>
         </button>
       ) : (
-        <span class="relative flex w-38 compact:w-28">
+        <span class="relative flex w-38 compact:w-36">
           <input
             type="text"
             aria-label={t('Ir a un instante')}

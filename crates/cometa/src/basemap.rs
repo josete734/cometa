@@ -11,11 +11,13 @@ use crate::map_studio::bundled;
 use crate::minimap::maps_revision;
 use cometa_core::atlas::dem::{self, DemStore};
 use cometa_core::atlas::packs::{self, Area, Pack, WORLD};
-use cometa_core::atlas::{self, cartography, Layer, Point, Sheet};
+use cometa_core::atlas::{self, cartography, surfaces, Layer, Point, Sheet};
 use cometa_core::demo::HOME;
+use cometa_core::demo_world;
 use cometa_core::sync::lock;
 use image::{ExtendedColorType, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,10 +66,23 @@ fn basemap(app: &mut CometaApp) -> Value {
     let photos = |kind: usize| {
         let deepest = files.photos[kind].iter().map(Photo::zoom).max();
         let areas = files.photos[kind].iter().map(Photo::area);
-        ground(areas, deepest, PHOTOS[kind].1[0].credit())
+        let credit = PHOTOS[kind].1[0].credit();
+        if PHOTOS[kind].0 == "aerial" {
+            let saved = files.photos[kind]
+                .iter()
+                .any(|p| matches!(p.from, Ink::Sheet(_)));
+            return ground(
+                areas,
+                deepest,
+                &with_saved(demo_world::PHOTO_CREDIT, saved, credit),
+            );
+        }
+        ground(areas, deepest, credit)
     };
     let streets = files.streets.iter().flat_map(|pack| &pack.selection.areas);
     let heights = files.heights.iter().map(|grid| grid.area);
+    let saved = files.heights.iter().any(|grid| grid.archive.is_some());
+    let relief = with_saved(demo_world::CREDIT, saved, dem::CREDIT);
     json!({
         "revision": revision,
         "streets": ground(
@@ -75,11 +90,20 @@ fn basemap(app: &mut CometaApp) -> Value {
             files.streets.iter().map(|pack| pack.selection.zoom).max(),
             packs::ATTRIBUTION,
         ),
-        "heights": ground(heights, Some(HEIGHT_ZOOM.1), dem::CREDIT),
+        "heights": ground(heights, Some(HEIGHT_ZOOM.1), &relief),
         "aerial": photos(0),
         "topo": photos(1),
         "forest": photos(2),
     })
+}
+
+/// El Encinar is always present. Its dates belong only to the bundled data.
+fn with_saved(included: &str, saved: bool, source: &str) -> String {
+    if saved {
+        format!("El Encinar ({included}) · {source}")
+    } else {
+        included.to_owned()
+    }
 }
 
 /// One layer for the page: its deepest zoom, the box around all of it in
@@ -102,6 +126,53 @@ fn scene() -> Area {
     // ±600 m on the ground, stretched as the projection does at this latitude.
     let side = 1200. / HOME[0].to_radians().cos();
     Area::from_view([x, y], side, side)
+}
+
+/// A one-off index for a local camera tour. Keep the individual sheets: the
+/// bounding box of two distant downloads includes all the empty space between.
+/// The UI never needs the filenames. No reading tiles on the application loop.
+pub(crate) fn flyby_coverage(app: &CometaApp) -> Value {
+    let files = app.basemap.files();
+    let bounds = |Area([w, s, e, n]): Area| {
+        let [south, west] = atlas::unproject([w, s]);
+        let [north, east] = atlas::unproject([e, n]);
+        [west, south, east, north]
+    };
+    let streets = |zoom| {
+        files
+            .streets
+            .iter()
+            .filter(|pack| pack.selection.zoom >= zoom)
+            .flat_map(|pack| pack.selection.areas.iter().copied())
+            .map(bounds)
+            .collect::<Vec<_>>()
+    };
+    json!({
+        "revision": files.revision,
+        "saver": app.settings.performance == cometa_core::settings::Performance::Saver,
+        "mode": if app.settings.mode == 1 { 1 } else { 2 },
+        "aerial": files.photos[0].iter().map(|p| bounds(p.area())).collect::<Vec<_>>(),
+        "canopy": files.photos[0].iter().filter(|p| p.zoom() >= 17)
+            .map(|p| bounds(p.area())).collect::<Vec<_>>(),
+        "surfaces": files.surfaces.iter().map(|s| bounds(s.area)).collect::<Vec<_>>(),
+        "relief": files.heights.iter().filter(|grid| grid.archive.is_some()).map(|grid| bounds(grid.area)).collect::<Vec<_>>(),
+        "example": bounds(scene()),
+        // A tour can be hundreds of kilometres away from the included scene.
+        // Keep its survey dates with the sheets they actually describe.
+        "origins": {
+            "bundled": files.photos[0].iter().enumerate()
+                .filter_map(|(i, p)| matches!(p.from, Ink::Bundled(_)).then_some(i))
+                .collect::<Vec<_>>(),
+            "examplePhoto": demo_world::PHOTO_CREDIT,
+            "exampleTerrain": demo_world::CREDIT,
+            "photo": Layer::Aerial.credit(),
+            "terrain": dem::CREDIT,
+            "surface": "PNOA-LiDAR · IGN / CNIG · CC BY 4.0 scne.es",
+        },
+        "streets": streets(12),
+        // Protomaps merges adjacent footprints below z15.
+        "buildings": streets(15),
+    })
 }
 
 /// A square picture of the ground, north up.
@@ -205,6 +276,33 @@ struct Files {
     streets: Vec<Pack>,
     heights: Vec<Heights>,
     photos: [Vec<Photo>; 3],
+    // Normalised heights are deliberately separate from the bare terrain.
+    // Only the two rehearsal sources and the rehearsal index can use them.
+    surfaces: Vec<surfaces::Entry>,
+    surface_cache: Mutex<SurfaceCache>,
+}
+
+#[derive(Default)]
+struct SurfaceCache {
+    grids: VecDeque<(usize, Arc<surfaces::Grid>)>,
+    roofs: VecDeque<(Tile, Vec<u8>)>,
+}
+
+// Charge a minimum for each open sheet, including tiny or sparse ones.
+fn grid_cost(entry: &surfaces::Entry) -> usize {
+    entry.cells.max(32 * 1024)
+}
+
+// Keep up to 8 MiB of decompressed heights between requests. A mosaic
+// of small sheets should fit in the same space as a few large sheets.
+fn cached_sheets<'a>(sheets: impl Iterator<Item = &'a surfaces::Entry>) -> usize {
+    let mut total = 0;
+    sheets
+        .take_while(|sheet| {
+            total += grid_cost(sheet);
+            total <= 4 * 1024 * 1024
+        })
+        .count()
 }
 
 impl Files {
@@ -229,6 +327,8 @@ impl Files {
         Self {
             revision: Some(revision),
             streets: packs::list(dir),
+            surfaces: surfaces::list(dir),
+            surface_cache: Mutex::default(),
             heights: heights
                 .chain([Heights::new(None, scene(), Source::Bundled)])
                 .collect(),
@@ -270,7 +370,7 @@ struct Open {
 }
 
 /// One square of the map.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Tile {
     z: u8,
     x: u32,
@@ -302,6 +402,115 @@ impl Tile {
     fn area(self) -> Area {
         let [west, north] = self.corner();
         Area([west, north - self.side(), west + self.side(), north])
+    }
+
+    fn survey_area(self) -> Area {
+        let area = self.area();
+        if self.z != 15 {
+            return area;
+        }
+        // The z15 vector tiles repeat 1/64 of the adjacent tile. Both
+        // copies of an outline need the same survey on either side.
+        let pad = self.side() / 64.;
+        let [w, s, e, n] = area.0;
+        Area([w - pad, s - pad, e + pad, n + pad])
+    }
+}
+
+impl Files {
+    // The projected square of a z15 tile can touch several saved areas.
+    // Prefer recent downloads in overlaps, and bound work even when someone
+    // has repeatedly saved almost the same area. Each revision has its own cache.
+    fn surveys(&self, tile: Tile) -> impl Iterator<Item = (usize, &surfaces::Entry)> {
+        let area = tile.survey_area();
+        // A mosaic of 250 m squares can cross more than 16 sheets. Budget
+        // the expanded samples (16 MiB) and charge even a tiny file for
+        // the cost of opening it. The compressed file size is not a bound.
+        let mut remaining = 8 * 1024 * 1024usize;
+        self.surfaces
+            .iter()
+            .enumerate()
+            .filter(move |(_, s)| s.area.overlaps(area))
+            .take_while(move |(_, s)| {
+                let Some(left) = remaining.checked_sub(grid_cost(s)) else {
+                    return false;
+                };
+                remaining = left;
+                true
+            })
+    }
+
+    fn near(&self, tile: Tile) -> Vec<Arc<surfaces::Grid>> {
+        let mut nearby = Vec::new();
+        for (index, entry) in self.surveys(tile) {
+            let mut cache = lock(&self.surface_cache);
+            let found = cache
+                .grids
+                .iter()
+                .position(|(id, _)| *id == index)
+                .and_then(|i| cache.grids.remove(i))
+                .map(|(_, grid)| grid);
+            let Some(grid) = found.or_else(|| entry.open().map(Arc::new)) else {
+                continue;
+            };
+            nearby.push(Arc::clone(&grid));
+            cache.grids.push_front((index, grid));
+            let keep = cached_sheets(cache.grids.iter().map(|(i, _)| &self.surfaces[*i]));
+            cache.grids.truncate(keep);
+        }
+        nearby
+    }
+
+    fn roofs(&self, tile: Tile, raw: Vec<u8>) -> Vec<u8> {
+        if self.surfaces.is_empty() {
+            return raw;
+        }
+        if let Some((_, roof)) = lock(&self.surface_cache)
+            .roofs
+            .iter()
+            .find(|(t, _)| *t == tile)
+        {
+            return roof.clone();
+        }
+        let grids = self.near(tile);
+        if grids.is_empty() {
+            return raw;
+        }
+        let Some(roof) = atlas::footprints::roofs(&raw, tile.x, tile.y, |xy| {
+            grids.iter().find_map(|s| s.building(xy))
+        }) else {
+            return raw;
+        };
+        // The second consumer usually arrives immediately after the first.
+        // Keep only small results so a large city cannot pin whole archives.
+        if roof.len() <= 1 << 20 {
+            let mut cache = lock(&self.surface_cache);
+            if !cache.roofs.iter().any(|(t, _)| *t == tile) {
+                cache.roofs.push_front((tile, roof.clone()));
+                cache.roofs.truncate(8);
+            }
+        }
+        roof
+    }
+
+    /// One byte per sample, north to south. A zero leaves the decorative
+    /// crown alone. There is deliberately no flight-height API for these.
+    fn crowns(&self, tile: Tile) -> Vec<u8> {
+        const SIDE: usize = 128;
+        let mut pixels = vec![0; SIDE * SIDE];
+        let grids = self.near(tile);
+        if !grids.is_empty() {
+            let step = tile.side() / SIDE as f64;
+            let [west, north] = tile.corner();
+            for (i, dst) in pixels.iter_mut().enumerate() {
+                let x = west + (i % SIDE) as f64 * step + step * 0.5;
+                let y = north - (i / SIDE) as f64 * step - step * 0.5;
+                if let Some(height) = grids.iter().find_map(|grid| grid.vegetation([x, y])) {
+                    *dst = (height * 10.).round().clamp(0., 250.) as u8;
+                }
+            }
+        }
+        pixels
     }
 }
 
@@ -346,13 +555,34 @@ impl Shelf {
             return Some(Loan::Bytes("application/geo+json", outline.into()));
         }
         let (layer, rest) = address.split_once('/')?;
-        let tile = Tile::read(rest.split_once('/')?.1)?;
+        let (revision, address) = rest.split_once('/')?;
+        let tile = Tile::read(address)?;
         let files = Arc::clone(&lock(&self.files));
         let (mime, body) = match layer {
-            "streets" => {
-                let deep = files.streets.iter().filter(|p| tile.z <= p.selection.zoom);
-                let found = deep.filter_map(|pack| pack.tile(tile.z, tile.x, tile.y));
-                ("application/x-protobuf", found.into_iter().next()?)
+            "streets" | "roofs" | "footprints" | "structures" => {
+                // Only the detailed layer has individual outlines. A new
+                // download must not mix two revisions in the camera index.
+                let footprints = matches!(layer, "footprints" | "structures");
+                if layer != "streets"
+                    && (tile.z != 15 || files.revision != Some(revision.parse().ok()?))
+                {
+                    return None;
+                }
+                let mut deep = files.streets.iter().filter(|p| tile.z <= p.selection.zoom);
+                let raw = deep.find_map(|pack| pack.tile(tile.z, tile.x, tile.y))?;
+                let raw = if matches!(layer, "roofs" | "structures") {
+                    files.roofs(tile, raw)
+                } else {
+                    raw
+                };
+                if footprints {
+                    ("application/json", atlas::footprints::decode(&raw)?)
+                } else {
+                    ("application/x-protobuf", raw)
+                }
+            }
+            "crowns" if tile.z == 17 && files.revision == Some(revision.parse().ok()?) => {
+                ("application/octet-stream", files.crowns(tile))
             }
             "heights" => ("image/png", heights(&files, tile)?),
             photo => {
@@ -626,6 +856,144 @@ mod tests {
         format!("{z}/{x}/{y}")
     }
 
+    /// Opt in with an empty scratch folder ending in flyby-test and the
+    /// coordinates of a public landmark, never a personal position.
+    #[test]
+    #[ignore = "explicit small network extract for an offline flyby"]
+    fn real_flyby_extract() {
+        use crate::offline::{self, Choice, Monitor, Part, Target};
+        let dir = PathBuf::from(std::env::var_os("COMETA_FLYBY_TEST").unwrap());
+        assert!(dir.ends_with("flyby-test") && dir.read_dir().unwrap().next().is_none());
+        let point: Point =
+            serde_json::from_str(&std::env::var("COMETA_LANDMARK").unwrap()).unwrap();
+        assert!(point[0].abs() < 85. && point[1].abs() < 180.);
+        // The extra service needs its own opt-in, also in the network test.
+        let surface = std::env::var("COMETA_FLYBY_LIDAR").as_deref() == Ok("1");
+        let choice = Choice {
+            detail: 2,
+            center: Some([point[1], point[0]]),
+            surface,
+            ..Choice::default()
+        };
+        let target = Target {
+            view: choice.centered_view(),
+            route: Vec::new(),
+        };
+        let mut parts = vec![Part::Streets, Part::Aerial, Part::Relief];
+        if surface {
+            assert!(choice.wants(Part::Surface));
+            parts.push(Part::Surface);
+        }
+        let results = offline::run(&parts, &choice, &target, &dir, &Monitor::default());
+        assert!(
+            results.iter().all(|(_, result)| result.is_ok()),
+            "{results:?}"
+        );
+        let revision = maps_revision();
+        let files = Files::read(&dir, revision);
+        let mut app = crate::app::interaction::isolated_app();
+        app.basemap = Shelf::new(dir.clone());
+        *lock(&app.basemap.files) = Arc::new(files);
+        let coverage = flyby_coverage(&app);
+        for layer in ["aerial", "streets", "buildings", "relief", "canopy"] {
+            let areas = coverage[layer].as_array().unwrap();
+            assert!(
+                areas.iter().any(|area| {
+                    let [w, s, e, n]: [f64; 4] = serde_json::from_value(area.clone()).unwrap();
+                    (w..=e).contains(&point[1]) && (s..=n).contains(&point[0])
+                }),
+                "{layer}"
+            );
+        }
+        let local = |layer: &str, zoom| {
+            app.basemap
+                .lend(&format!("{layer}/{revision}/{}", over(zoom, point)))
+        };
+        assert!(matches!(local("streets", 15), Some(Loan::Bytes(_, bytes)) if !bytes.is_empty()));
+        let Some(Loan::Bytes("application/json", body)) = local("footprints", 15) else {
+            panic!("missing local footprints");
+        };
+        let tile = serde_json::from_slice::<Value>(&body).unwrap();
+        assert!(tile["parts"].is_array() && tile["extent"].as_u64().unwrap() > 0);
+        assert_eq!(
+            coverage["surfaces"].as_array().unwrap().len(),
+            usize::from(surface)
+        );
+        let Some(Loan::Bytes("application/x-protobuf", roofs)) = local("roofs", 15) else {
+            panic!("missing local roof tile");
+        };
+        let Some(Loan::Bytes("application/json", model)) = local("structures", 15) else {
+            panic!("missing local roof index");
+        };
+        assert_eq!(
+            atlas::footprints::decode(&roofs).as_deref(),
+            Some(model.as_ref())
+        );
+        let enhanced = serde_json::from_slice::<Value>(&model).unwrap();
+        let original = tile["parts"].as_array().unwrap();
+        let updated = enhanced["parts"].as_array().unwrap();
+        assert_eq!(updated.len(), original.len());
+        for (old, new) in original.iter().zip(updated) {
+            for same in [0, 2, 3] {
+                assert!(old[same] == new[same]);
+            }
+            if old[1].is_number() || !surface {
+                assert_eq!(old[1], new[1]);
+            }
+        }
+        let Some(Loan::Bytes("application/octet-stream", crowns)) = local("crowns", 17) else {
+            panic!("missing vegetation samples");
+        };
+        assert_eq!(crowns.len(), 128 * 128);
+        assert!(crowns.iter().all(|&b| b <= if surface { 250 } else { 0 }));
+        assert!(local("footprints", 14).is_none());
+        let old = format!(
+            "footprints/{}/{}",
+            revision.wrapping_sub(1),
+            over(15, point)
+        );
+        assert!(app.basemap.lend(&old).is_none());
+        assert_eq!(picture(local("aerial", 18)).width(), PHOTO_PX);
+        assert_eq!(picture(local("heights", 12)).width(), HEIGHT_PX);
+    }
+
+    #[test]
+    fn bundled_layers_only_credit_download_providers_when_present() {
+        let mut app = scenes().remove(0);
+        let bare = basemap(&mut app);
+        assert_eq!(bare["aerial"]["credit"], demo_world::PHOTO_CREDIT);
+        assert_eq!(bare["heights"]["credit"], demo_world::CREDIT);
+        let mut files = Files::read(Path::new("/nowhere"), maps_revision());
+        files.heights.push(Heights {
+            archive: Some(PathBuf::from("dem-test.pmtiles")),
+            area: scene(),
+            level: 0.,
+        });
+        files.photos[0].push(Photo {
+            name: "test".into(),
+            corner: [0., 0.],
+            span: 1000.,
+            width: 256,
+            from: Ink::Sheet(Box::new(Sheet::new(Layer::Aerial, HOME))),
+        });
+        app.basemap = shelf(files);
+        let mixed = basemap(&mut app);
+        let camera = flyby_coverage(&app);
+        assert_eq!(camera["origins"]["photo"], Layer::Aerial.credit());
+        assert_eq!(camera["origins"]["terrain"], dem::CREDIT);
+        let count = camera["aerial"].as_array().unwrap().len();
+        let bundled = camera["origins"]["bundled"].as_array().unwrap();
+        assert_eq!(bundled.len() + 1, count);
+        assert!(!bundled.contains(&json!(count - 1)));
+        for (layer, bundled, provider) in [
+            ("aerial", demo_world::PHOTO_CREDIT, Layer::Aerial.credit()),
+            ("heights", demo_world::CREDIT, dem::CREDIT),
+        ] {
+            let credit = mixed[layer]["credit"].as_str().unwrap();
+            assert!(credit.contains(bundled) && credit.contains(provider));
+        }
+    }
+
     #[test]
     fn only_whole_addresses_inside_the_world_are_tiles() {
         assert!(Tile::read("3/7/7").is_some());
@@ -643,6 +1011,75 @@ mod tests {
             assert!(shelf.lend(wrong).is_none(), "{wrong}");
         }
         assert!(shelf.lend("world").is_some());
+    }
+
+    #[test]
+    fn small_survey_sheets_share_the_budget_of_a_large_one() {
+        let mut files = Files::read(Path::new("/nowhere"), 4);
+        let tile = Tile::read("15/1/1").unwrap();
+        let [w, s, _, _] = tile.area().0;
+        for i in 0..25 {
+            let x = w + f64::from(i % 5) * 250.;
+            let y = s + f64::from(i / 5) * 250.;
+            files.surfaces.push(surfaces::Entry {
+                path: PathBuf::new(),
+                area: Area([x, y, x + 250., y + 250.]),
+                cells: 2 * 73 * 76,
+                bytes: 100,
+                date: None,
+            });
+        }
+        assert_eq!(files.surveys(tile).count(), 25);
+        assert_eq!(cached_sheets(files.surfaces.iter()), 25);
+        assert_eq!(files.surveys(Tile::read("15/4/1").unwrap()).count(), 0);
+        for s in &mut files.surfaces {
+            s.cells = 2 * 512 * 512;
+        }
+        assert_eq!(files.surveys(tile).last().unwrap().0, 15);
+        assert_eq!(cached_sheets(files.surfaces.iter()), 8);
+        let mut tiny = files.surfaces[0].clone();
+        tiny.cells = 2;
+        files.surfaces = vec![tiny; 1000];
+        assert_eq!(files.surveys(tile).count(), 256);
+        assert_eq!(cached_sheets(files.surfaces.iter()), 128);
+    }
+
+    #[test]
+    fn a_survey_just_across_a_seam_is_available_to_both_roof_tiles() {
+        let left = Tile::read("15/1/1").unwrap();
+        let right = Tile::read("15/2/1").unwrap();
+        let [w, s, _, _] = right.area().0;
+        let square = Area([w + 1., s + 1., w + 251., s + 251.]);
+        assert!(!left.area().overlaps(square));
+        assert!(left.survey_area().overlaps(square));
+        assert!(right.survey_area().overlaps(square));
+        let crown = Tile::read("17/1/1").unwrap();
+        assert_eq!(crown.area(), crown.survey_area());
+    }
+
+    #[test]
+    fn normalised_heights_are_bound_to_the_viewer_revision_and_never_terrain() {
+        let files = Files::read(Path::new("/nowhere"), 4);
+        let unchanged = vec![9, 10, 11];
+        let tile = Tile::read("15/0/0").unwrap();
+        assert_eq!(files.roofs(tile, unchanged.clone()), unchanged);
+        let shelf = shelf(files);
+        let Some(Loan::Bytes("application/octet-stream", empty)) = shelf.lend("crowns/4/17/0/0")
+        else {
+            panic!("no local canopy tile")
+        };
+        assert_eq!(empty.len(), 128 * 128);
+        assert!(empty.iter().all(|&sample| sample == 0));
+        for invalid in [
+            "crowns/3/17/0/0",
+            "crowns/4/16/0/0",
+            "crowns/x/17/0/0",
+            "structures/3/15/0/0",
+            "roofs/4/14/0/0",
+            "heights/4/17/0/0",
+        ] {
+            assert!(shelf.lend(invalid).is_none());
+        }
     }
 
     #[test]

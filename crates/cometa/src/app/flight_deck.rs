@@ -36,6 +36,9 @@ impl CometaApp {
     }
     /// The only way to a page: the map would cover any other.
     pub(super) fn show_tab(&mut self, tab: Tab) {
+        if tab != Tab::Pad {
+            self.pad_check = None;
+        }
         if tab == Tab::Connection {
             self.capture_devices.cancel_auto_open();
         }
@@ -45,6 +48,7 @@ impl CometaApp {
     }
     /// The only way out of all of them.
     pub(super) fn show_cockpit(&mut self) {
+        self.pad_check = None;
         self.map_studio.open = false;
         self.menu_open = false;
     }

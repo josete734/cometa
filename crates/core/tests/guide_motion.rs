@@ -11,7 +11,7 @@
 //! at 6.550 s and returned a Complete result. The largest observed overrun
 //! was 0.933 m in the 7 × 8 m area at 150 ms. Both are in the matrix below.
 use cometa_core::demo::demo_snapshot;
-use cometa_core::demo_guide::{preview, End, Guide, SearchArea, Task};
+use cometa_core::demo_guide::{preview, End, Guide, Orbit, SearchArea, Setup, Task};
 use cometa_core::demo_sim::{Sim, SimConfig, SimInput};
 use cometa_core::demo_world::World;
 use std::collections::VecDeque;
@@ -32,6 +32,8 @@ const CFG: SimConfig = SimConfig {
 // * Follow the preview within 1 m. For search that's one quarter of a
 //   4 m strip spacing. The scan centre must never leave the selected area;
 //   the simulator itself starts 2.5 m behind that centre.
+// * An orbit keeps that same 1 m from its circle, so that is also how far
+//   its radius may go from the one asked for, whatever the delay.
 // * Expect the first centimetre of motion within one simulated vertical
 //   response time constant (350 ms) after the input queue fills.
 // * During a response outage, only the increasing separation is expected:
@@ -58,30 +60,28 @@ fn cross_track([x, y]: Point, path: &[Point]) -> f64 {
 
 #[derive(Clone, Copy, Debug)]
 struct Case {
-    task: Task,
+    setup: Setup,
     lag_ms: u32,
     outage_ms: Option<u32>,
-    area: SearchArea,
 }
 
 fn run(case: Case) -> bool {
     let Case {
-        task,
+        setup: setup @ Setup { task, area, orbit },
         lag_ms,
         outage_ms,
-        area,
     } = case;
     let mut snapshot = demo_snapshot();
     let mut sim = Sim::with_world(&snapshot, World::bundled());
     sim.hover_at_home();
-    let mut guide = Guide::with_area(task, &sim, area);
+    let mut guide = Guide::with(setup, &sim);
     let mut queue = VecDeque::from(vec![SimInput::neutral(); (lag_ms / STEP_MS) as usize]);
     // Approach the first preview point directly from the clearing. Measure
     // distance to the whole polyline, including the turns between strips.
-    let mut path = if task == Task::Search {
-        area.strips().flatten().collect()
-    } else {
-        preview(task)
+    let mut path = match task {
+        Task::Search => area.strips().flatten().collect(),
+        Task::Orbit => orbit.quarters().concat(),
+        Task::Follow | Task::Watch => preview(task),
     };
     let [[left, bottom], _, [right, top], _] = area.corners();
     let first = guide.samples()[0];
@@ -153,6 +153,7 @@ fn run(case: Case) -> bool {
             Task::Follow => cross_track([p.e, p.n], &path),
             Task::Watch => p.e.hypot(p.n),
             Task::Search => cross_track(target, &path),
+            Task::Orbit => cross_track([p.e, p.n], &path),
         };
         nearest = nearest.min(sep);
         farthest = farthest.max(sep);
@@ -180,6 +181,7 @@ fn run(case: Case) -> bool {
             Task::Follow => sep >= 7. && (outage || sep < 9.5) && error <= 1.,
             Task::Watch => error < 0.5,
             Task::Search => error <= 1.,
+            Task::Orbit => error <= 1. && (sep - orbit.radius()).abs() <= 1.,
         };
         if out
             || !on_track
@@ -211,7 +213,12 @@ fn run(case: Case) -> bool {
         }
         None => {
             guide.end() == Some(End::Complete)
-                && (task != Task::Search || guide.coverage() == Some((area.rows(), area.rows())))
+                && guide.coverage()
+                    == match task {
+                        Task::Follow | Task::Watch => None,
+                        Task::Search => Some((area.rows(), area.rows())),
+                        Task::Orbit => Some((4, 4)),
+                    }
         }
     };
     let ok = expected_end
@@ -234,38 +241,55 @@ fn run(case: Case) -> bool {
 
 #[test]
 fn windy_scene_with_delayed_motion_and_reference_loss() {
-    // 3 lags × (2 nominal tasks + 2 losses + 24 rectangle sizes) = 84 cases.
+    // 3 lags × (2 nominal tasks + 2 losses + 24 rectangle sizes + 6 orbits) = 102 cases.
+    let of = |task| Setup {
+        task,
+        ..Setup::default()
+    };
+    let mut plans = vec![
+        (of(Task::Follow), None),
+        (of(Task::Watch), None),
+        (of(Task::Follow), Some(10_000)),
+        (of(Task::Follow), Some(24_000)),
+    ];
+    for width in 4..=9 {
+        for depth in (8..=20).step_by(4) {
+            let area = SearchArea::FULL.resized(f64::from(width), f64::from(depth));
+            plans.push((
+                Setup {
+                    area,
+                    ..of(Task::Search)
+                },
+                None,
+            ));
+        }
+    }
+    let [least, most] = Orbit::RADIUS;
+    for radius in least..=most {
+        for clockwise in [true, false] {
+            let orbit = Orbit::new(radius, clockwise);
+            plans.push((
+                Setup {
+                    orbit,
+                    ..of(Task::Orbit)
+                },
+                None,
+            ));
+        }
+    }
     let mut failures = Vec::new();
     for lag_ms in [0, 50, 150] {
-        for (task, outage_ms) in [
-            (Task::Follow, None),
-            (Task::Watch, None),
-            (Task::Follow, Some(10_000)),
-            (Task::Follow, Some(24_000)),
-        ] {
+        for &(setup, outage_ms) in &plans {
             let case = Case {
-                task,
+                setup,
                 lag_ms,
                 outage_ms,
-                area: SearchArea::FULL,
             };
             if !run(case) {
                 failures.push(case);
             }
         }
-        for width in 4..=9 {
-            for depth in (8..=20).step_by(4) {
-                let case = Case {
-                    task: Task::Search,
-                    lag_ms,
-                    outage_ms: None,
-                    area: SearchArea::FULL.resized(f64::from(width), f64::from(depth)),
-                };
-                if !run(case) {
-                    failures.push(case);
-                }
-            }
-        }
     }
+    assert_eq!(3 * plans.len(), 102);
     assert!(failures.is_empty(), "failed motion scenarios: {failures:?}");
 }

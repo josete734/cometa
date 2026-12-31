@@ -6,13 +6,20 @@ export const EDGE = [1.05, 0.53] as const
 /** Metres between the tufts of the tall grass. The short grass grows at 0.44 of that. */
 export const GRASS_STEP = 0.53
 
-/** The GLSL of El Encinar: a late afternoon over a holm oak wood. */
+const SITE = 'uniform int u_site;'
+
+/** One immutable field per context. Compile out the other landscapes'
+ *  materials and the coastal reflection pass on inland flights. */
+export function forSite([vertex, fragment]: readonly [string, string], site: number) {
+  const definition = `const int u_site = ${site};`
+  return [vertex.replace(SITE, definition), fragment.replace(SITE, definition)] as const
+}
 
 export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform int u_site;
+${SITE}
 `
 
 // Shared by the sky and everything that fades into it, so the horizon has no seam.
@@ -192,7 +199,7 @@ const SKY_VERT = `${HEAD}
 out vec2 ndc;
 void main() {
   ndc = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-  gl_Position = vec4(ndc, 0.0, 1.0);
+  gl_Position = vec4(ndc, 1.0, 1.0);
 }`
 
 const SKY_FRAG = `${HEAD}${AIR}${WEATHER}

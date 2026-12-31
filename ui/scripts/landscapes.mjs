@@ -106,7 +106,7 @@ window.draw=async function(data,sky,width,height,views) {
  }
  warm.sort((a,b)=>a-b)
  const samples=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA8,gl.SAMPLES))
- return {frames,costs,samples,frameCount:warm.length,median:warm.length?Math.round(warm[11]*10)/10:null,card:renderer.card,prepare:Math.round(ready-before)}
+ return {frames,costs,samples,frameCount:warm.length,median:warm.length?Math.round((warm[11]+warm[12])*5)/10:null,card:renderer.card,prepare:Math.round(ready-before)}
 }
 `
 // Use the planner and trajectories exported by the native binary, including

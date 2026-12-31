@@ -6,7 +6,7 @@ import { bark, canopy, crownSprays, grassAtlas, groundDetail, meadow, relief } f
 import { dot, FAR, groundHeight, NEAR, sortTrees, sunMatrix, terrainOffset, viewProjection } from './math'
 import { airframeSize, type Observation, observerCamera } from './observer'
 import type { Assets } from './scene'
-import { EDGE, GRASS_STEP, SHADERS } from './shaders'
+import { EDGE, forSite, GRASS_STEP, SHADERS } from './shaders'
 import { treeMesh } from './trees'
 import type { Pose } from './types'
 import { WALKER_VERTICES, walkerMesh } from './walker'
@@ -389,8 +389,9 @@ function createWoods(
 
 export function createRenderer(gl: Gl, assets: Assets) {
   const everywhere = everyTree(assets)
-  const sky = program(gl, SHADERS.sky)
-  const terrain = program(gl, SHADERS.terrain)
+  const site = { woods: 0, cobre: 1, alba: 2, salina: 3 }[assets.site]
+  const sky = program(gl, forSite(SHADERS.sky, site))
+  const terrain = program(gl, forSite(SHADERS.terrain, site))
   const tree = program(gl, SHADERS.tree)
   const shade = program(gl, SHADERS.shadow)
   const grass = program(gl, SHADERS.grass)
@@ -720,7 +721,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.uniform1f(p.at('u_time'), time + (pose.preflight ?? 0))
       gl.uniform1f(p.at('u_windTime'), time)
       gl.uniform1i(p.at('u_wind'), pose.wind ? 1 : 0)
-      gl.uniform1i(p.at('u_site'), ['woods', 'cobre', 'alba', 'salina'].indexOf(assets.site))
+      gl.uniform1i(p.at('u_site'), site)
       gl.uniform3fv(p.at('u_sun'), sun)
       gl.uniform3fv(p.at('u_eye'), pose.at)
       gl.uniformMatrix4fv(p.at('u_vp'), false, vp)
@@ -735,17 +736,6 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.uniform1i(p.at('u_bark'), 18)
       gl.uniform3fv(p.at('u_drone'), pose.drone)
     }
-    gl.disable(gl.DEPTH_TEST)
-    gl.disable(gl.CULL_FACE)
-    sunlit(sky)
-    gl.uniform1i(sky.at('u_dome'), 14)
-    gl.uniform3fv(sky.at('u_f'), pose.f)
-    gl.uniform3f(sky.at('u_r'), pose.r[0] * pose.tan, pose.r[1] * pose.tan, pose.r[2] * pose.tan)
-    const tall = pose.tan / aspect
-    gl.uniform3f(sky.at('u_u'), pose.u[0] * tall, pose.u[1] * tall, pose.u[2] * tall)
-    gl.bindVertexArray(empty)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-
     gl.enable(gl.DEPTH_TEST)
     const ground = (p: ReturnType<typeof program>) => {
       sunlit(p)
@@ -782,6 +772,19 @@ export function createRenderer(gl: Gl, assets: Assets) {
     })
     gl.disable(gl.POLYGON_OFFSET_FILL)
     gl.disable(gl.CULL_FACE)
+
+    // The sky triangle is at the far plane. Skip the cloud layers on
+    // samples already covered by terrain, including the edges with MSAA.
+    gl.depthFunc(gl.EQUAL)
+    sunlit(sky)
+    gl.uniform1i(sky.at('u_dome'), 14)
+    gl.uniform3fv(sky.at('u_f'), pose.f)
+    gl.uniform3f(sky.at('u_r'), pose.r[0] * pose.tan, pose.r[1] * pose.tan, pose.r[2] * pose.tan)
+    const tall = pose.tan / aspect
+    gl.uniform3f(sky.at('u_u'), pose.u[0] * tall, pose.u[1] * tall, pose.u[2] * tall)
+    gl.bindVertexArray(empty)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.depthFunc(gl.LESS)
 
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
     gl.colorMask(true, true, true, false)

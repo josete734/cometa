@@ -1,5 +1,5 @@
 import { postBinary, slice } from '../bridge/client'
-import { camera, governor, pictureSize, sameFrame, steady } from './math'
+import { camera, governor, pictureSize, rehearsalScale, sameFrame, skyView, steady } from './math'
 import { createRenderer, READBACK } from './renderer'
 import { load } from './scene'
 import type { Pose, Scene } from './types'
@@ -58,7 +58,8 @@ export interface Replay {
  * It borrows the canvas from the live world, which keeps its copies and its beat. The core never
  * hears of it: no report, picture or mark of a replay may pass for the flight behind it.
  */
-let guest: (Replay & { drawn: Pose | null; at: number }) | null = null
+let guest: (Replay & { drawn: Pose | null; at: number; scale: ReturnType<typeof rehearsalScale> }) | null =
+  null
 let frame = 0
 let unused = 0
 
@@ -261,7 +262,10 @@ function live(now: number, scene: Scene | null) {
   if (!received || received.site !== scene.site) return
   // Scene and pose travel on different schedules. If the readback request
   // wins the race, the very first recorded image must still be onboard.
-  const view = scene.readback && received.observer ? { ...received, observer: null } : received
+  const view = skyView(
+    scene.readback && received.observer ? { ...received, observer: null } : received,
+    scene.site,
+  )
   if (
     current &&
     (current.epoch !== view.epoch ||
@@ -377,12 +381,13 @@ function again(replay: NonNullable<typeof guest>, now: number, scene: Scene) {
   if (!box.clientWidth || !box.clientHeight) return
   if (replay.drawn && early(now, replay.at, scene.rest)) return
   try {
-    const view = replay.view(now)
+    const view = skyView(replay.view(now), scene.site)
+    const scale = replay.offline && scene.quality === 2 ? replay.scale(now, view.time, scene.rest) : factor
     const [width, height] = pictureSize(
       box.clientWidth,
       box.clientHeight,
       devicePixelRatio,
-      Math.min(scene.quality, 1) * factor,
+      Math.min(scene.quality, 1) * scale,
       scene.quality === 2,
     )
     if (sameFrame(replay.drawn, view) && canvas.width === width && canvas.height === height) return
@@ -455,7 +460,7 @@ function leave() {
 
 /** Shows a finished manoeuvre inside its box until the function it returns is called. */
 export function showReplay(replay: Replay) {
-  const mine = { ...replay, drawn: null, at: 0 }
+  const mine = { ...replay, drawn: null, at: 0, scale: rehearsalScale() }
   guest = mine
   // Each side hides the picture of the other until it draws its own.
   canvas.classList.add('invisible')

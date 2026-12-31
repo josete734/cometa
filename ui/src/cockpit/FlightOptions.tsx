@@ -1,10 +1,27 @@
 import { ask, useSlice } from '../bridge/client'
-import { Choices, Switch } from '../kit/controls'
+import { Choices, Segmented, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 
-import type { Site } from '../world/types'
+import type { Site, Sky } from '../world/types'
+
+export function SkyChoices({ value, onChange }: { value: Sky; onChange: (sky: Sky) => void }) {
+  return (
+    <Segmented<Sky>
+      class="text-sm *:px-2 tight:text-xs tight:*:px-1.5"
+      label={t('Visibilidad')}
+      value={value}
+      options={[
+        { value: 'day', label: t('Sol') },
+        { value: 'front', label: t('Nubes') },
+        { value: 'mist', label: t('Niebla') },
+        { value: 'rain', label: t('Lluvia') },
+      ]}
+      onChange={onChange}
+    />
+  )
+}
 
 /** Actual frames from the local camera, packaged for offline use. */
 const woods = new URL('../assets/encinar.jpg', import.meta.url).href

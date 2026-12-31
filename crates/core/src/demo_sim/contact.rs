@@ -95,7 +95,7 @@ impl Sim {
         let wind = self.wind();
         let air = (self.vel[0] - wind[0])
             .hypot(self.vel[1] - wind[1])
-            .hypot(self.vel[2]);
+            .hypot(self.vel[2] - self.updraft());
         let load = if self.crashed() {
             0.
         } else if self.profile.is_whoop() {
@@ -158,6 +158,57 @@ impl Sim {
         let closing = -dot(delta, self.vel) / distance.max(0.5);
         let pan = (cos * x - sin * y) / distance.hypot(2.);
         [distance, closing, pan]
+    }
+
+    /// Diffuse first return at the pad (delay in seconds, gain), plus the
+    /// fraction of the direct path masked by terrain. This is purely acoustic.
+    pub fn acoustics(&self) -> Option<[f64; 3]> {
+        use crate::demo_world::Landscape;
+        use std::sync::OnceLock;
+        let site = self.world.landscape();
+        if self.workshop || site == Landscape::Encinar {
+            return None;
+        }
+        // The pad and field never move. Keep the delay stable as the source
+        // moves so the echo doesn't chirp when a different cliff comes into view.
+        static RETURNS: [OnceLock<[f64; 2]>; 3] = [const { OnceLock::new() }; 3];
+        let &[seconds, gain] = RETURNS[site as usize - 1].get_or_init(|| {
+            let (mut sum, mut metres) = (0., 0.);
+            for i in 0..32 {
+                let (e, n) = (std::f64::consts::TAU * f64::from(i) / 32.).sin_cos();
+                // Look a few degrees up to avoid treating a level field as a wall.
+                let Some(t) = self.world.landscape_ray([0., 0., 1.65], [e, n, 0.085]) else {
+                    continue;
+                };
+                if t > 100. {
+                    continue;
+                }
+                let normal = self.world.normal(t * e, t * n);
+                let facing = (-e * normal[0] - n * normal[1]).max(0.);
+                let weight = facing * (1. - t / 110.);
+                sum += weight;
+                metres += t * weight;
+            }
+            if sum > 0. {
+                [2. * metres / (343. * sum), (sum / 32.).sqrt() * 0.22]
+            } else {
+                [0., 0.]
+            }
+        });
+        // Only queried at audio publication rate. Sample every two metres
+        // and soften the transition as the aircraft skims a ridge.
+        let [x, y, z] = self.pos;
+        let steps = (x.hypot(y) / 2.).ceil().min(512.) as usize;
+        let mut mask: f64 = 0.;
+        for i in 1..steps {
+            let k = i as f64 / steps as f64;
+            let gap = self.world.ground_h(k * x, k * y) - (1.65 + k * (z - 1.65));
+            mask = mask.max((gap / 2.).min(1.));
+            if mask == 1. {
+                break;
+            }
+        }
+        Some([seconds, gain, mask])
     }
 
     /// Radius used for both contact and the workshop floor plan.

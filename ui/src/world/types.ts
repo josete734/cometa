@@ -11,7 +11,10 @@ export type Vec = [number, number, number]
 
 export type Site = 'woods' | 'cobre' | 'alba' | 'salina'
 
+export type Sky = 'day' | 'front' | 'mist' | 'rain'
+
 export interface Pose extends Camera {
+  sky?: Sky
   site?: Site
   drone: Vec
   /** East, north, heading (clockwise from north) and steps taken. */
@@ -21,6 +24,8 @@ export interface Pose extends Camera {
   /** Visual phase of clouds, foliage and propellers before the first command. */
   preflight?: number
   wind?: boolean
+  /** Local wind in east, north and up metres per second. */
+  air?: Vec
   workshop?: boolean
   /** The camera on board is the one of a whoop: a fisheye. */
   whoop?: boolean

@@ -3,7 +3,17 @@ import { AIRFRAME_STRIDE, airframe } from './airframe'
 import { AIRFRAME } from './airframe-shaders'
 import { forest } from './forest'
 import { bark, canopy, crownSprays, grassAtlas, groundDetail, meadow, relief } from './materials'
-import { dot, FAR, groundHeight, NEAR, sortTrees, sunMatrix, terrainOffset, viewProjection } from './math'
+import {
+  dot,
+  FAR,
+  groundHeight,
+  NEAR,
+  sortTrees,
+  sunMatrix,
+  terrainOffset,
+  terrainTiles,
+  viewProjection,
+} from './math'
 import { airframeSize, type Observation, observerCamera } from './observer'
 import type { Assets } from './scene'
 import { EDGE, forSite, GRASS_STEP, SHADERS } from './shaders'
@@ -41,6 +51,7 @@ const CAMERAS = {
 /** Seconds of exposure. Longer than in real sunlight: it is what joins one picture to the next. */
 const SHUTTER = 1 / 160
 const GRASS_SIDE = 90
+const SITE_ID = { woods: 0, cobre: 1, alba: 2, salina: 3 }
 
 type Gl = WebGL2RenderingContext
 
@@ -58,6 +69,12 @@ function program(gl: Gl, [vertex, fragment]: readonly [string, string]) {
     return found.get(name) ?? null
   }
   return { use: () => gl.useProgram(made), at }
+}
+
+function atmosphere(gl: Gl, p: ReturnType<typeof program>, pose: Pose) {
+  gl.uniform1i(p.at('u_weather'), { day: 0, front: 1, mist: 2, rain: 3 }[pose.sky ?? 'day'])
+  gl.uniform3fv(p.at('u_viewOrigin'), pose.at)
+  gl.uniform1f(p.at('u_time'), (pose.time ?? 0) + (pose.preflight ?? 0))
 }
 
 function texture(gl: Gl, unit: number, filter: number) {
@@ -119,7 +136,7 @@ function contact(gl: Gl, p: ReturnType<typeof program>, pose: Pose, shot: Observ
  * never has to compile the shader, upload the geometry or draw a propeller. */
 function createAircraft(
   gl: Gl,
-  { sun, workshop: boxes }: Assets,
+  { sun, workshop: boxes, site: field }: Assets,
   light: Float32Array<ArrayBuffer>,
   focus: Float32Array<ArrayBuffer>,
 ) {
@@ -149,6 +166,8 @@ function createAircraft(
     models.set(whoop, model)
     gl.bindVertexArray(model.vao)
     surface.use()
+    atmosphere(gl, surface, view)
+    gl.uniform1i(surface.at('u_site'), SITE_ID[field])
     gl.uniformMatrix4fv(surface.at('u_vp'), false, vp)
     gl.uniformMatrix3fv(surface.at('u_body'), false, basis)
     gl.uniformMatrix4fv(surface.at('u_light'), false, workshop ? window : light)
@@ -389,7 +408,7 @@ function createWoods(
 
 export function createRenderer(gl: Gl, assets: Assets) {
   const everywhere = everyTree(assets)
-  const site = { woods: 0, cobre: 1, alba: 2, salina: 3 }[assets.site]
+  const site = SITE_ID[assets.site]
   const sky = program(gl, forSite(SHADERS.sky, site))
   const terrain = program(gl, forSite(SHADERS.terrain, site))
   const tree = program(gl, SHADERS.tree)
@@ -475,7 +494,11 @@ export function createRenderer(gl: Gl, assets: Assets) {
     buffer(gl, gl.ARRAY_BUFFER, align ? ring.verts.map(terrainOffset) : ring.verts)
     attribute(gl, 0, 2, 8, 0)
     buffer(gl, gl.ELEMENT_ARRAY_BUFFER, ring.indices)
-    return { vao, count: ring.indices.length, step: align ? grid.cell : ring.step }
+    const tiled = site && assets.rings.length === 1
+    const tiles = tiled ? terrainTiles(grid, -2 * (ring.verts[0] as number)) : null
+    const origins = tiled ? buffer(gl, gl.ARRAY_BUFFER, 0, gl.DYNAMIC_DRAW) : null
+    if (tiled) attribute(gl, 1, 2, 8, 0, 1)
+    return { vao, tiles, origins, count: ring.indices.length, step: align ? grid.cell : ring.step }
   })
 
   // Each mesh of each kind has its own list of where its trees stand.
@@ -628,7 +651,12 @@ export function createRenderer(gl: Gl, assets: Assets) {
       [r, u, f].flatMap((axis) => [dot(last.r, axis), dot(last.u, axis), dot(last.f, axis)]),
     )
     // Indoors the light comes from the windows, and none of them shows the sun.
-    gl.uniform3f(lens.at('u_sun'), dot(sun, r), dot(sun, u), pose.workshop ? 0 : dot(sun, f))
+    gl.uniform3f(
+      lens.at('u_sun'),
+      dot(sun, r),
+      dot(sun, u),
+      pose.workshop || pose.sky === 'front' || pose.sky === 'rain' ? 0 : dot(sun, f),
+    )
     taken = pose
   }
 
@@ -651,11 +679,12 @@ export function createRenderer(gl: Gl, assets: Assets) {
         : 0
     const agl = z - groundHeight(grid, x, y)
     const shade = cover * Math.max(0, Math.min(1, (8 - agl) / 4))
-    const target = 1.02 + 0.41 * shade - 0.24 * Math.max(0, pose.f[2])
+    const target = (pose.sky === 'front' ? 1.17 : 1.02) + 0.41 * shade - 0.24 * Math.max(0, pose.f[2])
     const elapsed = (pose.time ?? 0) - (previous?.time ?? 0)
     if (
       !previous ||
       pose.epoch !== previous.epoch ||
+      pose.sky !== previous.sky ||
       pose.workshop !== previous.workshop ||
       !!pose.observer !== !!previous.observer ||
       elapsed < 0
@@ -668,6 +697,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
     return agl
   }
 
+  let rain: ReturnType<typeof program> | undefined
   let room: ReturnType<typeof createWorkshop> | undefined
   let aircraft: ReturnType<typeof createAircraft> | undefined
   const observe = observerCamera(grid, assets.workshop)
@@ -699,6 +729,32 @@ export function createRenderer(gl: Gl, assets: Assets) {
       aircraft ??= createAircraft(gl, assets, light, focus)
       aircraft(shot, vp, exposure)
     }
+    if (pose.sky === 'rain' && site && !pose.workshop) {
+      rain ??= program(gl, SHADERS.rain)
+      rain.use()
+      atmosphere(gl, rain, pose)
+      gl.uniformMatrix4fv(rain.at('u_vp'), false, vp)
+      gl.uniform1i(rain.at('u_wind'), pose.wind ? 1 : 0)
+      gl.uniform3fv(rain.at('u_air'), pose.air ?? (pose.wind ? [2.82, 1.03, 0] : [0, 0, 0]))
+      gl.uniform1f(rain.at('u_pixel'), (2 * pose.tan) / width)
+      const dt = (pose.time ?? 0) - (taken?.time ?? 0)
+      const last = taken
+      const velocity =
+        last && last.epoch === pose.epoch && dt > 0 && dt < 0.15 && !!last.observer === !!pose.observer
+          ? pose.at.map((x, i) => Math.min(20, Math.max(-20, (x - (last.at[i] ?? x)) / dt)))
+          : [0, 0, 0]
+      gl.uniform3fv(rain.at('u_velocity'), velocity)
+      gl.bindVertexArray(empty)
+      gl.enable(gl.DEPTH_TEST)
+      gl.disable(gl.CULL_FACE)
+      gl.depthMask(false)
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 12500)
+      gl.disable(gl.BLEND)
+      gl.depthMask(true)
+      gl.bindVertexArray(null)
+    }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
@@ -718,7 +774,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
     const sunlit = (p: ReturnType<typeof program>) => {
       p.use()
       gl.uniform1f(p.at('u_exposure'), exposure)
-      gl.uniform1f(p.at('u_time'), time + (pose.preflight ?? 0))
+      atmosphere(gl, p, pose)
       gl.uniform1f(p.at('u_windTime'), time)
       gl.uniform1i(p.at('u_wind'), pose.wind ? 1 : 0)
       gl.uniform1i(p.at('u_site'), site)
@@ -758,6 +814,14 @@ export function createRenderer(gl: Gl, assets: Assets) {
     gl.uniform3f(terrain.at('u_walker'), hike?.[0] ?? 0, hike?.[1] ?? 0, hike ? 1 : 0)
     gl.enable(gl.CULL_FACE)
     rings.forEach((ring, i) => {
+      if (ring.tiles) {
+        const centres = ring.tiles(vp, pose.at)
+        gl.bindVertexArray(ring.vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER, ring.origins)
+        gl.bufferData(gl.ARRAY_BUFFER, centres, gl.DYNAMIC_DRAW)
+        gl.drawElementsInstanced(gl.TRIANGLES, ring.count, gl.UNSIGNED_INT, 0, centres.length / 2)
+        return
+      }
       // The outer rings yield to the inner ones where they overlap.
       if (i) gl.enable(gl.POLYGON_OFFSET_FILL)
       gl.polygonOffset(i, 1.5 * i)

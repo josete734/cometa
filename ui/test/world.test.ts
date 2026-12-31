@@ -8,10 +8,13 @@ import {
   groundHeight,
   pictureSize,
   project,
+  rehearsalScale,
   sameFrame,
+  skyView,
   sortTrees,
   steady,
   terrainOffset,
+  terrainTiles,
   viewProjection,
 } from '../src/world/math'
 import { aircraftBasis, airframeSize, observerCamera } from '../src/world/observer'
@@ -31,6 +34,27 @@ const pose = (at: Vec, f: Vec = [0, 1, 0]): Pose => ({
 })
 
 describe('the camera of the scene', () => {
+  it('retains shared peaks, culls behind the lens and follows the camera off a tile edge', () => {
+    const heights = new Float32Array(129 * 129)
+    heights[64 * 129 + 64] = 100
+    const select = terrainTiles({ nx: 129, ny: 129, west: -128, south: -128, cell: 2, heights }, 128)
+    const seen = (p: Pose) => {
+      const tiles = select(viewProjection(p, 16 / 9), p.at)
+      const list = []
+      for (let k = 0; k < tiles.length; k += 2) list.push([tiles[k], tiles[k + 1]])
+      return list
+    }
+    const a = seen(pose([0, -48, 102]))
+    expect(a).toContainEqual([64, 64])
+    expect(a).toContainEqual([-64, 64])
+    expect(a).not.toContainEqual([-64, -192])
+    expect(a).not.toContainEqual([192, 64])
+    const b = seen(pose([880, 0, 3]))
+    expect(b).toContainEqual([832, 64])
+    expect(b).not.toContainEqual([-64, 64])
+    expect(new Set(b.map(String)).size).toBe(b.length)
+  })
+
   it('puts the points of the core where the core does, to the pixel', () => {
     for (const { pose: camera, point, x, y } of cases) {
       const [px, py] = project(camera as Parameters<typeof project>[0], point as Vec, 16 / 9) ?? [-1, -1]
@@ -52,6 +76,13 @@ describe('the camera of the scene', () => {
     expect(sameFrame(a, { ...b, time: 0.05 })).toBe(false)
     expect(sameFrame(a, { ...b, preflight: 0.1 })).toBe(false)
     expect(sameFrame(a, { ...b, wind: true })).toBe(false)
+    const grey = skyView(a, 'salina', 'front')
+    expect(sameFrame(a, grey)).toBe(false)
+    expect(sameFrame(grey, skyView(a, 'salina', 'mist'))).toBe(false)
+    expect(skyView(grey, 'salina')).toBe(grey)
+    expect(skyView(a, 'woods', 'mist')).toBe(a)
+    expect(skyView({ ...a, workshop: true }, 'alba', 'front').sky).toBeUndefined()
+    expect(a.sky).toBeUndefined()
     expect(sameFrame(a, { ...b, workshop: true })).toBe(false)
     expect(sameFrame(a, { ...b, walker: [1, 2, 0, 4] })).toBe(false)
     expect(sameFrame(a, { ...b, at: [0, 0.001, 1] })).toBe(false)
@@ -395,6 +426,25 @@ describe('the scene', () => {
     expect(pictureSize(3840, 2160, 1, 0.5, true)).toEqual([1920, 1080])
     expect(pictureSize(7680, 4320, 1, 0.5, true)).toEqual([1920, 1080])
     expect(pictureSize(0, 0, 2, 1)).toEqual([320, 180])
+  })
+
+  it('protects rehearsal cadence, resolves a hold in UHD once and resumes at its moving budget', () => {
+    const scale = rehearsalScale()
+    const rest = 1000 / 30
+    // The first timestamp starts the clock. Two full windows follow.
+    for (let i = 0; i <= 48; i++) expect(scale(i * rest, i / 30, rest)).toBe(1)
+    let moving = 1
+    for (let i = 1; i <= 24; i++) moving = scale(48 * rest + i * 50, 48 / 30 + i / 20, rest)
+    const stop = 48 * rest + 1200
+    const time = 48 / 30 + 1.2
+    expect(moving).toBeLessThan(1)
+    expect(scale(stop + 50, time, rest)).toBe(moving)
+    expect(scale(stop + 200, time, rest)).toBe(1)
+    expect(scale(stop + 2000, time, rest)).toBe(1)
+    expect(scale(stop + 2040, time + 0.04, rest)).toBe(moving)
+    expect(scale(stop + 2060, 0.2, rest)).toBe(moving)
+    expect(scale(stop + 9000, 0.25, rest)).toBe(moving)
+    expect(scale(stop + 9060, 0.3, 16)).toBe(1)
   })
 
   it('lowers the resolution of a slow computer and raises it back only after a while', () => {

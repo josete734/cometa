@@ -124,6 +124,7 @@ mod tests {
             drone: [x, 0.],
             target: [0.; 2],
             height: 2. + x,
+            air: [0.; 3],
             yaw: 0.,
         }
     }

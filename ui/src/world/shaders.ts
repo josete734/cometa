@@ -25,6 +25,8 @@ ${SITE}
 // Shared by the sky and everything that fades into it, so the horizon has no seam.
 export const AIR = `
 uniform vec3 u_sun;
+uniform vec3 u_viewOrigin;
+uniform int u_weather;
 uniform float u_exposure;
 uniform float u_time;
 // What a horizontal surface gets from the sky and from the sun.
@@ -46,16 +48,48 @@ vec3 scene(vec3 c) {
 // Fitted to the horizon of the photographed sky: the hills fade into it without a seam.
 vec3 haze(vec3 dir) {
   float towards = 0.5 + 0.5 * dot(normalize(dir.xy + 1e-5), normalize(u_sun.xy));
+  if (u_weather==3) return mix(vec3(0.21,0.272,0.34),vec3(0.51,0.605,0.696),towards*towards);
+  if (u_weather==1) return mix(vec3(0.28,0.37,0.46),vec3(0.73,0.77,0.80),towards*towards);
+  if (u_weather==2) return mix(vec3(0.66,0.72,0.79),vec3(1.,0.87,0.69),towards*towards);
   if (u_site==1) return mix(vec3(0.52,0.465,0.43),vec3(1.,0.674,0.40),towards*towards);
   if (u_site==2) return mix(vec3(0.39,0.58,0.795),vec3(0.84,0.92,1.02),towards*towards);
   if (u_site==3) return mix(vec3(0.38,0.54,0.63),vec3(1.,0.76,0.58),towards*towards);
   return scene(mix(vec3(0.588, 0.651, 0.694), vec3(0.851, 0.918, 0.957), towards * towards));
 }
+float vnoise(vec2 p);
+// Project a moving cloud field along the sunlight vector. Sky, ground,
+// foliage and the sea use one clock, including when a replay is paused.
+vec2 cloudUV(vec2 p) {
+  return (p-vec2(4.5,1.64)*u_time)*vec2(0.0056,0.0074)+vec2(3.21,4.2);
+}
+float overcast(vec2 p) {
+  return 0.62*vnoise(p)+0.26*vnoise(p*2.15+11.7)+0.12*vnoise(p*4.61-6.1);
+}
+float transmission(vec3 p) {
+  if(u_site==0)return 1.;
+  if(u_weather==3)return 0.055;
+  if(u_weather==2)return mix(0.42,0.97,smoothstep(0.,85.,p.z));
+  vec2 q=cloudUV(p.xy+u_sun.xy*((490.-p.z)/u_sun.z));
+  float cloud=overcast(q);
+  if(u_weather==1)return 1.-0.945*smoothstep(0.24,0.56,cloud);
+  return 1.-0.44*smoothstep(0.48,0.78,cloud);
+}
 vec3 fogged(vec3 col, vec3 from_eye) {
   float d = length(from_eye);
   float fog = (1.0 - exp(-d / 2100.0)) * (1.0 - 0.45 * clamp(from_eye.z / 160.0, 0.0, 1.0));
   if(u_site!=0) {
-    float mist=(u_site==2?0.00112:u_site==1?0.00134:0.00094)*exp(-max(from_eye.z,0.)*0.0013);
+    float mist=(u_site==2?0.00089:u_site==1?0.00113:0.00079)*exp(-max(from_eye.z,0.)*0.0013);
+    if(u_weather==1)mist+=0.00053;
+    if(u_weather==3)mist+=0.0043;
+    if(u_weather==2){
+      // Integrate an exponential layer along the sightline. Climbing
+      // clears the valley, looking back down still sees the trapped mist.
+      float k=clamp(from_eye.z/27.,-12.,12.);
+      float avg=abs(k)<0.001?1.-0.5*k:(1.-exp(-k))/k;
+      vec2 q=(u_viewOrigin.xy+0.58*from_eye.xy-vec2(1.37,0.5)*u_time)*0.024;
+      float hanging=0.61+0.72*vnoise(q)+0.23*vnoise(q*3.1);
+      mist+=0.020*hanging*exp(-u_viewOrigin.z/27.)*avg;
+    }
     fog=1.-exp(-d*mist);
     fog=mix(fog,1.,smoothstep(530.,810.,length(from_eye.xy)));
   }
@@ -260,9 +294,11 @@ vec3 soil(vec3 mosaic) {
 // take, and none on the mat or under the wheels.
 vec3 turf(vec2 en, float green, float road) {
   float clump = vnoise(en * 0.62);
-  if (u_site==1) return vec3(0.62,clump*0.71-0.72,smoothstep(2.4,3.0,length(en)));
+  if (u_site!=0) clump=0.44*clump+0.37*vnoise(en*0.27)+0.19*vnoise(en*1.72);
+  if (u_site==1) return vec3(0.81,clump*1.42-0.974,smoothstep(2.4,3.0,length(en)));
   if (u_site==3 && height(en)<-4.1) return vec3(0.);
   if (u_site==2 && height(en)>45.) return vec3(0.);
+  if(u_site!=0) return vec3(0.24+1.57*clump, 2.71*clump-1.11, smoothstep(2.31, 2.67, length(en)));
   return vec3(0.54 + 0.83 * clump, 1.5 * clump + 0.64 * (1.0 - smoothstep(0.53, 0.75, green)) - 0.92,
     smoothstep(2.31, 2.7, length(en)) * verge(road));
 }
@@ -273,7 +309,7 @@ float cover(vec3 turf, float luck) {
 // The tuft of a cell: where it stands and its dice. Then, how tall it is.
 vec4 tuft(vec2 cell, float pace) {
   vec2 dice = vec2(hash21(cell), hash21(cell + 17.0));
-  return vec4((cell + (dice - 0.5) * 0.76) * pace, dice);
+  return vec4((cell + (dice - 0.5) * (u_site==0?0.76:1.26)) * pace, dice);
 }
 float grown(vec2 cell, float pace, float dice, vec3 turf) {
   return pace * (0.24 + 0.40 * dice * dice) * turf.x * cover(turf, hash21(cell + 8.0));
@@ -283,10 +319,26 @@ const TERRAIN_VERT = `${HEAD}${GROUND}
 layout(location = 0) in vec2 a_xy;
 uniform mat4 u_vp;
 uniform vec2 u_origin;
+layout(location = 1) in vec2 a_tile;
 out vec3 v_world;
 out vec3 v_normal;
 void main() {
   vec2 en = u_origin + a_xy;
+  if(u_site!=0) en+=a_tile;
+  if (u_site!=0) {
+    // All vertices coincide with actual height samples, even at the horizon.
+    ivec2 last=textureSize(u_heights,0)-1;
+    ivec2 a=ivec2(round((en-u_grid.xy)/u_grid.z));
+    float z=texelFetch(u_heights,clamp(a,ivec2(0),last),0).r;
+    float east=texelFetch(u_heights,clamp(a+ivec2(1,0),ivec2(0),last),0).r;
+    float west=texelFetch(u_heights,clamp(a-ivec2(1,0),ivec2(0),last),0).r;
+    float north=texelFetch(u_heights,clamp(a+ivec2(0,1),ivec2(0),last),0).r;
+    float south=texelFetch(u_heights,clamp(a-ivec2(0,1),ivec2(0),last),0).r;
+    v_world=vec3(en,z);
+    v_normal=vec3((west-east)/(2.*u_grid.z),(south-north)/(2.*u_grid.z),1.);
+    gl_Position=u_vp*vec4(v_world,1.);
+    return;
+  }
   float d = max(u_grid.z, 0.5);
   float dx = (height(en + vec2(d, 0.0)) - height(en - vec2(d, 0.0))) / (2.0 * d);
   float dy = (height(en + vec2(0.0, d)) - height(en - vec2(0.0, d))) / (2.0 * d);
@@ -471,8 +523,20 @@ ${LAND}
   if(u_site!=0){
     vec3 fill=u_site==1?vec3(0.31,0.255,0.265):vec3(0.191,0.267,0.397);
     vec3 key=u_site==2?vec3(1.44,1.30,1.16):vec3(1.79,1.21,0.75);
-    float beam=rockMap.r*sun;
+    float beam=rockMap.r*sun*transmission(v_world);
+    if(u_weather==1)fill=vec3(0.28,0.348,0.435);
+    if(u_weather==2)fill=vec3(0.30,0.33,0.37);
+    if(u_weather==3)fill=vec3(0.34,0.413,0.50);
     light=(fill*(0.78+0.22*n.z)*(1.-0.51*shade)+key*beam)*(1.-0.94*contact);
+    if(u_weather==3){
+      float wet=(1.-frost)*smoothstep(2.35,3.0,home);
+      float pool=smoothstep(0.963,1.,slope.z)*smoothstep(0.49,0.69,0.57*vnoise(en*0.97)+0.43*vnoise(en*0.31)+0.18*dry);
+      vec3 mirror=reflect(ray/dist,normalize(mix(n,slope,0.79*pool)));
+      float gleam=pow(1.-clamp(dot(n,-ray/dist),0.,1.),3.);
+      albedo*=1.-wet*(0.29+0.14*pool);
+      float spec=(0.026+0.27*pool)*(0.18+0.82*gleam)*smoothstep(-0.02,0.21,mirror.z);
+      albedo+=wet*spec*(1.-shade*0.87)*vec3(0.51,0.61,0.69);
+    }
     light+=frost*beam*0.4*pow(max(0.,dot(normalize(u_sun-ray/dist),n)),30.);
   }
   light *= aircraftShadow(v_world, n, sun) * (1.0 - 0.42 * shaded) * (1.0 - 0.3 * hiker.y);
@@ -550,6 +614,10 @@ void main() {
   // No two trees are the same green, and in each the young sprays are paler and yellower.
   v_tone = (0.84 + 0.32 * fract(i_shape.w * 25.71))
     * mix(vec3(0.82, 0.86, 0.92), vec3(1.22, 1.14, 0.90), fract(float(spray) * 0.618));
+  if (u_site==2 && a_part.x>1.5){
+    float r=fract(i_shape.w*63.34);
+    v_tone*=mix(vec3(0.34,0.72,0.76),vec3(0.97,1.04,0.90),r);
+  }
   gl_Position = u_vp * vec4(v_world, 1.0);
 }`
 
@@ -620,7 +688,7 @@ void main() {
   vec3 eye = normalize(u_eye - v_world);
   vec4 made = surface(eye, coverage);
   float ndl = v_part < 0.5 ? max(dot(n, u_sun) + 0.27 * made.a, 0.0) : facing(n);
-  float sun = lit(v_world, 0.0024);
+  float sun = lit(v_world, 0.0024)*transmission(v_world);
   vec3 light = shine(n, ndl * sun, v_open);
   // Light through the leaves when looking towards the sun.
   if (v_part > 1.5) light += vec3(0.62, 0.66, 0.16) * pow(max(dot(-u_sun, eye), 0.0), 3.0) * sun * v_open;
@@ -691,7 +759,7 @@ void main() {
   vec2 lean = 2.0 * face.xy - 1.0;
   vec3 n = normalize(v_right * lean.x + v_up * lean.y + v_back * sqrt(max(0.05, 1.0 - dot(lean, lean))));
   // No shadow map out here: a crown shades its own far side.
-  float sun = facing(n) * smoothstep(-0.35, 0.45, dot(n, u_sun));
+  float sun = transmission(v_world) * facing(n) * smoothstep(-0.35, 0.45, dot(n, u_sun));
   color = vec4(screen(fogged(linear(tint.rgb / tint.a) * v_look.x * shine(n, sun, face.b), v_world - u_eye)),
     smoothstep(0.1, 0.55, tint.a) * v_look.y);
 }`
@@ -761,6 +829,10 @@ void main() {
     * smoothstep(0.06, 0.26, abs(dot(look.xy, vec2(-side.y, side.x))))
     * (kind == 2.0 ? 1.35 : 1.0);
   float wide = low ? min(1.55 * u_step, 4.5 * tall) : (1.5 + 0.7 * a) * tall;
+  if(u_site!=0){
+    wide*=low?1.18:0.91;
+    tall*=low?1.16:(0.51+0.65*hash21(seed+0.31));
+  }
   float apart = low ? 0.27 * u_step : 0.10 * tall;
   vec3 p = vec3(en + side * (q.x - 0.5) * wide + vec2(-side.y, side.x) * apart, z + tall * (q.y - 0.05));
   // Match the simulated WSW gusts. Local wind also bends the tallest stems.
@@ -783,9 +855,22 @@ void main() {
   v_soil = soil(ground) * vec3(1.13, 1.04, 0.80);
   if(u_site!=0) {
     vec2 uv=(vec2(0.5)+(en-u_grid.xy)/u_grid.z)/vec2(textureSize(u_ortho0,0));
-    float exposure=textureLod(u_ortho0,uv,0.).r;
-    v_light*=0.29+0.71*exposure;
-    v_soil*=u_site==1?vec3(0.65,0.46,0.39):vec3(0.75,0.75,0.91);
+    vec4 rock=textureLod(u_ortho0,uv,0.);
+    float exposure=rock.r;
+    v_light*=0.29+0.71*exposure*transmission(p);
+    float dry = 0.54*vnoise(en*0.47)+0.29*vnoise(en*0.071)+0.17*a;
+    v_soil=u_site==1 ? mix(vec3(0.10,0.049,0.013),vec3(0.55,0.335,0.112),dry):
+      mix(vec3(0.026,0.087,0.032),vec3(0.31,0.245,0.076),smoothstep(0.28,0.78,dry));
+    if(u_site==2) {
+      // Share the meadow's damp patches. Within them the tips are warmer
+      // than the roots, with occasional stalks whose seed heads have dried.
+      float patchiness=0.58*vnoise(en*0.051+rock.b)+0.42*vnoise(en*0.23+rock.b);
+      float straw=smoothstep(0.39,0.70,patchiness+0.08*rock.b+0.17*(dry-0.5));
+      v_soil=mix(vec3(0.036,0.106,0.031),vec3(0.25,0.204,0.079),straw);
+      v_soil*=mix(vec3(0.56,0.72,0.47),vec3(1.12,1.,0.87),q.y);
+      if(kind==2.)v_soil+=vec3(0.066,0.041,0.016)*q.y;
+    }
+    if(u_site==3)v_soil*=vec3(1.28,1.04,0.85);
   }
   gl_Position = u_vp * vec4(p, 1.0);
 }`
@@ -948,7 +1033,48 @@ void main() {
   color = vec4(c + (fract((seed.x + seed.y) * seed.z) - 0.5) * u_chip.w * (1.0 - 0.6 * grey), 1.0);
 }`
 
+// Drops travel through a repeating world-space volume. The tile wraps
+// beyond the fade radius. Velocity is relative to the moving camera during
+// the exposure. Occlusion uses the same depth buffer as the forest.
+const RAIN_VERT = `${HEAD}${AIR}
+uniform mat4 u_vp;
+uniform vec3 u_velocity;
+uniform vec3 u_air;
+uniform float u_pixel;
+uniform bool u_wind;
+out vec2 v_drop;
+flat out float v_strength;
+void main(){
+  float i=float(gl_InstanceID);
+  vec2 seed=vec2(mod(i,131.),floor(i/131.));
+  vec3 jitter=vec3(hash21(seed),hash21(seed+3.1),hash21(seed+9.7));
+  float fall=5.4+3.9*hash21(seed-5.4);
+  vec3 speed=vec3(u_wind?vec2(2.82,1.03):vec2(0.),-fall);
+  vec3 delta=mod(16.*jitter+speed*u_time-u_viewOrigin+8.,16.)-8.;
+  float d=length(delta);
+  // Use the measured flow for exposure. A fixed mean drift transports
+  // the volume between frames so a local gust cannot teleport the drops.
+  vec3 run=u_air-vec3(0.,0.,fall)-u_velocity;
+  vec3 across=cross(delta,run);
+  across/=max(length(across),0.0001);
+  float near=smoothstep(0.10,0.65,d);
+  float width=max(0.0014,d*u_pixel*0.88);
+  v_drop=vec2(float(gl_VertexID & 1),float(gl_VertexID >> 1))*2.-1.;
+  vec3 p=u_viewOrigin+delta+run*v_drop.y*0.009+across*v_drop.x*width;
+  v_strength=near*(1.-smoothstep(4.,7.9,d))*min(0.51,0.0017/width)*(0.47+0.52*jitter.z);
+  gl_Position=u_vp*vec4(p,1.);
+}`
+const RAIN_FRAG = `${HEAD}
+in vec2 v_drop;
+flat in float v_strength;
+out vec4 color;
+void main(){
+  float profile=(1.-v_drop.x*v_drop.x)*(1.-v_drop.y*v_drop.y);
+  color=vec4(0.84,0.93,1.,v_strength*profile);
+}`
+
 export const SHADERS = {
+  rain: [RAIN_VERT, RAIN_FRAG],
   sky: [SKY_VERT, SKY_FRAG],
   terrain: [TERRAIN_VERT, TERRAIN_FRAG],
   tree: [TREE_VERT, TREE_FRAG],

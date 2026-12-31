@@ -406,7 +406,11 @@ Para repetir un incidente, pulsa **F10** con el simulador activo y abre el [labo
 
 En **Cobre** puedes seguir el cauce seco entre paredes de arenisca. En **Alba** el valle se estrecha entre abetos y cumbres nevadas. En **Salina** puedes recorrer la costa y los islotes. Tocar el mar termina el intento. Los tres terrenos se generan localmente. Los retos puntuados conservan su circuito en El Encinar.
 
-En **F7 › Simulador**, elige **4K** para dibujar hasta 3840 × 2160 en pantallas compatibles con WebGL 2. La resolución se adapta al tamaño de la vista y al rendimiento. La imagen para grabación y análisis sigue a 960 × 540. Con **F10** puedes [ensayar una maniobra en 3D](autopilot.md#preparar-y-empezar).
+En **F7 › Simulador › Visibilidad**, prueba **Sol**, **Nubes**, **Niebla** o **Lluvia**. En la cámara WebGL 2 puedes subir sobre la niebla y mirar de nuevo al fondo del valle. Con lluvia, las gotas se inclinan con el aire y el movimiento de la cámara. La selección dura hasta cerrar la ventana y no modifica la adherencia ni el empuje.
+
+Activa **Viento** por separado. El aire se desvía al encontrar una ladera y puede subir, bajar o formar remolinos tras la cresta. Con el sonido de vuelo activo, escuchas desde la zona de despegue. Las paredes cercanas producen eco y el relieve atenúa los motores cuando se interponen las rocas. Son aproximaciones para practicar.
+
+En **F7 › Simulador**, elige **4K** para dibujar hasta 3840 × 2160 en pantallas compatibles con WebGL 2. La resolución se adapta al tamaño de la vista y al rendimiento. Al pausar un ensayo en 4K, la cámara recupera la resolución que permite la pantalla. La imagen para grabación y análisis sigue a 960 × 540. Con **F10** puedes [ensayar una maniobra en 3D](autopilot.md#preparar-y-empezar).
 
 En **El Encinar** arrancas con el Neo a tres metros sobre la H. Sigue las rodadas y suelta la palanca antes de la encina para calcular la frenada. **Esc** o la cruceta hacia arriba abren la pausa. Puedes empezar en tierra en la misma H, quitar el viento o silenciar **Hélices y aire**. Tras una pausa o un cambio de mando, suelta las teclas y centra las palancas. Si se desconecta el mando que usas, pulsa **Continuar** para retomar la partida.
 

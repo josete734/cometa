@@ -38,7 +38,7 @@ describe('the sound of the local aircraft', () => {
     }
   })
 
-  it('passes the listener with Doppler, softer high frequencies and room reflections only inside', () => {
+  it('passes the listener with Doppler, softer high frequencies and workshop reflections', () => {
     const near = mix(hover)
     const left = mix({ ...hover, distance: 12, closing: 6, pan: -1 })
     const right = mix({ ...hover, distance: 12, closing: -6, pan: 1 })
@@ -49,6 +49,19 @@ describe('the sound of the local aircraft', () => {
     expect(left.filter).toBeLessThan(near.filter)
     expect(near.room).toBe(0)
     expect(mix({ ...hover, inside: true }).room).toBeGreaterThan(0)
+  })
+
+  it('screens a hidden aircraft and keeps rain at the listener under the same mute', () => {
+    const open = mix({ ...hover, acoustics: [0.26, 0.12, 0], raining: true })
+    const behind = mix({ ...hover, acoustics: [0.26, 0.12, 1], raining: true })
+    expect(behind.delay).toBe(0.26)
+    expect(behind.room).toBe(0.12)
+    expect(behind.filter).toBeLessThan(open.filter)
+    expect(behind.volume).toBeLessThan(open.volume)
+    expect(behind.rain).toBe(open.rain)
+    expect(open.rain).toBeGreaterThan(0)
+    expect(mix({ ...hover, raining: true }).rain).toBe(0)
+    expect(mix({ ...hover, acoustics: [0, 0, 0], raining: true, volume: 0 }).rain).toBe(0)
   })
 
   it('puts the hovering Neo near its measured blade pass of 1128 Hz, with hiss while it turns', () => {

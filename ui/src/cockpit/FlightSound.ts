@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { setSlice, useSlice } from '../bridge/client'
+import { practiceSky } from '../world/math'
 
 /** These are synthetic inputs from the local flight model, never a microphone. */
 export interface Rotors {
@@ -15,6 +16,8 @@ export interface Rotors {
   shafts: [number, number, number, number] | null
   whoop: boolean
   inside: boolean
+  acoustics?: [number, number, number] | null
+  raining?: boolean
   volume: number
 }
 
@@ -37,10 +40,11 @@ export function mix(s: Rotors) {
   // Outdoors the far aircraft almost goes; the workshop keeps it closer.
   const floor = s.inside ? 0.12 : 0.05
   const spread = s.shafts ? [0.998, 0.999, 1.001, 1.002] : [0.985, 0.996, 1.004, 1.017]
+  const [delay, reflection, mask] = (!s.inside && s.acoustics) || [0, 0, 0]
   return {
     pitches: spread.map((factor, i) => (s.shafts?.[i] ?? shaft) * factor * doppler),
     pan: 0.72 * s.pan,
-    volume: s.volume * (floor + (1 - floor) * near),
+    volume: s.volume * (floor + (1 - floor) * near) * (1 - mask * 0.62),
     motors: rpm * (s.whoop ? 0.115 : 0.13),
     // Broadband propeller noise, and how far each rotor's pitch wanders in cents.
     hiss: 0.06 * rpm,
@@ -48,8 +52,10 @@ export function mix(s: Rotors) {
     // A small camera drone burbles in its own wash when the throttle is cut.
     wash: s.shafts || !rpm ? 0 : Math.min(1, Math.max(0, (0.42 - s.load) / 0.1)),
     air: 0.026 * rpm + 0.155 * s.air * s.air,
-    filter: 800 + 15200 * near,
-    room: s.inside ? 0.23 : 0,
+    filter: 520 + (280 + 15200 * near) * (1 - mask) ** 2,
+    room: s.inside ? 0.23 : reflection,
+    delay: delay || 0.031,
+    rain: s.raining && s.acoustics && !s.inside ? s.volume * 0.042 : 0,
   }
 }
 
@@ -68,9 +74,12 @@ export function rotorGraph(ctx: BaseAudioContext) {
   lowpass.connect(volume)
   const room = ctx.createGain()
   room.gain.value = 0
-  const bounce = ctx.createDelay(0.1)
+  const bounce = ctx.createDelay(0.6)
   bounce.delayTime.value = 0.031
-  lowpass.connect(bounce).connect(room).connect(volume)
+  const wall = ctx.createBiquadFilter()
+  wall.type = 'lowpass'
+  wall.frequency.value = 3400
+  lowpass.connect(bounce).connect(wall).connect(room).connect(volume)
   const bank = ctx.createGain()
   bank.gain.value = 0
   bank.connect(lowpass)
@@ -99,6 +108,23 @@ export function rotorGraph(ctx: BaseAudioContext) {
   rush.gain.value = 0
   air.connect(wind).connect(rush).connect(lowpass)
   air.start()
+  // Rain surrounds the listener at the pad. Neither the aircraft's pan nor
+  // its distance changes the bed. The same volume, alert duck and mute apply.
+  const rain = ctx.createGain()
+  rain.gain.value = 0
+  rain.connect(ctx.destination)
+  for (const [frequency, level] of [
+    [820, 0.85],
+    [5400, 0.52],
+  ] as const) {
+    const mist = ctx.createBiquadFilter()
+    mist.type = 'bandpass'
+    mist.frequency.value = frequency
+    mist.Q.value = 0.42
+    const strength = ctx.createGain()
+    strength.gain.value = level
+    air.connect(mist).connect(strength).connect(rain)
+  }
   // The hiss of the blades, flat above the harmonics, fluttering in the wash.
   const hiss = ctx.createGain()
   hiss.gain.value = 0
@@ -180,7 +206,10 @@ export function rotorGraph(ctx: BaseAudioContext) {
       for (const [i, rotor] of motors.entries()) {
         rotor.frequency.setTargetAtTime(pitches[i] ?? 0, now, power ? 0.021 : 0.12)
       }
+      if (!previous || previous.epoch !== s.epoch || previous.acoustics?.[0] !== s.acoustics?.[0])
+        bounce.delayTime.setValueAtTime(noisy.delay, now)
       room.gain.setTargetAtTime(echo, now, 0.028)
+      rain.gain.setTargetAtTime(noisy.rain, now, 0.06)
       lowpass.frequency.setTargetAtTime(filter, now, 0.045)
       rush.gain.setTargetAtTime(air, now, 0.04)
       wind.frequency.setTargetAtTime(270 + 610 * s.air, now, 0.045)
@@ -200,6 +229,7 @@ export function rotorGraph(ctx: BaseAudioContext) {
     /** `tau` is the time constant of the fade; four of them are silence. */
     quiet(tau = 0.008) {
       volume.gain.setTargetAtTime(0, ctx.currentTime, tau)
+      rain.gain.setTargetAtTime(0, ctx.currentTime, tau)
     },
   }
 }
@@ -208,6 +238,7 @@ export function rotorGraph(ctx: BaseAudioContext) {
  * never inherits its context. Autoplay may require a local user gesture. */
 export function FlightSound() {
   const state = useSlice('rotors')
+  const raining = practiceSky.value === 'rain'
   // The end of a flight fades out; a pause cuts at once.
   const paused = !!useSlice('practice')?.paused
   const output = useRef<ReturnType<typeof speaker> | null>(null)
@@ -220,8 +251,8 @@ export function FlightSound() {
         return
       }
     }
-    output.current?.apply(state, paused)
-  }, [state, paused])
+    output.current?.apply(state && raining ? { ...state, raining } : state, paused)
+  }, [state, paused, raining])
   useEffect(
     () => () => {
       output.current?.close()

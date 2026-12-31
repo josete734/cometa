@@ -21,6 +21,16 @@ const film = (samples: Footage['samples']): Footage => ({
 /** As the simulator records: ten times a second, and the end wherever it falls. */
 const orbit = film([...Array.from({ length: 162 }, (_, i) => i / 10), 16.13].map(truth))
 
+it('plays the measured local breeze back without overshooting or inventing samples', () => {
+  const take = film([
+    { ...truth(0), air: [3, 0, -0.5] },
+    { ...truth(1), air: [1, 4, 0.5] },
+  ])
+  expect(shot(take, 0.25).pose.air).toEqual([2.5, 1, -0.25])
+  expect(shot(take, 9).pose.air).toEqual([1, 4, 0.5])
+  expect(shot(orbit, 1).pose.air).toBeUndefined()
+})
+
 const apart = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 describe('the camera of a finished manoeuvre', () => {

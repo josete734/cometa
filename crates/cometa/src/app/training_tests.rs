@@ -1174,7 +1174,21 @@ fn preview_on_each_landscape_is_an_offline_flight_on_a_copy() {
         assert_eq!(view["chart"]["corners"].as_array().unwrap().len(), 4);
         for (_, id) in TASKS {
             ask(&mut app, "pilot.task", json!({"to":id}));
+            app.demo_wind[0] = false;
+            let calm = preview(&app, false).expect("calm camera");
+            assert_eq!(calm["complete"], true, "calm {site:?}/{id}");
+            assert!(calm["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| s["air"] == json!([0.0, 0.0, 0.0])));
+            app.demo_wind[0] = true;
             let film = preview(&app, false).expect("forecast camera");
+            assert!(film["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["air"][0].as_f64().unwrap() > 0.1));
             assert_eq!(film["site"], site.id());
             assert!(film["samples"].as_array().unwrap().len() > 40);
             assert_eq!(film["complete"], true, "{site:?}/{id}");
@@ -1211,6 +1225,7 @@ fn export_simulator_fields_for_autopilot() {
         std::fs::create_dir_all(&dir).unwrap();
         app.change_site(site);
         ask(&mut app, "pilot.task", json!({"to":task}));
+        app.demo_wind[0] = true;
         let fixtures = json!({"pilot":pilot(&mut app),"forecast":preview(&app,false).unwrap()});
         std::fs::write(
             dir.join("trial.json"),

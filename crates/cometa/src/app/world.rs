@@ -404,6 +404,7 @@ fn pose(app: &mut CometaApp) -> Value {
         // The glass in front of the lens: a whoop films through a fisheye.
         "whoop": pose.profile.is_whoop(),
         "wind": demo.sim.wind_enabled(),
+        "air": demo.sim.local_air(),
         // Together they are the clock the page plays the poses back with.
         "time": pose.time,
         "preflight": demo.preflight.as_secs_f64(),
@@ -446,7 +447,7 @@ fn rotors(app: &mut CometaApp) -> Value {
         "load": load, "air": air, "impact": impact, "material": material as u8,
         "contacts": d.sim.contact_count(), "epoch": d.epoch,
         "distance": distance, "closing": closing, "pan": pan, "shafts": d.sim.shaft_hz(),
-        "whoop": pose.profile.is_whoop(), "inside": pose.workshop,
+        "whoop": pose.profile.is_whoop(), "inside": pose.workshop, "acoustics": d.sim.acoustics(),
         "volume": app.settings.sound_volume * duck,
     })
 }

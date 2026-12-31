@@ -194,6 +194,7 @@ const SCREENS = [
   'ground,steam,unknown,mute,many&page=settings&at=pad',
   'linked,elrs&page=settings&at=pad',
   'sim,meteor&page=settings&at=practice',
+  'sim,meteor,alba&page=settings&at=practice',
   'ground,long&page=settings&at=practice',
   'ground,available&page=settings&at=system',
   'ground,installing&page=settings&at=system',

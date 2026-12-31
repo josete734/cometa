@@ -1,13 +1,14 @@
 import { useState } from 'preact/hooks'
 import { ask, useSlice } from '../bridge/client'
 import { Challenges } from '../cockpit/Challenges'
-import { FlightOptions, siteName } from '../cockpit/FlightOptions'
+import { FlightOptions, SkyChoices, siteName } from '../cockpit/FlightOptions'
 import { recordedLean } from '../cockpit/hover'
 import DRONES from '../connect/drones.json'
 import { Button, Choices, Segmented, Slider, Switch } from '../kit/controls'
 import { Row, Section } from '../kit/layout'
 import { cx, figure } from '../lib/format'
 import { t } from '../lib/t'
+import { practiceSky } from '../world/math'
 import { Split } from './parts'
 import type { SimSetup } from './types'
 
@@ -283,6 +284,21 @@ export default function Simulator() {
               />
             </Row>
           </>
+        )}
+        {sim.site && sim.site !== 'woods' && !sim.workshop && !sim.external && (
+          <Row
+            id="sky"
+            title={t('Visibilidad')}
+            detail={t('Cambia la luz y la distancia visible en la cámara 3D. El viento se ajusta aparte.')}
+            wide
+          >
+            <SkyChoices
+              value={practiceSky.value}
+              onChange={(to) => {
+                practiceSky.value = to
+              }}
+            />
+          </Row>
         )}
         <Row
           id="quality"

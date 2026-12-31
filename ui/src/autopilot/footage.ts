@@ -6,6 +6,7 @@ import type { Playhead } from './types'
 interface Take extends Pick<Pose, 'at' | 'f' | 'u' | 'drone' | 'walker'> {
   t: number
   agl?: number
+  air?: Vec
   /** What the manoeuvre was looking at. */
   mark: Vec
 }
@@ -68,6 +69,10 @@ export function shot({ samples, tan, wind }: Footage, at: number): { pose: Pose;
       walker: from &&
         to && [from[0] * l + to[0] * k, from[1] * l + to[1] * k, to[2], from[3] * l + to[3] * k],
       wind,
+      air:
+        a.air && b.air
+          ? [l * a.air[0] + k * b.air[0], l * a.air[1] + k * b.air[1], l * a.air[2] + k * b.air[2]]
+          : undefined,
       time: a.t + k * span,
       // No flight has it: the exposure and the blur of one never reach the other.
       epoch: -1,

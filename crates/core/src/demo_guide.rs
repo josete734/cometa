@@ -62,6 +62,8 @@ pub struct Sample {
     pub target: [f64; 2],
     /// Metres of the drone above the ground of the scene.
     pub height: f64,
+    /// Air velocity at the aircraft, in the same east/north/up frame.
+    pub air: [f64; 3],
     /// Degrees clockwise from north: where the nose points, not where it goes.
     pub yaw: f64,
 }
@@ -165,7 +167,7 @@ impl Guide {
             leans: Vec::with_capacity(MAX_SAMPLES),
         };
         if available(sim, &p) {
-            guide.observe(&p);
+            guide.observe(&p, sim.local_air());
         } else {
             guide.finish(End::Unavailable);
         }
@@ -352,7 +354,7 @@ impl Guide {
         Some(self.point(orbit.at(turned + WALK_SPEED / orbit.radius())))
     }
 
-    fn observe(&mut self, p: &Pose) {
+    fn observe(&mut self, p: &Pose, air: [f64; 3]) {
         let target = match self.task() {
             Task::Follow => self.path_point(LEAD + self.elapsed * WALK_SPEED),
             Task::Watch => self.point(trail(LEAD)),
@@ -367,6 +369,7 @@ impl Guide {
             drone: [p.e, p.n],
             target,
             height: p.up - p.ground,
+            air,
             yaw: p.yaw,
         };
         // At most ten archived samples per second, plus the latest observation.
@@ -407,7 +410,7 @@ impl Guide {
             return;
         }
         self.engaged = sim.engaged();
-        self.observe(p);
+        self.observe(p, sim.local_air());
     }
 
     /// Supply the input for one simulated frame only. Call before `Sim::step`

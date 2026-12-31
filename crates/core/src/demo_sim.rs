@@ -556,6 +556,60 @@ impl Pose {
     }
 }
 
+/// Filtered local disturbance in the simulator. The terrain term is an
+/// approximation for practice. It is not a forecast or a measurement.
+#[derive(Clone, Copy, Default)]
+struct WindShadow {
+    at: f64,
+    canopy: f64,
+    /// Fractions of the ambient horizontal speed, along, across and up.
+    terrain: [f64; 3],
+    /// What the assisted height controller has already cancelled, in m/s.
+    compensated: f64,
+}
+
+impl WindShadow {
+    fn relief(world: &World, [x, y, z]: [f64; 3], time: f64) -> [f64; 3] {
+        if world.landscape() == demo_world::Landscape::Encinar {
+            return [0.; 3];
+        }
+        let base = world.ground_h(x, y);
+        let agl = (z - base).max(0.);
+        if agl >= 80. {
+            return [0.; 3];
+        }
+        let (e, n) = DOWNWIND;
+        let sample = |d: f64, cross: f64| {
+            world.ground_h(x + d * e - cross * n, y + d * n + cross * e) - base
+        };
+        // Flow follows the larger slopes higher up. On a lee face use the
+        // highest angle of obstruction, not the sum of overlapping hills.
+        let mut slope = 0.;
+        let mut sideways = 0.;
+        let mut lee = 0.0_f64;
+        let mut crest = 0.;
+        for (d, weight) in [(4., 0.43), (12., 0.34), (30., 0.23)] {
+            let up = sample(-d, 0.);
+            let down = sample(d, 0.);
+            let gain = weight * (-agl / (1.7 * d)).exp();
+            slope += gain * ((down - up) / (2. * d)).clamp(-1., 1.);
+            sideways += gain * ((sample(0., d) - sample(0., -d)) / (2. * d)).clamp(-1., 1.);
+            crest += gain * (-(down + up) / (2. * d)).clamp(0., 1.);
+            lee = lee.max(smoothstep(0.01, 0.64, (up - agl) / d));
+        }
+        let taper = 1. - smoothstep(42., 80., agl);
+        let phase = time * 2.82 - 0.39 * x - 0.14 * y;
+        let eddy = lee * (0.62 * phase.sin() + 0.38 * (1.71 * phase + 0.46 * y).sin());
+        let cross = -0.36 * sideways * slope.max(0.) + 0.17 * eddy;
+        let up = 0.52 * slope * (1. - 0.42 * lee) + 0.13 * eddy;
+        [
+            taper * (0.23 * crest - 0.64 * lee - 0.14 * slope.max(0.)),
+            taper * cross,
+            taper * up.clamp(-0.38, 0.43) * smoothstep(0.05, 1.35, agl),
+        ]
+    }
+}
+
 #[derive(Clone)]
 pub struct Sim {
     base: Snapshot,
@@ -604,8 +658,7 @@ pub struct Sim {
     /// Extra wind of a rehearsal copy, in m/s along the mean wind.
     gust: f64,
     wind_estimate: Option<[f64; 2]>,
-    /// Time and fraction of the breeze screened by the local trees.
-    wind_shadow: Option<(f64, f64)>,
+    wind_shadow: Option<WindShadow>,
     /// Once the brakes settle, hold this point rather than integrating gusts.
     hold: Option<[f64; 2]>,
     /// `time` when the point was taken: the sway fades in from there.
@@ -835,6 +888,8 @@ impl Sim {
     /// The caller immediately restarts at home, discarding the old pose.
     pub fn set_landscape(&mut self, landscape: demo_world::Landscape) {
         self.world = landscape.world();
+        self.wind_shadow = None;
+        self.wind_estimate = None;
     }
 
     pub fn workshop(&self) -> bool {
@@ -1293,7 +1348,11 @@ impl Sim {
                 SimProfile::Assisted => unreachable!(),
             }
         };
-        let air = [self.vel[0] - wind[0], self.vel[1] - wind[1], self.vel[2]];
+        let air = [
+            self.vel[0] - wind[0],
+            self.vel[1] - wind[1],
+            self.vel[2] - self.updraft(),
+        ];
         let gaps = self.rotor_clearances(agl);
         self.motors
             .update_inflow(h, gaps, air, quat_rot(self.quat, [0., 0., 1.]));
@@ -1760,7 +1819,14 @@ impl Sim {
         let effort = vertical / up[2].max(0.65);
         self.vel[0] += (up[0] * effort - resistance[0]) * h;
         self.vel[1] += (up[1] * effort - resistance[1]) * h;
-        self.vel[2] += az * h;
+        // A gust can lift the craft before the assisted controller catches
+        // up. A steady updraft must not integrate into an endless climb.
+        let updraft = self.updraft();
+        let transient = self.wind_shadow.as_mut().map_or(0., |shadow| {
+            shadow.compensated += (updraft - shadow.compensated) * (1. - (-h / 0.55).exp());
+            updraft - shadow.compensated
+        });
+        self.vel[2] += (az + 0.58 * transient) * h;
         let load = (effort / G).powf(1.5)
             + 0.045 * speed
             + 0.10 * self.vel[2].max(0.0)
@@ -1858,7 +1924,7 @@ impl Sim {
         }
         let elapsed = self
             .wind_shadow
-            .map_or(f64::INFINITY, |(at, _)| self.time - at);
+            .map_or(f64::INFINITY, |shadow| self.time - shadow.at);
         if elapsed < 0.02 - 1e-9 {
             return;
         }
@@ -1890,11 +1956,15 @@ impl Sim {
                 * (1. - smoothstep(0., width, across));
             target = target.max(0.6 * shadow);
         }
-        let last = self.wind_shadow.map_or(target, |(_, value)| value);
-        self.wind_shadow = Some((
-            self.time,
-            last + (target - last) * (1. - (-elapsed / 0.12).exp()),
-        ));
+        let k = 1. - (-elapsed / 0.12).exp();
+        let last = self.wind_shadow.unwrap_or_default();
+        let field = WindShadow::relief(self.world, self.pos, self.time);
+        self.wind_shadow = Some(WindShadow {
+            at: self.time,
+            canopy: last.canopy + (target - last.canopy) * k,
+            terrain: std::array::from_fn(|i| last.terrain[i] + (field[i] - last.terrain[i]) * k),
+            compensated: last.compensated,
+        });
     }
 
     /// The breeze and, on top of it, the gust of a rehearsal.
@@ -1903,8 +1973,41 @@ impl Sim {
         [e + self.gust * DOWNWIND.0, n + self.gust * DOWNWIND.1]
     }
 
+    fn updraft(&self) -> f64 {
+        self.wind_shadow.map_or(0., |shadow| {
+            if shadow.terrain[2] == 0. || self.still_air() {
+                return 0.;
+            }
+            let [east, north] = self.free_breeze();
+            east.hypot(north) * shadow.terrain[2]
+        })
+    }
+
+    /// The actual local airflow at this step, in east, north, up m/s.
+    pub fn local_air(&self) -> [f64; 3] {
+        let [e, n] = self.wind();
+        [e, n, self.updraft()]
+    }
+
     /// The mean wind plus slow gusts, along and across it.
     fn breeze(&self) -> [f64; 2] {
+        let [east, north] = self.free_breeze();
+        let Some(shadow) = self.wind_shadow else {
+            return [east, north];
+        };
+        let [along, cross, _] = shadow.terrain;
+        if along == 0. && cross == 0. {
+            return [east, north];
+        }
+        let (e, n) = DOWNWIND;
+        let speed = east.hypot(north);
+        [
+            east + speed * (e * along - n * cross),
+            north + speed * (n * along + e * cross),
+        ]
+    }
+
+    fn free_breeze(&self) -> [f64; 2] {
         if self.still_air() {
             return [0.; 2];
         }
@@ -1916,7 +2019,7 @@ impl Sim {
         let (de, dn) = DOWNWIND;
         let scale = if self.profile.is_whoop() {
             let agl = (self.pos[2] - self.ground()).max(0.0);
-            let shelter = self.wind_shadow.map_or(0., |(_, value)| value);
+            let shelter = self.wind_shadow.map_or(0., |shadow| shadow.canopy);
             (0.10 + 0.90 * (1.0 - (-agl / 7.0).exp())) * (1. - shelter)
         } else {
             1.0

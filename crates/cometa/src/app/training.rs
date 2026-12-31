@@ -787,6 +787,7 @@ fn footage(app: &CometaApp, guide: &Guide) -> Option<Value> {
                 "t": s.t,
                 "at": view.pos,
                 "agl": s.height,
+                "air": s.air,
                 "f": view.f,
                 "u": view.u,
                 "drone": [e, n, floor + s.height],

@@ -416,7 +416,11 @@ To repeat a simulated incident, press **F10** in the simulator and open the [inc
 
 Follow the dry river bed between sandstone walls in **Cobre**. Fly up a valley of firs towards snowy peaks in **Alba**, or explore the rocky coast of **Salina**. Touching the sea ends the attempt. All three landscapes are generated locally. Scored challenges keep their original course in El Encinar.
 
-Choose **4K** under **F7 › Simulator** to render up to 3840 × 2160 with WebGL 2. Resolution adapts to the available display area and performance. Recording and analysis still use 960 × 540. Press **F10** to [rehearse a manoeuvre in 3D](../autopilot.md#prepare-and-start).
+In **F7 › Simulator**, change the visibility to compare sunshine, clouds, fog and rain. In the WebGL 2 camera, climb above the fog and look back into the valley. Raindrops slant with the air and camera motion. Your choice lasts until you close the window and leaves thrust and traction unchanged.
+
+Switch **Wind** on separately. Air can rise or fall over a slope and swirl in the lee of a ridge. With flight sound on, you listen from the launch pad. Nearby cliffs reflect the sound and intervening terrain muffles the motors. These are approximations for practice.
+
+Choose **4K** under **F7 › Simulator** to render up to 3840 × 2160 with WebGL 2. Resolution adapts to the available display area and performance. Pause a 4K rehearsal to restore the full detail your display allows. Recording and analysis still use 960 × 540. Press **F10** to [rehearse a manoeuvre in 3D](../autopilot.md#prepare-and-start).
 
 In **El Encinar** the Neo starts three metres above the H. Follow the tracks and ease off before the oak to judge the braking distance. Press **Esc** or up on the D-pad to pause. You can start on the ground on the same H, switch off the wind or mute **Propellers and air**. After pausing or changing controllers, release the keys and centre the sticks. If the active controller disconnects, choose **Continue** to resume.
 

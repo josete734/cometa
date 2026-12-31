@@ -7,6 +7,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Simulator**. Fly three original offline landscapes with local charts, terrain shadows and an adaptive 4K option. Rehearse a virtual Autopilot route in 3D before starting it.
 - **Simulador**. Vuela en tres escenarios originales sin conexión, con mapas locales, sombras del terreno y una opción de 4K adaptativo. Ensaya una ruta virtual de Autopilot en 3D antes de iniciarla.
 
+- **Weather and terrain**. Compare sun, clouds, fog and rain at the same instant in a rehearsal. Local slopes affect wind, gusts and rotor sound in the three new landscapes.
+- **Tiempo y relieve**. Compara sol, nubes, niebla y lluvia en el mismo instante del ensayo. Las laderas influyen en el viento, las rachas y el sonido de los motores en los tres escenarios nuevos.
+
 ## [2.3.2] — 2026-12-31
 
 ### Meteor practice, flight review and controller checks

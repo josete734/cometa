@@ -216,6 +216,42 @@ fn listener_stays_at_the_pad_and_hears_the_actual_motor_mix() {
 }
 
 #[test]
+fn hills_screen_the_rotors_without_moving_the_listeners_echo() {
+    let mut sim = launch(SimProfile::Assisted, false);
+    assert_eq!(sim.acoustics(), None);
+    let mut screened = 0;
+    let mut echoes = 0;
+    for site in demo_world::Landscape::NEW {
+        sim.set_landscape(site);
+        sim.pos = [0., 0., 3.];
+        let [time, gain, mask] = sim.acoustics().unwrap();
+        assert_eq!(mask, 0.);
+        assert!((0.0..0.6).contains(&time) && (0.0..0.23).contains(&gain));
+        if gain > 0. {
+            assert!(time > 0.07);
+            echoes += 1;
+        }
+        for i in 0..40 {
+            let (e, n) = (i as f64 * 0.157).sin_cos();
+            sim.pos = [
+                e * 320.,
+                n * 320.,
+                sim.world.ground_h(e * 320., n * 320.) + 5.,
+            ];
+            let [delay, level, obstruction] = sim.acoustics().unwrap();
+            assert_eq!((delay, level), (time, gain));
+            assert!((0.0..=1.0).contains(&obstruction));
+            if obstruction > 0.8 {
+                screened += 1;
+            }
+        }
+    }
+    assert!(screened > 0 && echoes > 0);
+    sim.reset_free_flight(true, true);
+    assert_eq!(sim.acoustics(), None);
+}
+
+#[test]
 fn workshop_lens_stays_below_ceiling_and_can_clear_the_table() {
     let mut sim = launch(SimProfile::Assisted, true);
     fly(&mut sim, 5., &sticks(0., 0., 1., 0.), &cfg());
@@ -729,6 +765,56 @@ fn close_to_a_bench_the_prop_disks_see_different_surfaces() {
     assert_eq!(sim.landing_surface(), 0.);
     let gap = sim.rotor_clearances(sim.pos[2])[0];
     assert!(gap[0] > 0.9 && (gap[1] - 0.01).abs() < 0.002);
+}
+
+#[test]
+fn hills_screen_the_breeze_and_deflect_it_without_drifting_above_the_ridge() {
+    for site in demo_world::Landscape::NEW {
+        let w = site.world();
+        let mut min = [0.0_f64; 3];
+        let mut max = [0.0_f64; 3];
+        for i in -28..=28 {
+            for j in -28..=28 {
+                let (x, y) = (i as f64 * 4., j as f64 * 4.);
+                let base = w.ground_h(x, y);
+                let local = |h| WindShadow::relief(w, [x, y, base + h], 1.2);
+                for (k, v) in local(2.5).into_iter().enumerate() {
+                    min[k] = min[k].min(v);
+                    max[k] = max[k].max(v);
+                    assert!(v.abs() <= 0.8);
+                }
+                assert_eq!(local(0.)[2], 0.);
+                assert_eq!(local(100.), [0.; 3]);
+            }
+        }
+        println!("{site:?}: wind fractions {min:?} to {max:?}");
+        assert!(min[0] < -0.1 && max[2] > 0.05 && min[2] < -0.05);
+    }
+}
+
+#[test]
+fn terrain_wind_replays_exactly_and_switching_it_off_clears_the_wake() {
+    let w = demo_world::Landscape::Cobre.world();
+    let mut sim = hovering(w, 27., 39., 5., 0.);
+    sim.set_wind(true);
+    sim.engaged = true;
+    sim.update_wind_shadow();
+    let air = sim.local_air();
+    assert!(air[2].abs() > 1e-6);
+    let mut replay = sim.clone();
+    for _ in 0..50 {
+        for s in [&mut sim, &mut replay] {
+            s.step(0.02, &SimInput::neutral(), &cfg());
+        }
+        assert_eq!(sim.pos, replay.pos);
+        assert_eq!(sim.local_air(), replay.local_air());
+    }
+    assert!(sim.airborne());
+    sim.set_wind(false);
+    assert_eq!(sim.local_air(), [0.; 3]);
+    assert!(sim.wind_shadow.is_none());
+    sim.set_gust(2.);
+    assert_eq!(sim.local_air(), [2. * DOWNWIND.0, 2. * DOWNWIND.1, 0.]);
 }
 
 #[test]

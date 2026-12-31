@@ -12335,6 +12335,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "site": "woods",
       "whoop": false,
       "wind": true,
+      "air": [
+        0,
+        0,
+        0
+      ],
       "time": 0,
       "preflight": 0,
       "epoch": 0,
@@ -12374,6 +12379,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "site": "woods",
       "whoop": false,
       "wind": true,
+      "air": [
+        0,
+        0,
+        0
+      ],
       "time": 0,
       "preflight": 0,
       "epoch": 0,
@@ -12413,6 +12423,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "site": "woods",
       "whoop": true,
       "wind": true,
+      "air": [
+        0,
+        0,
+        0
+      ],
       "time": 0,
       "preflight": 0,
       "epoch": 0,
@@ -12452,6 +12467,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "site": "woods",
       "whoop": false,
       "wind": false,
+      "air": [
+        0,
+        0,
+        0
+      ],
       "time": 0,
       "preflight": 0,
       "epoch": 0,
@@ -12839,6 +12859,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "whoop": true,
       "inside": false,
+      "acoustics": null,
       "volume": 0
     },
     {
@@ -12854,6 +12875,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "shafts": null,
       "whoop": false,
       "inside": false,
+      "acoustics": null,
       "volume": 0
     },
     {
@@ -12869,6 +12891,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "shafts": null,
       "whoop": false,
       "inside": true,
+      "acoustics": null,
       "volume": 0
     }
   ],

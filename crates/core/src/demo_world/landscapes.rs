@@ -141,6 +141,16 @@ fn field(site: Landscape, x: f64, y: f64) -> (f64, f64) {
     let [a, b, c, d, e, f, g] = folds;
     let band = 14. * c + 7. * d + 3.1 * e + 1.5 * f + 0.72 * g;
     let detail = 0.46 * e + 0.24 * f + 0.2 * g + 0.1 * d;
+    // Tilted seams cut through several layers. A lip forms where a resistant
+    // stratum caps softer rock. Preserve the flat launch pad and guided walk.
+    let seam = (0.66 * e + 0.34 * f + 0.24 * d).abs();
+    let cleft = 1. - smooth(0., 0.16, seam);
+    let broken = detail * 1.24 + 0.22 * g - 0.42 * cleft;
+    let ledge = |z: f64, depth: f64, step: f64| {
+        let q = (z + 1.5 * c + 0.52 * d + 0.31 * f) / step;
+        let t = q - q.floor();
+        z + depth * step * (smooth(0.35, 0.63, t) - t)
+    };
     let z = match site {
         Landscape::Cobre => {
             // A sinuous dry river with ledges eroded at three different depths.
@@ -159,12 +169,18 @@ fn field(site: Landscape, x: f64, y: f64) -> (f64, f64) {
             let towers = butte(-22., 106., 20., 46.)
                 + butte(14., 156., 26., 29.)
                 + butte(-69., -76., 19., 38.);
-            let benches = (walls + towers) * (0.58 + 0.20 * b + detail * 0.084)
-                + shelf(21., 18.) * (band * 0.57 + 3.1 * detail);
-            benches.max(0.)
-                + 0.03 * channel
-                + detail * 0.24
-                + smooth(148., 420., r) * (32. * a + 24. * b + band + 28.)
+            let benches = (walls + towers) * (0.61 + 0.18 * b)
+                + shelf(21., 18.) * (band * 0.39 + 2.8 * broken);
+            let joints = smooth(2., 23., benches);
+            let far = smooth(133., 390., r);
+            let mesa = smooth(-0.15, 0.08, a + 0.52 * b + 0.33 * c + 0.12 * broken);
+            let rock = benches.max(0.)
+                + 0.024 * channel
+                + detail * 0.21
+                + far * (10. + 44. * mesa + 12. * b + 0.51 * band);
+            let flutes = smooth(-0.35, 0.31, c + 0.7 * d + 0.33 * e) * 7. + broken * 3.4;
+            let stone = rock + joints * flutes;
+            ledge(ledge(stone, joints * 0.83, 11.7), joints * 0.49, 3.3)
         }
         Landscape::Alba => {
             // Hanging valley, two cirques and a broken snow ridge beyond them.
@@ -177,7 +193,13 @@ fn field(site: Landscape, x: f64, y: f64) -> (f64, f64) {
             let rock = shoulder * (0.78 + 0.35 * b)
                 + smooth(99., 388., r)
                     * (peaks * 0.52 + ridge * 66. + spur * 35. + band * 1.52 + detail * 9.);
-            rock + smooth(32., 115., r) * band * 0.41 + detail * 0.45
+            // The faces above the treeline break along diagonal gullies.
+            let high = smooth(33., 117., rock);
+            let ridgelets = (d + e * 0.38 + g * 0.15).abs();
+            let cut = (1. - smooth(0., 0.32, ridgelets)) * (0.64 + 0.36 * b);
+            rock + smooth(32., 115., r) * band * 0.41
+                + detail * 0.45
+                + high * (5.1 * broken - 10.3 * cut + 11. * c)
         }
         Landscape::Salina => {
             // Crescent bay, headlands and sea stacks. Preserve the submerged
@@ -185,25 +207,40 @@ fn field(site: Landscape, x: f64, y: f64) -> (f64, f64) {
             let beach = (x * 0.76 - y * 0.62) + 27. + 16. * (y * 0.028).sin() + band * 0.52;
             let cape = |cx: f64, cy: f64, w: f64, l: f64, h: f64| {
                 let along = (y - cy) / l;
-                let d = ((x - cx) / w + along * 0.37).hypot(along) + band * 0.022 + detail * 0.19;
-                let rock = (1. - smooth(-0.15, 1., d)) * (1.12 + 0.16 * b + 0.32 * along);
-                h * rock.powf(0.79) * (0.86 + detail * 0.41)
+                let side = (x - cx) / w + along * (0.52 + 0.29 * b);
+                let radius = side.abs().max(along.abs()) * 0.52 + side.hypot(along) * 0.48;
+                if radius > 1.85 {
+                    return 0.;
+                }
+                let radius = radius + band * 0.013 + 0.13 * broken;
+                // Low wave-cut platform, steep sea wall, then a leaning crown.
+                let rim = 1. - smooth(0.75, 1.30, radius);
+                let wall = 1. - smooth(0.55, 0.84, radius + 0.25 * seam);
+                let crown = 1. - smooth(0.27, 0.87, radius + 0.36 * side - 0.24 * along);
+                let lift = 0.29 * rim + 0.47 * wall + 0.32 * crown;
+                h * lift * (0.87 + 0.18 * along + 0.14 * side + 0.16 * b + 0.14 * broken)
             };
             let coast =
                 0.058 * beach + smooth(6., 21., beach) * 7. + smooth(-18., 13., beach) * 7. - 15.;
             let inland = smooth(19., 94., beach) * (16. + 14. * a + 16. * b + band * 0.78);
-            let islands = cape(-61., 68., 23., 38., 34.)
+            let islands = cape(-65., 70., 19., 34., 30.)
+                + cape(-79., 43., 7., 13., 19.)
+                + cape(-97., 131., 16., 21., 20.)
+                + cape(-129., 134., 12., 13., 22.)
+                + cape(-186., 161., 21., 44., 29.)
                 + cape(-94., 88., 19., 25., 27.)
-                + cape(-44., 51., 11., 16., 17.)
-                + cape(-39., 97., 11., 53., 22.)
-                + cape(-9., 175., 65., 82., 59.)
+                + cape(-45., 48., 10., 14., 19.)
+                + cape(-39., 97., 8., 40., 24.)
+                + cape(-5., 192., 59., 75., 47.)
                 + cape(-135., -31., 58., 48., 29.)
-                + cape(-311., 237., 129., 96., 71.);
-            coast.max(-23.)
+                + cape(-318., 259., 125., 87., 59.);
+            let h = coast.max(-23.)
                 + inland
                 + islands
                 + smooth(10., 86., r) * (band * 0.23 + detail * 2.7)
-                + detail * 0.53
+                + detail * 0.53;
+            let shore = smooth(2., 15., islands) * smooth(-9., -2., h);
+            ledge(h + shore * broken * 2.1, shore * 0.72, 4.8)
         }
         Landscape::Encinar => unreachable!(),
     };
@@ -321,6 +358,32 @@ fn generate(site: Landscape) -> World {
                 .push([255, 255, (128. + stone * 126.) as u8, (depth * 21.) as u8]);
         }
     }
+    // Weather isolated needles and fill tiny pits, without rounding off a
+    // continuous cliff or shifting a waterline. Use a snapshot per pass.
+    for _ in 0..2 {
+        let before = w.heights.clone();
+        for j in 1..SIDE - 1 {
+            for i in 1..SIDE - 1 {
+                let k = j * SIDE + i;
+                if (i.abs_diff(MID) < 17 && j.abs_diff(MID) < 17) || w.surface[k][3] != 0 {
+                    continue;
+                }
+                let mut rim = [
+                    before[k - 1],
+                    before[k + 1],
+                    before[k - SIDE],
+                    before[k + SIDE],
+                ];
+                rim.sort_unstable_by(f32::total_cmp);
+                let centre = before[k];
+                let median = 0.5 * (rim[1] + rim[2]);
+                let isolated = (centre - median).abs() - 0.45 * (rim[3] - rim[0]);
+                if isolated > 0.68 {
+                    w.heights[k] = centre + 0.57 * (median - centre);
+                }
+            }
+        }
+    }
     // Each peak includes the shared edges of the tile.
     for j in (0..SIDE - 1).step_by(TILE) {
         for i in (0..SIDE - 1).step_by(TILE) {
@@ -404,7 +467,7 @@ fn generate(site: Landscape) -> World {
                     1.05 + 1.62 * roll(4),
                     4.12,
                 ),
-                Landscape::Salina if h > -3. => (
+                Landscape::Salina if h > -3. && x * 0.76 - y * 0.62 > -45. => (
                     0.24 + 0.38 * cluster,
                     if roll(5) < 0.32 {
                         Kind::Pino

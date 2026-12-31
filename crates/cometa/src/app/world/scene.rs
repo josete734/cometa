@@ -90,23 +90,26 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
     let mut data = Arrays::default();
     let (nx, ny, cell, west, south, heights) = world.grid();
     let heights = data.floats(heights.iter().copied());
-    // Three rings of ground, finer near the drone: ±240 m, ±850 m and ±3.4 km.
-    let rings: Vec<_> = if world.landscape() == Landscape::Encinar {
-        [(160, 240.0, 0.0), (128, 850.0, 215.0), (96, 3400.0, 780.0)]
+    // El Encinar has three rings. Cliff faces use a single reusable 64×64
+    // patch at native grid spacing, instanced only inside the camera frustum.
+    let patches: &[(u32, f32, f32)] = if world.landscape() == Landscape::Encinar {
+        &[(160, 240.0, 0.0), (128, 850.0, 215.0), (96, 3400.0, 780.0)]
     } else {
-        [(192, 192., 0.), (192, 384., 180.), (192, 768., 356.)]
-    }
-    .into_iter()
-    .map(|(cells, half, hole): (u32, f32, f32)| {
-        let (verts, indices) = build_ring_mesh(cells, half, hole);
-        let verts: Vec<f32> = verts.into_iter().flatten().collect();
-        json!({
-            "step": 2.0 * half / cells as f32,
-            "verts": data.floats(verts.into_iter()),
-            "indices": data.ints(&indices),
+        &[(64, 32. * cell as f32, 0.)]
+    };
+    let rings: Vec<_> = patches
+        .iter()
+        .copied()
+        .map(|(cells, half, hole): (u32, f32, f32)| {
+            let (verts, indices) = build_ring_mesh(cells, half, hole);
+            let verts: Vec<f32> = verts.into_iter().flatten().collect();
+            json!({
+                "step": 2.0 * half / cells as f32,
+                "verts": data.floats(verts.into_iter()),
+                "indices": data.ints(&indices),
+            })
         })
-    })
-    .collect();
+        .collect();
     let trees: Vec<_> = [
         Kind::Encina,
         if world.landscape() == Landscape::Alba {
@@ -328,6 +331,11 @@ mod tests {
             assert_eq!(info["site"], site.id());
             assert_eq!(info["ortho"], serde_json::json!([]));
             assert_eq!(info["surface"]["len"], 769 * 769);
+            assert_eq!(info["rings"].as_array().unwrap().len(), 1);
+            let tile = &info["rings"][0];
+            assert_eq!(tile["step"], info["grid"]["cell"]);
+            assert_eq!(tile["verts"]["len"], 65 * 65 * 2);
+            assert_eq!(tile["indices"]["len"], 64 * 64 * 6);
             let Some(Loan::Bytes("image/jpeg", chart)) = request(&format!("{}/map.jpg", site.id()))
             else {
                 panic!()

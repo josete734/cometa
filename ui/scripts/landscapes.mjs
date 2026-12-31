@@ -1,5 +1,5 @@
 // Offline image test. Export the three .bin files with export_simulator_fields first.
-// COMETA_SCENE_EXPORT=/path/to/fields node scripts/landscapes.mjs [width] [--planner | --planner-only]
+// COMETA_SCENE_EXPORT=/path/to/fields node scripts/landscapes.mjs [width] [--planner | --planner-only] [--weather]
 
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { build, createServer } from 'vite'
 import { openChrome, sleep } from './chrome.mjs'
 
 const root = resolve(process.env.COMETA_SCENE_EXPORT)
+const weather = process.argv.includes('--weather')
 const width = Number(process.argv[2] ?? 1280)
 const height = Math.round((width * 9) / 16)
 const sky = readFileSync('src/assets/sky.webp').toString('base64')
@@ -16,6 +17,24 @@ import { createRenderer } from '/src/world/renderer.ts'
 import { unpack } from '/src/world/scene.ts'
 import { showReplay } from '/src/world/host.ts'
 import { setLive, reports } from 'fake-bridge'
+import { rotorGraph } from '/src/cockpit/FlightSound.ts'
+// Render the actual Web Audio graph to memory. Muting must cut the weather
+// bus as well as both motors and the delayed return, on both channels.
+window.listen=async function(){
+  const ctx=new OfflineAudioContext(2,48000,48000)
+  const audio=rotorGraph(ctx)
+  audio.update({load:0.66,air:0.8,impact:0,material:0,contacts:0,epoch:1,distance:11,
+    closing:5,pan:-0.55,shafts:[295,340,330,406],whoop:true,inside:false,volume:1,
+    acoustics:[0.18,0.14,0.3],raining:true})
+  const halted=ctx.suspend(0.65).then(()=>{audio.quiet();return ctx.resume()})
+  const sound=await ctx.startRendering()
+  await halted
+  return [0,1].map(c=>{
+    const data=sound.getChannelData(c)
+    const peak=from=>data.subarray(from).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
+    return [peak(0), peak(42000)]
+  })
+}
 // Exercise the actual replay canvas and fetch paths without a server or a device.
 window.forecast=async function(site,data,sky,interrupt) {
  if(!document.querySelector('base')){
@@ -63,7 +82,7 @@ window.forecast=async function(site,data,sky,interrupt) {
  if(reports())throw Error('Forecast leaked to live transport')
  return frames
 }
-window.draw=async function(data,sky,width,height,views) {
+window.draw=async function(data,sky,width,height,views,weather) {
  const file=Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer
  const sheet=await createImageBitmap(new Blob([Uint8Array.from(atob(sky),c=>c.charCodeAt(0))],{type:"image/webp"}))
  const field=unpack(file)
@@ -83,7 +102,7 @@ window.draw=async function(data,sky,width,height,views) {
    const yaw=heading*Math.PI/180
    const c=Math.cos(yaw),s=Math.sin(yaw),v=Math.sin(pitch),h=Math.cos(pitch)
    const at=[x,y,z]
-   const pose={at,drone:at,r:[c,-s,0],f:[s*h,c*h,v],u:[-s*v,-c*v,h],tan:Math.tan(fov*Math.PI/360),time:3.26,wind:true,walker:null}
+   const pose={sky:weather?['day','front','mist','rain'][frames.length]:'day',at,drone:at,r:[c,-s,0],f:[s*h,c*h,v],u:[-s*v,-c*v,h],tan:Math.tan(fov*Math.PI/360),time:3.26,wind:true,walker:null}
    const start=performance.now()
    renderer.draw(pose,width,height,null)
    const pixel=new Uint8Array(4)
@@ -106,7 +125,7 @@ window.draw=async function(data,sky,width,height,views) {
  }
  warm.sort((a,b)=>a-b)
  const samples=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA8,gl.SAMPLES))
- return {frames,costs,samples,frameCount:warm.length,median:warm.length?Math.round((warm[11]+warm[12])*5)/10:null,card:renderer.card,prepare:Math.round(ready-before)}
+ return {frames,costs,samples,frameCount:warm.length,median:warm.length?Math.round((warm[warm.length/2-1]+warm[warm.length/2])*5)/10:null,card:renderer.card,prepare:Math.round(ready-before)}
 }
 `
 // Use the planner and trajectories exported by the native binary, including
@@ -181,7 +200,17 @@ async function planner(chrome) {
       const fixtures = Object.fromEntries(
         names.map((site) => [site, JSON.parse(readFileSync(resolve(root, site, 'trial.json'), 'utf8'))]),
       )
+      // Exercise the UHD rehearsal budget alongside the default one.
+      fixtures.alba.forecast.quality = 2
       await page.run(`(${setup})(${JSON.stringify(fixtures)})`)
+      // Exclude the clock, the sky buttons and the rest of the overlay.
+      const centre = async () =>
+        (
+          await page.ask('Page.captureScreenshot', {
+            format: 'png',
+            clip: { x: 240, y: 160, width: 800, height: 360, scale: 1 },
+          })
+        ).data
       for (const site of names) {
         const label = site[0].toUpperCase() + site.slice(1)
         const selector = `btn(${JSON.stringify(label)})`
@@ -210,7 +239,22 @@ async function planner(chrome) {
           "!!document.querySelector('dialog:modal[data-forecast]') && document.querySelector('[data-forecast] canvas').width > 1000",
         )
         await sleep(220)
+        assert.ok(await page.run("!!document.querySelector('[data-breeze]')?.getClientRects().length"))
+        const clear = await centre()
+        assert.ok(clear?.length)
         writeFileSync(resolve(root, site, 'expanded.jpg'), await page.picture('jpeg'))
+        const paused = await page.run('+bar.value')
+        for (const label of ['Nubes', 'Niebla', 'Lluvia', 'Sol']) {
+          await page.run(`btn('${label}').click()`)
+          await until(`btn('${label}').querySelector('input').checked`)
+          await sleep(220)
+          assert.equal(await page.run('+bar.value'), paused)
+          if (label === 'Niebla') {
+            const fog = await page.picture('jpeg')
+            assert.notEqual(await centre(), clear, 'Missing fog in paused rehearsal')
+            writeFileSync(resolve(root, site, 'fog.jpg'), fog)
+          }
+        }
         await page.run(expand)
         await until("!document.querySelector('dialog:modal') && +bar.value > +bar.max*0.4")
         await page.run("btn('Mapa').click()")
@@ -246,7 +290,7 @@ const result = await build({
       load(id) {
         if (id === '\0site-camera') return entry
         if (id === '\0fake-bridge')
-          return 'let live=null, count=0;export const slice=()=>({peek:()=>live,subscribe:()=>{}}),postBinary=()=>{count++},setLive=s=>{live=s},reports=()=>count'
+          return 'let live=null, count=0;export const useSlice=()=>null,setSlice=()=>{},slice=()=>({peek:()=>live,subscribe:()=>{}}),postBinary=()=>{count++},setLive=s=>{live=s},reports=()=>count'
       },
     },
   ],
@@ -272,6 +316,9 @@ try {
     const page = await chrome.page(800, 500)
     try {
       await page.run(`${source}\n;void 0`)
+      const channels = await page.run('listen()')
+      for (const [peak, muted] of channels) assert.ok(peak > 0.001 && peak < 1 && muted < 0.00001)
+      console.log('Offline rotor graph, peak and muted', channels)
       for (const site of Object.keys(shots)) {
         const data = readFileSync(resolve(root, site, 'scene.bin')).toString('base64')
         const frames = await page.run(
@@ -291,11 +338,14 @@ try {
       const data = readFileSync(resolve(root, site, 'scene.bin')).toString('base64')
       await page.run(`${source}\n;void 0`)
       const { frames, ...report } = await page.run(
-        `draw(${[data, sky, width, height, views].map((x) => JSON.stringify(x)).join(',')})`,
+        `draw(${[data, sky, width, height, weather ? Array(4).fill(views[0]) : views, weather].map((x) => JSON.stringify(x)).join(',')})`,
       )
       if (page.problems.length) throw Error(page.problems.join('\n'))
       for (const [id, pixels] of frames.entries())
-        writeFileSync(resolve(root, site, `${width}-${id}.jpg`), Buffer.from(pixels, 'base64'))
+        writeFileSync(
+          resolve(root, site, `${weather ? 'sky-' : ''}${width}-${id}.jpg`),
+          Buffer.from(pixels, 'base64'),
+        )
       console.log(site, width, height, report)
     } finally {
       if (page.problems.length) console.log(page.problems.slice(0, 4))

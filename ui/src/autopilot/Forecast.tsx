@@ -1,11 +1,14 @@
+import { useSignal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call, leaving, linked } from '../bridge/client'
+import { SkyChoices } from '../cockpit/FlightOptions'
 import { Button, Slider } from '../kit/controls'
 import { useLayer } from '../kit/overlay'
 import { clock, figure } from '../lib/format'
 import { t } from '../lib/t'
 import { showReplay } from '../world/host'
+import { practiceSky, skyView } from '../world/math'
 import type { Site } from '../world/types'
 import { type Footage, shot } from './footage'
 
@@ -45,6 +48,8 @@ function Course({ film, at }: { film: Trial; at: number }) {
   const dt = now.t - last.t
   const speed = dt > 0 ? Math.hypot(now.drone[0] - last.drone[0], now.drone[1] - last.drone[1]) / dt : 0
   const { pose, mark } = shot(film, at)
+  const air = pose.air
+  const breeze = air && Math.hypot(air[0], air[1])
   const yaw = (Math.atan2(pose.f[0], pose.f[1]) * 180) / Math.PI
   const k = dt > 0 ? Math.max(0, Math.min(1, (at - last.t) / dt)) : 1
   const agl = last.agl == null || now.agl == null ? null : last.agl * (1 - k) + now.agl * k
@@ -57,7 +62,8 @@ function Course({ film, at }: { film: Trial; at: number }) {
         class="hidden [@container(height>=17rem)]:block w-24 bg-night/70"
         fill="none"
       >
-        <path d="M50 0V100M0 50H100" stroke="#fff" opacity=".17" strokeDasharray="2 3" />
+        <path d="M50 0V100M0 50H100" stroke="#fff" opacity=".23" strokeDasharray="2 3" />
+        <path d="M7 14L10 6L13 14L10 12Z" fill="#fff" />
         <polyline points={map.line} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
         <circle cx={map.x(mark[0])} cy={map.y(mark[1])} r="3" stroke="#8fe3b0" strokeWidth="1.8" />
         <path
@@ -67,6 +73,28 @@ function Course({ film, at }: { film: Trial; at: number }) {
           transform={`translate(${map.x(pose.drone[0])} ${map.y(pose.drone[1])}) rotate(${yaw})`}
         />
       </svg>
+      {air && breeze != null && breeze > 0.04 && (
+        <div
+          class="hidden [@container(height>=17rem)]:flex items-center gap-1.5 bg-night/80 px-2 py-1 text-xs tabular-nums"
+          data-breeze
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 15V2M3 7L8 2L13 7"
+              fill="none"
+              stroke="#a2e8ff"
+              stroke-width="1.8"
+              transform={`rotate(${(Math.atan2(air[0], air[1]) * 180) / Math.PI} 8 8)`}
+            />
+          </svg>
+          {t('Viento')} {figure(breeze, 1)} m/s
+          {Math.abs(air[2]) >= 0.05 && (
+            <span class="border-l border-paper/40 pl-1.5" title={t('Viento vertical')}>
+              {air[2] > 0 ? '↑' : '↓'} {figure(Math.abs(air[2]), 1)} m/s
+            </span>
+          )}
+        </div>
+      )}
       <div class="bg-night/80 px-2 py-1 text-xs tabular-nums">
         {t('Altura')} {figure(agl, 1)} m · {figure(speed, 1)} m/s
       </div>
@@ -84,6 +112,7 @@ export function Forecast({
   timedLoss: boolean
   children: ComponentChildren
 }) {
+  const sky = useSignal(practiceSky.peek())
   const [open, setOpen] = useState(false)
   const [large, setLarge] = useState(false)
   const [ready, setReady] = useState(false)
@@ -150,7 +179,7 @@ export function Forecast({
             announced = state.t
             setAt(state.t)
           }
-          return shot(data, state.t).pose
+          return skyView(shot(data, state.t).pose, site, sky.peek())
         },
         onEnd: stop,
       })
@@ -160,7 +189,7 @@ export function Forecast({
       active = false
       leave()
     }
-  }, [open, site, timedLoss])
+  }, [open, site, timedLoss, sky])
   if (!open)
     return (
       <>
@@ -171,6 +200,7 @@ export function Forecast({
             icon="play"
             disabled={!linked.value || leaving.value}
             onClick={() => {
+              sky.value = practiceSky.peek()
               setFailed(false)
               setReady(false)
               setLarge(false)
@@ -235,6 +265,16 @@ export function Forecast({
             {t('Mapa')}
           </Button>
         </div>
+        {large && site !== 'woods' && (
+          <div class="absolute bottom-7 right-2">
+            <SkyChoices
+              value={sky.value}
+              onChange={(to) => {
+                sky.value = to
+              }}
+            />
+          </div>
+        )}
         {film && <Course film={film} at={at} />}
         <p class="absolute bottom-1 right-2 bg-night/75 px-1 text-xs">{film?.credit}</p>
       </div>

@@ -22,6 +22,8 @@ La duración de la órbita se mide desde el claro y en reposo. Si llegas en movi
 
 Sin un equipo conectado, elige **El Encinar**, **Cobre**, **Alba** o **Salina** en el panel de preparación. El relieve, el recorrido del piloto y la vista de la cámara corresponden al escenario elegido. Cambiarlo reinicia el vuelo libre en la H.
 
+En Cobre, Alba y Salina, amplía el ensayo y páusalo antes de una curva. Alterna entre sol, nubes, niebla y lluvia para comparar la visibilidad desde el mismo punto. La elección se limita al ensayo. En la esquina inferior izquierda, la flecha azul indica **hacia dónde sopla** el viento local, con el norte arriba. Una segunda flecha ↑ o ↓ indica la componente vertical cuando supera el umbral de visualización. Para cambiar el viento y recalcular la ruta vuelve a la preparación.
+
 **Ensayo 3D** calcula el recorrido de Sígueme, Vigilar, Buscar u Órbita sobre una copia de la simulación. Puedes pausar, arrastrar la barra y alternar entre 1×, 2× y 0,5×. Puedes ampliar la cámara a toda la ventana. Si activas la pérdida de referencia en Sígueme, el ensayo también se interrumpe a los 12 s. Pulsa **Mapa** para volver al plan. El ensayo no inicia un vuelo ni controla un equipo. Una ruta terminada en la simulación no demuestra que sea viable en el mundo real.
 
 1. Elige el ejercicio. El mapa enseña lo que se va a volar.
@@ -149,6 +151,8 @@ Orbit times are measured from a hover in the clearing. If you arrive moving or a
 ## Prepare and start
 
 With no aircraft connected, select **El Encinar**, **Cobre**, **Alba** or **Salina** during setup. The terrain, walker path and camera match the chosen field. Changing the field resets free flight at the H.
+
+In Cobre, Alba and Salina, expand the rehearsal and pause before a bend. Switch between sun, clouds, fog and rain to compare visibility from the same point. This choice applies only to the rehearsal. The blue arrow at the bottom left points **downwind**, with north up. A second arrow ↑ or ↓ shows vertical flow when it reaches the display threshold. To change the wind and calculate a new route, return to setup.
 
 **3D rehearsal** runs Follow, Watch, Search or Orbit on a copy of the simulation. Pause, scrub through the route or cycle through 1×, 2× and 0.5×. Expand the camera to fill the window. If you enable reference loss in Follow, the rehearsal stops at 12 seconds too. Choose **Map** to return to the plan. Rehearsal never starts a flight or controls a device. Completing a simulated route does not establish that it is safe to fly in the real world.
 

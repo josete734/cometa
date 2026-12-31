@@ -1,4 +1,11 @@
 es	en	fr	de	ru	ca	zh
+Viento vertical	Vertical wind	Vent vertical	Vertikalwind	Вертикальный ветер	Vent vertical	垂直风速
+Visibilidad	Visibility	Visibilité	Sicht	Видимость	Visibilitat	能见度
+Sol	Sun	Soleil	Sonne	Солнце	Sol	晴天
+Nubes	Clouds	Nuages	Wolken	Облака	Núvols	多云
+Lluvia	Rain	Pluie	Regen	Дождь	Pluja	雨
+Niebla	Fog	Brouillard	Nebel	Туман	Boira	雾
+Cambia la luz y la distancia visible en la cámara 3D. El viento se ajusta aparte.	Change the light and viewing distance in the 3D camera. Wind is set separately.	Modifie la lumière et la portée visuelle de la caméra 3D. Le vent se règle à part.	Licht und Sichtweite der 3D-Kamera ändern. Der Wind wird getrennt eingestellt.	Меняет освещение и дальность видимости в 3D. Ветер настраивается отдельно.	Canvia la llum i la distància visible a la càmera 3D. El vent s’ajusta a part.	改变三维相机的光照和能见距离。风力可单独设置。
 Comparar la deriva	Compare drift	Comparer la dérive	Drift vergleichen	Сравнить снос	Compara la deriva	比较漂移
 Velocidad lateral	Lateral speed	Vitesse latérale	Seitengeschwindigkeit	Боковая скорость	Velocitat lateral	横向速度
 Primer cruce por cero	First zero crossing	Premier passage par zéro	Erster Nulldurchgang	Первый переход через ноль	Primer pas per zero	首次过零

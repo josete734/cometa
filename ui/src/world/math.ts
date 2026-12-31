@@ -1,5 +1,12 @@
 import { signal } from '@preact/signals'
-import type { Camera, Pose, Vec } from './types'
+import type { Camera, Pose, Site, Sky, Vec } from './types'
+
+/** Camera-only practice conditions. A preview may override these on its own copy. */
+export const practiceSky = signal<Sky>('day')
+export function skyView(pose: Pose, site: Site | undefined, sky = pose.sky ?? practiceSky.peek()): Pose {
+  if (pose.workshop || !site || site === 'woods') return pose
+  return sky === pose.sky ? pose : { ...pose, sky }
+}
 
 /** Where trees change from the near mesh to the far one, and where they end (m). */
 export const NEAR = [85, 95] as const
@@ -92,8 +99,10 @@ export function sameFrame(a: Pose | null, b: Pose) {
     a.epoch === b.epoch &&
     a.workshop === b.workshop &&
     a.site === b.site &&
+    a.sky === b.sky &&
     a.whoop === b.whoop &&
     a.wind === b.wind &&
+    (a.air === b.air || (!!a.air && !!b.air && same(a.air, b.air))) &&
     a.tan === b.tan &&
     same(a.at, b.at) &&
     same(a.f, b.f) &&
@@ -132,6 +141,7 @@ function between(a: Pose, b: Pose, k: number): Pose {
     r: cross(f, u),
     u,
     drone: mix(a.drone, b.drone),
+    air: a.air && b.air ? mix(a.air, b.air) : b.air,
     time: lerp(a.time ?? 0, b.time ?? 0, k),
     preflight: lerp(a.preflight ?? 0, b.preflight ?? 0, k),
     walker: a.walker &&
@@ -283,6 +293,108 @@ export function groundHeight({ nx, ny, cell, west, south, heights }: Grid, e: nu
   return lerp(lerp(at(0, 0), at(1, 0), x - i), lerp(at(0, 1), at(1, 1), x - i), y - j)
 }
 
+/** Native-resolution terrain blocks. Cull against all four side planes with
+ * conservative elevation bounds, including the shared row at each edge.
+ * Outside the grid the flight model extends the border up to the haze. */
+export function terrainTiles(grid: Grid, span: number) {
+  const { west, south, heights, nx, ny, cell } = grid
+  const cells = Math.round(span / cell)
+  const half = span * 0.5
+  const reach = 810
+  const radius = Math.ceil(reach / span)
+  const offsets = new Float32Array((2 * radius + 1) ** 2 * 2)
+  const ranges = new Map<number, [number, number]>()
+  const limit = (i: number, n: number) => Math.min(n - 1, Math.max(i, 0))
+  function bounds(i: number, j: number): [number, number] {
+    const x = limit(i * cells, nx)
+    const y = limit(j * cells, ny)
+    const endX = limit((i + 1) * cells, nx)
+    const endY = limit((j + 1) * cells, ny)
+    const key = ((y * nx + x) * 2 + Number(x === endX)) * 2 + Number(y === endY)
+    const cached = ranges.get(key)
+    if (cached) return cached
+    let low = Infinity
+    let high = -Infinity
+    for (let row = y; row <= endY; row++) {
+      for (let col = x; col <= endX; col++) {
+        const h = heights[row * nx + col] as number
+        low = Math.min(low, h)
+        high = Math.max(high, h)
+      }
+    }
+    const pair: [number, number] = [low, high]
+    ranges.set(key, pair)
+    return pair
+  }
+  return (vp: Float32Array, [east, north]: Vec) => {
+    const planes = [1, -1, 2, -2].map((s) => {
+      const term = (k: number) => (vp[k + 3] as number) + Math.sign(s) * (vp[k + Math.abs(s) - 1] as number)
+      const x = term(0)
+      const y = term(4)
+      return { x, y, z: term(8), w: term(12) + half * (Math.abs(x) + Math.abs(y)) }
+    })
+    let used = 0
+    const a = Math.floor((east - west) / span)
+    const b = Math.floor((north - south) / span)
+    for (let j = b - radius; j <= b + radius; j++) {
+      const y = south + j * span + half
+      for (let i = a - radius; i <= a + radius; i++) {
+        const x = west + i * span + half
+        if (
+          Math.hypot(Math.max(0, Math.abs(x - east) - half), Math.max(0, Math.abs(y - north) - half)) > reach
+        )
+          continue
+        const [low, high] = bounds(i, j)
+        if (planes.some((p) => p.x * x + p.y * y + p.z * (p.z > 0 ? high : low) + p.w < -0.01)) continue
+        offsets[used++] = x
+        offsets[used++] = y
+      }
+    }
+    return offsets.subarray(0, used)
+  }
+}
+
+/** Give a UHD rehearsal its own budget. A deliberate hold, a seek or a
+ * trip through the background is not a slow frame. A paused view only
+ * needs to pay the full-resolution cost once, even as the sky changes. */
+export function rehearsalScale() {
+  let adapt = governor()
+  let budget = 0
+  let moving = 1
+  let previous: number | undefined
+  let changed = 0
+  let paused = false
+  return (now: number, time: number | undefined, rest: number) => {
+    const target = Math.max(1000 / 60, rest)
+    if (budget !== target) {
+      budget = target
+      adapt = governor(24, target)
+      moving = 1
+      previous = undefined
+    }
+    const wait = now - changed
+    if (time != null && previous === time) {
+      if (wait >= 160) paused = true
+      return paused ? 1 : moving
+    }
+    if (
+      time != null &&
+      previous != null &&
+      !paused &&
+      time > previous &&
+      time - previous < 0.3 &&
+      wait > 0 &&
+      wait < 250
+    ) {
+      moving = adapt(wait)
+    }
+    paused = false
+    previous = time
+    changed = now
+    return moving
+  }
+}
+
 /** Pixels to draw: the screen's times the quality, up to 1080p or UHD. A separate cap keeps adaptive scaling effective at 4K. */
 export function pictureSize(width: number, height: number, ratio: number, scale: number, uhd = false) {
   const fraction = Math.min(Math.max(scale, 0.3), 1)
@@ -299,23 +411,23 @@ export function pictureSize(width: number, height: number, ratio: number, scale:
  * Lowers the resolution when the computer does not keep up, and raises it again
  * slowly. Fed with the milliseconds each drawn frame waited for its turn.
  */
-export function governor() {
+export function governor(period = 90, budget = 1000 / 60) {
   let factor = 1
   let calm = 0
   let held = 0
   let window: number[] = []
   return (ms: number) => {
     window.push(ms)
-    if (window.length < 90) return factor
-    const typical = window.sort((a, b) => a - b)[60] as number
+    if (window.length < period) return factor
+    const typical = window.sort((a, b) => a - b)[Math.floor((period * 2) / 3)] as number
     window = []
     if (held > 0) held--
-    // Below 50 frames a second: down at once, and stay down for a while.
-    if (typical > 20 && factor > 0.5) {
+    // Over budget by 20%: down at once, and stay down for a while.
+    if (typical > 1.2 * budget && factor > 0.5) {
       factor = Math.max(0.5, factor * 0.85)
       held = 20
       calm = 0
-    } else if (typical < 17.5 && factor < 1 && !held && ++calm >= 4) {
+    } else if (typical < 1.05 * budget && factor < 1 && !held && ++calm >= 4) {
       factor = Math.min(1, factor * 1.1)
       calm = 0
     }

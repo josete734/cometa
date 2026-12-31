@@ -340,6 +340,27 @@ async function look(screen, size) {
   try {
     await page.ask('Page.navigate', { url: `${base}?mock=${screen}` })
     await page.run(READY)
+    if (screen === 'ground,chat,provider,voice&page=assistant') {
+      await page.run(`(async()=>{
+        const bridge=await import('/src/bridge/client.ts')
+        const orders=[]
+        bridge.setStandIn((name,payload)=>{if(name==='voice.hold')orders.push(payload.on)})
+        const mic=document.querySelector('[data-talk]')
+        const wait=async value=>{
+          const end=performance.now()+2000
+          while(orders.at(-1)!==value){
+            if(performance.now()>end)throw Error('Missing microphone transition '+value)
+            await new Promise(resolve=>setTimeout(resolve,20))
+          }
+        }
+        for(const target of [window,mic]){
+          mic.click()
+          await wait(true)
+          target.dispatchEvent(new Event(target===window?'blur':'lostpointercapture'))
+          await wait(false)
+        }
+      })()`)
+    }
     if (screen.includes(',simcut') || screen.includes(',simfailed') || screen.includes(',simerror')) {
       if (
         !(await page.run(

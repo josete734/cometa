@@ -78,7 +78,13 @@ export interface Observed {
   needsModel: boolean
 }
 
+export type IndoorRoutes = Record<
+  import('../world/types').Interior,
+  [import('../world/types').Vec[], import('../world/types').Vec[]]
+> & { selected: import('../world/types').Interior | null }
+
 export interface Pilot {
+  rooms?: IndoorRoutes | null
   site?: import('../world/types').Site
   chart?: import('../map/style').Look['chart']
   source: 'offline' | 'simulator' | 'blocked' | 'connected'

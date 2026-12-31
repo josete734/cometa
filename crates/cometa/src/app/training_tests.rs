@@ -1226,7 +1226,16 @@ fn export_simulator_fields_for_autopilot() {
         app.change_site(site);
         ask(&mut app, "pilot.task", json!({"to":task}));
         app.demo_wind[0] = true;
-        let fixtures = json!({"pilot":pilot(&mut app),"forecast":preview(&app,false).unwrap()});
+        let mut indoors = json!({});
+        if site == Landscape::Salina {
+            for room in ["room", "loft", "museum", "garage"] {
+                let args = Args::of(
+                    json!({"room":room,"points":indoor::routes(None)[room][0],"speed":1.15}),
+                );
+                indoors[room] = indoor::trial(&app, &args).unwrap();
+            }
+        }
+        let fixtures = json!({"pilot":pilot(&mut app),"forecast":preview(&app,false).unwrap(),"indoors":indoors});
         std::fs::write(
             dir.join("trial.json"),
             serde_json::to_vec(&fixtures).unwrap(),
@@ -1248,4 +1257,72 @@ fn changing_sites_discards_the_old_flight_and_rehearses_in_the_new_world() {
         fly(&mut app, "orbit", 40, LessonEnd::Stopped);
         assert_eq!(app.demo.as_ref().unwrap().sim.world().landscape(), site);
     }
+}
+
+#[test]
+fn indoor_flights_use_feedback_clear_the_solids_and_never_prepare_an_order() {
+    let mut app = isolated_app();
+    app.show_tab(Tab::Autopilot);
+    let plans = indoor::routes(None);
+    let mut wrong = vec![];
+    for room in ["loft", "museum", "garage", "room"] {
+        for (i, points) in plans[room].as_array().unwrap().iter().enumerate() {
+            for speed in [0.5, 1.15, 1.6] {
+                let args = Args::of(json!({"room":room,"points":points,"speed":speed}));
+                let film = command(&mut app, "pilot.indoor", &args).unwrap().unwrap();
+                if film["complete"] != true {
+                    wrong.push(format!(
+                        "{room} {i} {speed} {:?} {} {}",
+                        film["end"],
+                        film["reached"],
+                        film["samples"]
+                            .as_array()
+                            .and_then(|s| s.last())
+                            .unwrap_or(&Value::Null)["drone"]
+                    ));
+                    continue;
+                }
+                assert_eq!(film["interior"], room);
+                assert!(film["nearest"].as_f64().unwrap() > 0.09);
+                assert_eq!(film["reached"], points.as_array().unwrap().len());
+                let shots = film["samples"].as_array().unwrap();
+                assert!(shots
+                    .windows(2)
+                    .all(|p| p[1]["t"].as_f64() > p[0]["t"].as_f64()));
+                assert!(app.demo.is_none() && app.dry && !app.guiding());
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+#[test]
+fn indoor_plan_stops_at_obstacles_rejects_bad_data_and_requires_a_local_session() {
+    let mut app = isolated_app();
+    app.show_tab(Tab::Autopilot);
+    let route = |points: Value| Args::of(json!({"room":"garage","points":points,"speed":1.1}));
+    for bad in [
+        json!([]),
+        json!([[0, 15, 2]]),
+        json!([[0, 0, -1]]),
+        json!([[1, 2]]),
+        json!([[0, 1, "1"]]),
+        json!(vec![[1, 2, 3]; 9]),
+    ] {
+        assert!(command(&mut app, "pilot.indoor", &route(bad)).is_err());
+    }
+    let wall = route(json!([[0, 10, 1.12]]));
+    let film = indoor::trial(&app, &wall).unwrap();
+    assert_eq!(film["end"], "clearance");
+    assert_eq!(film["complete"], false);
+    assert_eq!(film["reached"], 0);
+    assert!(film["nearest"].as_f64().unwrap() > 0.);
+    app.snapshot.stage = Stage::Live;
+    assert!(indoor::trial(&app, &wall).unwrap().is_null());
+    assert!(app.demo.is_none());
+    let (active, _dir) = demo_app("indoor-preview");
+    let sim = &active.demo.as_ref().unwrap().sim;
+    let before = sim.pose();
+    assert_eq!(indoor::trial(&active, &wall).unwrap()["end"], "clearance");
+    assert_eq!(active.demo.as_ref().unwrap().sim.pose(), before);
+    assert!(!active.guiding());
 }

@@ -16,6 +16,7 @@ import { Camera, canFilm, trouble } from './Camera'
 import { Field } from './Field'
 import { Forecast } from './Forecast'
 import { IncidentLab, IncidentOption } from './IncidentLab'
+import { Indoor } from './Indoor'
 import type { Desk } from './incidents'
 import { LossOption, LossQuestion } from './LossTrial'
 import { jump, NEAR, type Stage, stage, stops } from './replay'
@@ -186,7 +187,9 @@ function Choose({
   pilot,
   timedLoss,
   setTimedLoss,
+  enter,
 }: {
+  enter?: () => void
   pilot: Pilot
   timedLoss: boolean
   setTimedLoss: (on: boolean) => void
@@ -234,6 +237,13 @@ function Choose({
         </>
       }
     >
+      {enter && (
+        <div class="grid px-5 pt-4 compact:px-4">
+          <Button icon="map" onClick={enter}>
+            {t('Vuelo en interiores')}
+          </Button>
+        </div>
+      )}
       <Tasks task={task} />
       {pilot.site && !blocked && (
         <div class="grid gap-2 px-5 pt-4 compact:px-4">
@@ -584,6 +594,15 @@ export default function AutopilotPage() {
     if (!canLab) setDesk(undefined)
   }, [canLab])
   const lab = canLab && desk ? pilot.plan : null
+  const [inside, setInside] = useState<boolean | null>(null)
+  const rooms =
+    !lab && !review && !pilot?.observed && !draw && linked.value && !leaving.value && pilot?.site
+      ? pilot.rooms
+      : null
+  const indoors = rooms && (inside ?? Boolean(rooms.selected))
+  useLayoutEffect(() => {
+    if (!rooms) setInside(null)
+  }, [rooms])
   return (
     <Page
       title={t('Autopilot')}
@@ -591,8 +610,10 @@ export default function AutopilotPage() {
       tools={
         pilot && (
           <>
-            {canCompare && !lab && <WindOption key={pilot.task} follow={pilot.task === 'follow'} />}
-            {canLab && !lab && (
+            {canCompare && !indoors && !lab && (
+              <WindOption key={pilot.task} follow={pilot.task === 'follow'} />
+            )}
+            {canLab && !indoors && !lab && (
               <IncidentOption key={`lab-${pilot.task}`} back={desk === null} onOpen={setDesk} />
             )}
             <p class="flex items-center gap-2 font-medium text-ice text-sm">
@@ -604,7 +625,9 @@ export default function AutopilotPage() {
       }
     >
       <div class="flex h-full tight:flex-col tight:overflow-y-auto border-line border-t">
-        {!pilot ? null : lab && desk ? (
+        {!pilot ? null : indoors && rooms && pilot.site ? (
+          <Indoor rooms={rooms} site={pilot.site} back={() => setInside(false)} />
+        ) : lab && desk ? (
           <IncidentLab
             key={pilot.task}
             desk={desk}
@@ -619,9 +642,14 @@ export default function AutopilotPage() {
         ) : draw ? (
           <Drawing draw={draw} />
         ) : (
-          <Choose pilot={pilot} timedLoss={timedLoss} setTimedLoss={setTimedLoss} />
+          <Choose
+            enter={rooms ? () => setInside(true) : undefined}
+            pilot={pilot}
+            timedLoss={timedLoss}
+            setTimedLoss={setTimedLoss}
+          />
         )}
-        {pilot && !lab && (review || !pilot.observed) && (
+        {pilot && !indoors && !lab && (review || !pilot.observed) && (
           <div class="flex tight:min-h-80 min-w-0 flex-1 flex-col">
             <div class="relative min-h-0 flex-1">
               {review && filming ? (

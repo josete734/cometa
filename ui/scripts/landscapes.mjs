@@ -240,6 +240,14 @@ async function planner(chrome) {
             return null
           }
           if (name === 'pilot.preview') return chosen.forecast
+          if (name === 'pilot.indoor') {
+            if (
+              payload.speed !== 1.15 ||
+              JSON.stringify(payload.points) !== JSON.stringify(chosen.pilot.rooms[payload.room][0])
+            )
+              throw Error('wrong route')
+            return chosen.indoors[payload.room]
+          }
           throw Error(`Unexpected order ${name}`)
         })
         window.btn = (text) =>
@@ -314,6 +322,35 @@ async function planner(chrome) {
         await page.run('window.orders'),
         names.flatMap(() => ['sim.site', 'pilot.preview']),
       )
+      await page.run("btn('Vuelo en interiores').click()")
+      for (const [id, title] of Object.entries({
+        room: 'Taller',
+        loft: 'Loft',
+        museum: 'Museo',
+        garage: 'Garaje',
+      })) {
+        if (id !== 'room') await page.run(`btn('${title}').click()`)
+        await until(
+          `document.querySelector('[data-indoor="${id}"]')?.textContent.includes('Completado') && !!btn('Ensayo 3D')`,
+        )
+        writeFileSync(resolve(root, `${id}-plan.jpg`), await page.picture('jpeg'))
+        await page.run("btn('Ensayo 3D').click()")
+        await until(
+          "!!document.querySelector('[data-forecast] canvas:not(.invisible)') && !!btn('Margen mínimo')",
+        )
+        await page.run("window.dispatchEvent(new Event('blur'))")
+        await until(`!!document.querySelector('[data-forecast] button[aria-label="Reproducir"]')`)
+        await page.run("btn('Margen mínimo').click()")
+        await until(`!!document.querySelector('[data-forecast] button[aria-label="Reproducir"]')`)
+        await sleep(200)
+        writeFileSync(resolve(root, `${id}-trial.jpg`), await page.picture('jpeg'))
+        await page.run("btn('Mapa').click()")
+        await until("!!btn('Ensayo 3D') && !document.querySelector('[data-forecast]')")
+      }
+      await page.run("btn('Exteriores').click()")
+      await until("!!btn('Vuelo en interiores')")
+      assert.deepEqual(await page.run('window.orders.slice(6)'), Array(4).fill('pilot.indoor'))
+      console.log('Autopilot indoors: four plans, cameras, closest pauses and no cockpit orders')
       assert.deepEqual(page.problems, [])
       console.log('Autopilot planner: 3 charts, 3 previews, seek, speed, exit, no flight commands')
     } finally {

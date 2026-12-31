@@ -12,7 +12,8 @@ import { practiceSky, skyView } from '../world/math'
 import type { Site } from '../world/types'
 import { type Footage, shot } from './footage'
 
-interface Trial extends Footage {
+export interface Trial extends Footage {
+  closest?: number
   version: string
   site: Site
   complete: boolean
@@ -52,6 +53,7 @@ function Course({ film, at }: { film: Trial; at: number }) {
   const breeze = air && Math.hypot(air[0], air[1])
   const yaw = (Math.atan2(pose.f[0], pose.f[1]) * 180) / Math.PI
   const k = dt > 0 ? Math.max(0, Math.min(1, (at - last.t) / dt)) : 1
+  const gap = last.gap == null || now.gap == null ? null : last.gap * (1 - k) + now.gap * k
   const agl = last.agl == null || now.agl == null ? null : last.agl * (1 - k) + now.agl * k
   return (
     <div class="pointer-events-none absolute bottom-2 left-2 flex flex-col items-start gap-1">
@@ -97,6 +99,12 @@ function Course({ film, at }: { film: Trial; at: number }) {
       )}
       <div class="bg-night/80 px-2 py-1 text-xs tabular-nums">
         {t('Altura')} {figure(agl, 1)} m · {figure(speed, 1)} m/s
+        {gap != null && (
+          <span class={gap <= 0.15 ? 'text-amber' : ''}>
+            {' '}
+            · {t('Margen')} {figure(gap * 100, 0)} cm
+          </span>
+        )}
       </div>
     </div>
   )
@@ -106,8 +114,10 @@ function Course({ film, at }: { film: Trial; at: number }) {
 export function Forecast({
   site,
   timedLoss,
+  indoor,
   children,
 }: {
+  indoor?: Trial
   site: Site
   timedLoss: boolean
   children: ComponentChildren
@@ -131,6 +141,20 @@ export function Forecast({
   const [playing, setPlaying] = useState(true)
   const [rate, setRate] = useState(1)
   const play = useRef({ t: 0, last: 0, running: true, speed: 1 })
+  useEffect(() => {
+    if (!open) return
+    const pause = () => {
+      play.current.running = false
+      play.current.last = 0
+      setPlaying(false)
+    }
+    window.addEventListener('blur', pause)
+    document.addEventListener('visibilitychange', pause)
+    return () => {
+      window.removeEventListener('blur', pause)
+      document.removeEventListener('visibilitychange', pause)
+    }
+  }, [open])
   const frame = useRef<HTMLDivElement>(null)
   const length = film?.samples.at(-1)?.t ?? 0
   const seek = (v: number) => {
@@ -175,7 +199,7 @@ export function Forecast({
             }
           }
           state.last = now
-          if (Math.abs(state.t - announced) > 0.08 || state.t === duration) {
+          if (Math.abs(state.t - announced) > 0.08 || (!state.running && state.t !== announced)) {
             announced = state.t
             setAt(state.t)
           }
@@ -184,12 +208,13 @@ export function Forecast({
         onEnd: stop,
       })
     }
-    call<Trial | null>('pilot.preview', timedLoss ? { timedLoss: true } : {}).then(run, stop)
+    if (indoor) run(indoor)
+    else call<Trial | null>('pilot.preview', timedLoss ? { timedLoss: true } : {}).then(run, stop)
     return () => {
       active = false
       leave()
     }
-  }, [open, site, timedLoss, sky])
+  }, [open, site, timedLoss, sky, indoor])
   if (!open)
     return (
       <>
@@ -265,7 +290,7 @@ export function Forecast({
             {t('Mapa')}
           </Button>
         </div>
-        {large && site !== 'woods' && (
+        {large && !indoor && site !== 'woods' && (
           <div class="absolute bottom-7 right-2">
             <SkyChoices
               value={sky.value}
@@ -273,6 +298,20 @@ export function Forecast({
                 sky.value = to
               }}
             />
+          </div>
+        )}
+        {film?.closest != null && (
+          <div class="absolute bottom-7 right-2">
+            <Button
+              class="bg-night/80! text-sm"
+              onClick={() => {
+                play.current.running = false
+                setPlaying(false)
+                seek(film.closest ?? 0)
+              }}
+            >
+              {t('Margen mínimo')}
+            </Button>
           </div>
         )}
         {film && <Course film={film} at={at} />}

@@ -10751,68 +10751,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   ],
   "pilot": [
     {
-      "site": "woods",
-      "chart": null,
-      "source": "blocked",
-      "observed": null,
-      "task": "follow",
-      "blocked": {
-        "why": "Estas maniobras se hacen con el perfil asistido.",
-        "fix": "profile"
-      },
-      "plan": {
-        "facts": [
-          {
-            "label": "Recorrido",
-            "value": "0 m"
-          },
-          {
-            "label": "Altura",
-            "value": "0 m"
-          },
-          {
-            "label": "Duración",
-            "value": "0 s"
-          }
-        ],
-        "extent": [
-          [
-            0,
-            0
-          ]
-        ],
-        "warning": null,
-        "fix": null,
-        "bearing": 0,
-        "heading": 0,
-        "start": [
-          0,
-          0
-        ],
-        "path": [
-          [
-            0,
-            0
-          ]
-        ],
-        "reference": [
-          [
-            0,
-            0
-          ]
-        ],
-        "ring": null,
-        "outline": null,
-        "mark": null,
-        "arrows": [],
-        "centre": null,
-        "area": null,
-        "orbit": null,
-        "draw": null
-      },
-      "review": false
-    },
-    {
+      "rooms": null,
       "site": "woods",
       "chart": null,
       "source": "blocked",
@@ -10875,6 +10814,961 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": null,
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "rooms": null,
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "rooms": null,
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "orbit",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "arrows": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ],
+        "centre": [
+          0,
+          0
+        ],
+        "area": null,
+        "orbit": {
+          "radius": 0,
+          "radii": [
+            0,
+            0,
+            0
+          ],
+          "clockwise": true
+        },
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "rooms": null,
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "search",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Superficie",
+            "value": "0 m²"
+          },
+          {
+            "label": "Pasadas",
+            "value": "0"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": null,
+        "outline": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": {
+          "label": "0 × 0 m",
+          "sizes": [
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            }
+          ],
+          "size": "0x0",
+          "rect": {
+            "width": 0,
+            "depth": 0
+          },
+          "handles": [
+            {
+              "edge": "width",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "depth",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "corner",
+              "at": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        "orbit": null,
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "rooms": null,
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "watch",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "El cruce empieza",
+            "value": "a los 0 s"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "rooms": {
+        "selected": "room",
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "site": "woods",
+      "chart": null,
+      "source": "simulator",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "site": "woods",
+      "chart": null,
+      "source": "blocked",
+      "observed": null,
+      "task": "follow",
+      "blocked": {
+        "why": "Estas maniobras se hacen con el perfil asistido.",
+        "fix": "profile"
+      },
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "fix": null,
+        "bearing": 0,
+        "heading": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "arrows": [],
+        "centre": null,
+        "area": null,
+        "orbit": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -10937,6 +11831,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -10996,6 +12017,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -11123,6 +12271,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -11326,6 +12601,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -11523,6 +12925,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "offline",
@@ -11591,6 +13120,133 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "rooms": {
+        "selected": null,
+        "loft": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "museum": [
+          [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "garage": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ],
+        "room": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
       "site": "woods",
       "chart": null,
       "source": "simulator",
@@ -11648,395 +13304,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "draw": null
       },
       "review": false
-    },
-    {
-      "site": "woods",
-      "chart": null,
-      "source": "simulator",
-      "observed": null,
-      "task": "follow",
-      "blocked": null,
-      "plan": {
-        "facts": [
-          {
-            "label": "Recorrido",
-            "value": "0 m"
-          },
-          {
-            "label": "Altura",
-            "value": "0 m"
-          },
-          {
-            "label": "Duración",
-            "value": "0 s"
-          }
-        ],
-        "extent": [
-          [
-            0,
-            0
-          ]
-        ],
-        "warning": null,
-        "fix": null,
-        "bearing": 0,
-        "heading": 0,
-        "start": [
-          0,
-          0
-        ],
-        "path": [
-          [
-            0,
-            0
-          ]
-        ],
-        "reference": [
-          [
-            0,
-            0
-          ]
-        ],
-        "ring": null,
-        "outline": null,
-        "mark": null,
-        "arrows": [],
-        "centre": null,
-        "area": null,
-        "orbit": null,
-        "draw": null
-      },
-      "review": true
-    },
-    {
-      "site": "woods",
-      "chart": null,
-      "source": "simulator",
-      "observed": null,
-      "task": "orbit",
-      "blocked": null,
-      "plan": {
-        "facts": [
-          {
-            "label": "Recorrido",
-            "value": "0 m"
-          },
-          {
-            "label": "Altura",
-            "value": "0 m"
-          },
-          {
-            "label": "Tarda unos",
-            "value": "0 s"
-          }
-        ],
-        "extent": [
-          [
-            0,
-            0
-          ]
-        ],
-        "warning": null,
-        "fix": null,
-        "bearing": 0,
-        "heading": 0,
-        "start": [
-          0,
-          0
-        ],
-        "path": [
-          [
-            0,
-            0
-          ]
-        ],
-        "reference": [],
-        "ring": [
-          [
-            0,
-            0
-          ]
-        ],
-        "outline": null,
-        "mark": null,
-        "arrows": [
-          [
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ]
-          ],
-          [
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ]
-          ],
-          [
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ]
-          ],
-          [
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ],
-            [
-              0,
-              0
-            ]
-          ]
-        ],
-        "centre": [
-          0,
-          0
-        ],
-        "area": null,
-        "orbit": {
-          "radius": 0,
-          "radii": [
-            0,
-            0,
-            0
-          ],
-          "clockwise": true
-        },
-        "draw": null
-      },
-      "review": true
-    },
-    {
-      "site": "woods",
-      "chart": null,
-      "source": "simulator",
-      "observed": null,
-      "task": "search",
-      "blocked": null,
-      "plan": {
-        "facts": [
-          {
-            "label": "Superficie",
-            "value": "0 m²"
-          },
-          {
-            "label": "Pasadas",
-            "value": "0"
-          },
-          {
-            "label": "Tarda unos",
-            "value": "0 s"
-          },
-          {
-            "label": "Altura",
-            "value": "0 m"
-          }
-        ],
-        "extent": [
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ]
-        ],
-        "warning": null,
-        "fix": null,
-        "bearing": 0,
-        "heading": 0,
-        "start": [
-          0,
-          0
-        ],
-        "path": [
-          [
-            0,
-            0
-          ]
-        ],
-        "reference": [],
-        "ring": null,
-        "outline": [
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ]
-        ],
-        "mark": null,
-        "arrows": [],
-        "centre": null,
-        "area": {
-          "label": "0 × 0 m",
-          "sizes": [
-            {
-              "value": "0x0",
-              "label": "0 × 0"
-            },
-            {
-              "value": "0x0",
-              "label": "0 × 0"
-            },
-            {
-              "value": "0x0",
-              "label": "0 × 0"
-            }
-          ],
-          "size": "0x0",
-          "rect": {
-            "width": 0,
-            "depth": 0
-          },
-          "handles": [
-            {
-              "edge": "width",
-              "at": [
-                0,
-                0
-              ]
-            },
-            {
-              "edge": "depth",
-              "at": [
-                0,
-                0
-              ]
-            },
-            {
-              "edge": "corner",
-              "at": [
-                0,
-                0
-              ]
-            }
-          ]
-        },
-        "orbit": null,
-        "draw": null
-      },
-      "review": true
-    },
-    {
-      "site": "woods",
-      "chart": null,
-      "source": "simulator",
-      "observed": null,
-      "task": "watch",
-      "blocked": null,
-      "plan": {
-        "facts": [
-          {
-            "label": "Altura",
-            "value": "0 m"
-          },
-          {
-            "label": "El cruce empieza",
-            "value": "a los 0 s"
-          },
-          {
-            "label": "Duración",
-            "value": "0 s"
-          }
-        ],
-        "extent": [
-          [
-            0,
-            0
-          ]
-        ],
-        "warning": null,
-        "fix": null,
-        "bearing": 0,
-        "heading": 0,
-        "start": [
-          0,
-          0
-        ],
-        "path": [
-          [
-            0,
-            0
-          ]
-        ],
-        "reference": [
-          [
-            0,
-            0
-          ],
-          [
-            0,
-            0
-          ]
-        ],
-        "ring": [
-          [
-            0,
-            0
-          ]
-        ],
-        "outline": null,
-        "mark": null,
-        "arrows": [],
-        "centre": null,
-        "area": null,
-        "orbit": null,
-        "draw": null
-      },
-      "review": true
     },
     {
       "source": "connected",

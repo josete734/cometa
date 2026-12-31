@@ -1,4 +1,20 @@
 es	en	fr	de	ru	ca	zh
+Vuelo en interiores	Indoor flight	Vol en intérieur	Innenflug	Полёт в помещении	Vol en interiors	室内飞行
+Margen	Clearance	Dégagement	Abstand	Зазор	Marge	净距
+Margen mínimo	Closest pass	Passage le plus près	Kleinster Abstand	Мин. зазор	Marge mínim	最小净距
+Toca el plano para mover el punto	Tap the plan to move the point	Touchez le plan pour déplacer le point	Zum Verschieben auf den Plan tippen	Коснитесь плана, чтобы переместить точку	Toca el plànol per moure el punt	点按平面图移动航点
+Colocar el punto en el plano	Place point on the plan	Placer le point sur le plan	Punkt im Plan setzen	Указать точку на плане	Col·loca el punt al plànol	在平面图上设置航点
+Parada por proximidad	Too close, stopped	Arrêt de proximité	Zu nah, gestoppt	Остановка у препятствия	Aturada per proximitat	距离过近，已停止
+Tiempo agotado	Time limit reached	Temps écoulé	Zeit abgelaufen	Время истекло	Temps esgotat	时间已到
+Vuelo interrumpido	Flight interrupted	Vol interrompu	Flug abgebrochen	Полёт прерван	Vol interromput	飞行中断
+Exteriores	Outdoors	Extérieur	Im Freien	На улице	Exteriors	室外
+Directa	Direct	Direct	Direkt	Прямой	Directa	直达
+Circuito	Circuit	Circuit	Rundkurs	Круг	Circuit	环线
+Punto de paso	Waypoint	Point de passage	Wegpunkt	Путевая точка	Punt de pas	航点
+Este	East	Est	Osten	Восток	Est	东
+Norte	North	Nord	Norden	Север	Nord	北
+Restaurar ruta	Reset route	Réinitialiser le trajet	Route zurücksetzen	Сбросить маршрут	Restaura la ruta	重置路线
+Simulación local con vuelo asistido. Se detiene a 9 cm de un obstáculo.	Local assisted flight simulation. Stops within 9 cm of an obstacle.	Simulation locale de vol assisté. Arrêt à 9 cm d’un obstacle.	Lokale Simulation mit Flugassistenz. Stopp bei 9 cm Abstand.	Локальная симуляция с помощником. Остановка в 9 см от препятствия.	Simulació local amb vol assistit. S’atura a 9 cm d’un obstacle.	本地辅助飞行模拟。距障碍物 9 厘米时停止。
 Loft	Loft	Loft	Loft	Лофт	Loft	阁楼
 Museo	Museum	Musée	Museum	Музей	Museu	博物馆
 Garaje	Garage	Parking	Tiefgarage	Паркинг	Garatge	地下车库

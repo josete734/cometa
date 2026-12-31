@@ -31,6 +31,14 @@ it('plays the measured local breeze back without overshooting or inventing sampl
   expect(shot(orbit, 1).pose.air).toBeUndefined()
 })
 
+it('retains the room and holds each indoor target until the next gate', () => {
+  const take: Footage = { ...film([truth(0), { ...truth(1), mark: [1, 3, 2] }]), interior: 'garage' }
+  expect(shot(take, 0.5).pose).toMatchObject({ workshop: true, interior: 'garage' })
+  expect(shot(take, 0.5).mark).toEqual([0, 0, 0])
+  expect(shot(take, 1).mark).toEqual([1, 3, 2])
+  expect(shot(orbit, 1).pose.workshop).toBeUndefined()
+})
+
 const apart = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 describe('the camera of a finished manoeuvre', () => {

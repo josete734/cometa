@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { ask } from '../bridge/client'
+import { ask, leaving, linked } from '../bridge/client'
 import { Button, Switch } from '../kit/controls'
 import { Progress } from '../kit/lists'
 import { bytes, cx } from '../lib/format'
@@ -51,32 +51,48 @@ export function Wave({ voice }: { voice: Voice }) {
  */
 export function Talk({ voice }: { voice: Voice }) {
   const [held, setHeld] = useState(false)
+  const allowed = linked.value && !leaving.value && voice.state !== 'transcribing'
   useEffect(() => {
     if (!held) return
+    if (!allowed || document.hidden) {
+      setHeld(false)
+      return
+    }
     // The core lets go by itself if the page stops saying so.
     const say = () => ask('voice.hold', { on: true })
     say()
     const beat = setInterval(say, 400)
-    const stop = setTimeout(() => setHeld(false), voice.limit * 1000)
+    const release = () => setHeld(false)
+    const stop = setTimeout(release, voice.limit * 1000)
+    window.addEventListener('blur', release)
+    window.addEventListener('pagehide', release)
+    document.addEventListener('visibilitychange', release)
     return () => {
+      window.removeEventListener('blur', release)
+      window.removeEventListener('pagehide', release)
+      document.removeEventListener('visibilitychange', release)
       clearInterval(beat)
       clearTimeout(stop)
       ask('voice.hold', { on: false })
     }
-  }, [held, voice.limit])
+  }, [held, voice.limit, allowed])
   return (
     <Button
+      data-talk
+      disabled={!allowed}
       icon="mic"
       label={held ? t('Dejar de hablar') : t('Mantén para hablar')}
       pressed={held}
       busy={voice.state === 'transcribing'}
       class="touch-none"
       onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
         setHeld(true)
       }}
       onPointerUp={() => setHeld(false)}
       onPointerCancel={() => setHeld(false)}
+      onLostPointerCapture={() => setHeld(false)}
       // A click without a pointer: Enter, Space or the A of the gamepad.
       onClick={(event) => event.detail === 0 && setHeld(!held)}
     />

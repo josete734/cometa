@@ -15,6 +15,7 @@ use cometa_core::demo_world::SCENE_CREDIT;
 use serde_json::{json, Value};
 
 mod incidents;
+mod indoor;
 
 pub(crate) const ZONE: Zone = Zone {
     open: |_| {},
@@ -220,6 +221,7 @@ fn pilot(app: &mut CometaApp) -> Value {
         json!({ "why": why, "fix": fix })
     });
     json!({
+        "rooms":indoor::available(app).then(|| indoor::routes(app.demo_workshop.then_some(app.demo_interior))),
         "site":app.demo_site.id(),
         "chart": if app.demo_site==Landscape::Encinar {Value::Null} else {
             let frame=Frame::new(&launch(app.demo_site).pose());
@@ -854,6 +856,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     let at = || Ok::<_, String>([args.num("lon")?, args.num("lat")?]);
     let here = |app: &CometaApp, place| Frame::new(&start(app).pose()).local(place);
     match name {
+        "pilot.indoor" => return Ok(Some(indoor::trial(app, args)?)),
         "pilot.wind" => return Ok(Some(wind_trial::compare(app).unwrap_or(Value::Null))),
         "pilot.incidents" | "pilot.trial" | "pilot.keep" | "pilot.forget" => {
             return incidents::command(app, name, args)

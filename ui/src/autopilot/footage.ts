@@ -5,6 +5,8 @@ import type { Playhead } from './types'
 /** What the camera of the simulator had in front at one recorded instant. The core works it out. */
 interface Take extends Pick<Pose, 'at' | 'f' | 'u' | 'drone' | 'walker'> {
   t: number
+  gap?: number
+  leg?: number
   agl?: number
   air?: Vec
   /** What the manoeuvre was looking at. */
@@ -13,6 +15,7 @@ interface Take extends Pick<Pose, 'at' | 'f' | 'u' | 'drone' | 'walker'> {
 
 /** A whole exercise, some ten takes a second. */
 export interface Footage {
+  interior?: import('../world/types').Interior
   /** The name of the mark. */
   label: string
   /** Whose photo the ground is. */
@@ -27,7 +30,7 @@ export interface Footage {
  * since with straight lines the camera would tremble ten times a second. Beyond the first and
  * the last there is nothing: what was not recorded is never drawn.
  */
-export function shot({ samples, tan, wind }: Footage, at: number): { pose: Pose; mark: Vec } {
+export function shot({ samples, tan, wind, interior }: Footage, at: number): { pose: Pose; mark: Vec } {
   const found = samples.findIndex((take) => take.t > at)
   const i = found < 0 ? samples.length - 1 : found
   const b = samples[i]
@@ -58,8 +61,9 @@ export function shot({ samples, tan, wind }: Footage, at: number): { pose: Pose;
   )
   const [from, to] = [a.walker, b.walker]
   return {
-    mark: curve((take) => take.mark),
+    mark: interior ? (k === 1 ? b.mark : a.mark) : curve((take) => take.mark),
     pose: {
+      ...(interior ? { workshop: true, interior } : {}),
       at: curve((take) => take.at),
       f,
       r,

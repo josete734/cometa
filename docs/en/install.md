@@ -6,11 +6,11 @@ Cometa runs on 64-bit Windows and on Apple Silicon Macs. Vision models are downl
 
 ## Mac with Apple Silicon
 
-On **macOS 14 or later**, download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-macOS-arm64.zip), extract it, drag `Cometa.app` to **Applications** or `~/Applications` and open it there. It is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew. More in the [Mac guide](../macos.md).
+On **macOS 14 or later**, download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip), extract it, drag `Cometa.app` to **Applications** or `~/Applications` and open it there. It is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew. More in the [Mac guide](../macos.md).
 
 ## Windows x64 installer
 
-Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Setup-x64.exe), quit Cometa if it is running and run Setup. It installs Cometa for your user account, with FFmpeg and ONNX Runtime, and adds it to Start. Run it again to repair missing files. Uninstall it from Windows Settings under Installed apps.
+Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Setup-x64.exe), quit Cometa if it is running and run Setup. It installs Cometa for your user account, with FFmpeg and ONNX Runtime, and adds it to Start. Run it again to repair missing files. Uninstall it from Windows Settings under Installed apps.
 
 The executable has no Authenticode signature: if SmartScreen warns you, check the download, then choose **More info** and **Run anyway**.
 
@@ -25,7 +25,7 @@ If Windows reports a missing DLL, use Setup or extract the whole ZIP. Don’t do
 
 ## Portable option
 
-Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Windows-x64.zip) and its [SHA-256 file](https://github.com/josete734/cometa/releases/download/v2.3.2/Cometa-Windows-x64.zip.sha256) into the same folder, keeping their names. Open PowerShell there and paste the whole block.
+Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Windows-x64.zip) and its [SHA-256 file](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Windows-x64.zip.sha256) into the same folder, keeping their names. Open PowerShell there and paste the whole block.
 
 ```powershell
 & {
@@ -48,7 +48,7 @@ The separate `cometa.exe` is for the updater. Use it only if you know which libr
 
 ### Manual setup
 
-1. Download `cometa.exe` and `cometa.exe.sha256` from the [GitHub release](https://github.com/josete734/cometa/releases/tag/v2.3.2). Its Ed25519 signature is `cometa.exe.sha256.sig`.
+1. Download `cometa.exe` and `cometa.exe.sha256` from the [GitHub release](https://github.com/josete734/cometa/releases/tag/v2.4.0). Its Ed25519 signature is `cometa.exe.sha256.sig`.
 2. Check the file before running it. This detects a damaged download; the updater checks the signature with the key built into Cometa.
 
    ```powershell

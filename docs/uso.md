@@ -410,7 +410,9 @@ En **F7 › Simulador › Escenario** puedes elegir un interior durante el vuelo
 - En el **Museo**, alinea los tres marcos de bronce. Hacia 1,6 m de altura puedes pasar por el centro. Regresa por la galería lateral.
 - En el **Garaje**, sigue las flechas. La barrera ocupa de 1,05 a 1,20 m de altura. Deja espacio para las protecciones al cruzar por arriba o por debajo.
 
-Activa **Hélices y aire** para oír cómo cambia el eco y distinguir un roce en el sofá de un golpe contra metal. La cámara WebGL 2 muestra reflejos en el suelo y desenfoque según el movimiento y la distancia. La cámara por software simplifica los materiales. El contacto con las plantas y los arcos se aproxima con volúmenes sencillos. **Cruza y frena** se practica en el **Taller**. Los ensayos de rutas de Autopilot siguen en exteriores.
+Activa **Hélices y aire** para oír cómo cambia el eco y distinguir un roce en el sofá de un golpe contra metal. La cámara WebGL 2 muestra reflejos en el suelo y desenfoque según el movimiento y la distancia. La cámara por software simplifica los materiales. El contacto con las plantas y los arcos se aproxima con volúmenes sencillos. **Cruza y frena** se practica en el **Taller**.
+
+En **Autopilot** (F10), elige **Vuelo en interiores** para diseñar una ruta en el Taller, el Loft, el Museo o el Garaje. Selecciona **Directa** o **Circuito**, elige un punto y toca el plano para moverlo. También puedes ajustar este, norte y altura con los controles. **Añadir** inserta un punto tras el seleccionado, hasta ocho. El plano destaca los obstáculos a la altura elegida.
 
 En **Cobre** puedes seguir el cauce seco entre paredes de arenisca. En **Alba** el valle se estrecha entre abetos y cumbres nevadas. En **Salina** puedes recorrer la costa y los islotes. Tocar el mar termina el intento. Los tres terrenos se generan localmente. Los retos puntuados conservan su circuito en El Encinar.
 

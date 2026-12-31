@@ -420,7 +420,9 @@ Choose an interior in **F7 › Simulator** during free flight. Changing rooms re
 - In the **Museum**, line up the three bronze frames. Aim for their centre at about 1.6 m. Come back along the side gallery.
 - In the **Garage**, follow the arrows. The barrier runs from 1.05 to 1.20 m above the floor. Leave room for the propeller guards when passing over or under it.
 
-Turn on **Propellers and air** to hear the room reflections and the difference between brushing the sofa and hitting metal. The WebGL 2 camera adds floor reflections and motion blur based on travel and distance. The software camera uses simpler materials. Plants and arches use approximate collision shapes. **Fly through and stop** stays in the **Workshop**. Autopilot route rehearsals remain outdoors.
+Turn on **Propellers and air** to hear the room reflections and the difference between brushing the sofa and hitting metal. The WebGL 2 camera adds floor reflections and motion blur based on travel and distance. The software camera uses simpler materials. Plants and arches use approximate collision shapes. **Fly through and stop** stays in the **Workshop**.
+
+In **Autopilot** (F10), open **Indoor flight** to plan a route in the Workshop, Loft, Museum or Garage. Choose **Direct** or **Circuit**, select a point and tap the plan to move it. You can also adjust east, north and height with the sliders. **Add** inserts a point after the selected one, up to eight. The plan highlights obstacles at the selected height.
 
 Follow the dry river bed between sandstone walls in **Cobre**. Fly up a valley of firs towards snowy peaks in **Alba**, or explore the rocky coast of **Salina**. Touching the sea ends the attempt. All three landscapes are generated locally. Scored challenges keep their original course in El Encinar.
 

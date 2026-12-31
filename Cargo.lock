@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "cometa"
-version = "2.3.2"
+version = "2.4.0"
 dependencies = [
  "ab_glyph",
  "ai",
@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "cometa-core"
-version = "2.3.2"
+version = "2.4.0"
 dependencies = [
  "ai",
  "btleplug",

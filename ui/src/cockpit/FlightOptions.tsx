@@ -39,7 +39,8 @@ const pictures = {
 }
 type Location = Site | Interior
 const outdoors: Site[] = ['woods', 'cobre', 'alba', 'salina']
-const locations: Location[] = [...outdoors, 'room', 'loft', 'museum', 'garage']
+const interiors: Interior[] = ['room', 'loft', 'museum', 'garage']
+const locations: Location[] = [...outdoors, ...interiors]
 export function siteName(site: Location) {
   return {
     woods: 'El Encinar',
@@ -58,7 +59,9 @@ export function Sites({
   planner = false,
   compact = false,
   preview = false,
+  indoor,
 }: {
+  indoor?: (to: Interior) => void
   value: Location
   planner?: boolean
   compact?: boolean
@@ -68,8 +71,8 @@ export function Sites({
     <Choices<Location>
       label={t('Escenario')}
       value={value}
-      options={planner ? outdoors : locations}
-      onChange={(id) => ask('sim.site', { id })}
+      options={indoor ? interiors : planner ? outdoors : locations}
+      onChange={(id) => (indoor ? indoor(id as Interior) : ask('sim.site', { id }))}
       class={cx(
         'grid min-w-0 gap-1.5',
         planner ? 'grid-cols-2' : 'grid-cols-4 @max-[19rem]/sites:grid-cols-2',

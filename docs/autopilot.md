@@ -2,9 +2,17 @@
 
 [English](#english)
 
-**Autopilot** son cinco ejercicios en el simulador. Ninguno mueve un dron real: con un equipo conectado, solo observa. No necesitas dron, Internet ni modelos. Ábrelo desde la barra lateral o con **F10**.
+**Autopilot** incluye un planificador de interiores y cinco ejercicios en el simulador. Ninguno mueve un dron real: con un equipo conectado, solo observa. No necesitas dron, Internet ni modelos. Ábrelo desde la barra lateral o con **F10**.
 
 ![Autopilot con Sígueme elegido y el recorrido previsto sobre la foto del claro](img/app/autopilot-es.webp)
+
+## Ensayar en interiores
+
+En **Autopilot** (F10), elige **Vuelo en interiores** para diseñar una ruta en el Taller, el Loft, el Museo o el Garaje. Selecciona **Directa** o **Circuito**, elige un punto y toca el plano para moverlo. También puedes ajustar este, norte y altura con los controles. **Añadir** inserta un punto tras el seleccionado, hasta ocho. El plano destaca los obstáculos a la altura elegida.
+
+Cada cambio recalcula el vuelo asistido desde H a 1,20 m de altura, en una copia independiente. Puedes ajustar la velocidad entre 0,50 y 1,60 m/s. La línea discontinua une los objetivos y la continua muestra la trayectoria calculada. El círculo señala el margen mínimo entre la envolvente del dron y los objetos, el suelo o el techo. El ensayo se corta al detectar un margen de 9 cm o menos o al llegar a 90 s. Modifica el punto anterior si necesitas subir antes de un obstáculo.
+
+Con WebGL disponible, abre **Ensayo 3D** y pulsa **Margen mínimo** para pausar en ese instante. **Mapa** devuelve el plano. **Exteriores** abre los demás ejercicios. El cálculo no cambia el vuelo actual ni prepara una misión para un dron real.
 
 ## Qué hace cada ejercicio
 
@@ -132,9 +140,17 @@ Cometa conserva en memoria el identificador del enlace durante la conexión aunq
 
 ## English
 
-**Autopilot** is five exercises in the simulator. None of them moves a real drone: with a device connected it only watches. You need no drone, internet or models. Open it from the sidebar or with **F10**.
+**Autopilot** includes an indoor planner and five exercises in the simulator. None of them moves a real drone: with a device connected it only watches. You need no drone, internet or models. Open it from the sidebar or with **F10**.
 
 ![Autopilot with Follow me chosen and the planned path on the photo of the clearing](img/app/autopilot-en.webp)
+
+## Indoor rehearsal
+
+In **Autopilot** (F10), open **Indoor flight** to plan a route in the Workshop, Loft, Museum or Garage. Choose **Direct** or **Circuit**, select a point and tap the plan to move it. You can also adjust east, north and height with the sliders. **Add** inserts a point after the selected one, up to eight. The plan highlights obstacles at the selected height.
+
+Each edit recalculates an assisted flight from H at 1.20 m in a separate simulator. Set speed from 0.50 to 1.60 m/s. The dashed line joins the targets. The solid line shows the simulated path. A circle marks the smallest gap between the drone hull and an object, the floor or the ceiling. The rehearsal stops at a measured gap of 9 cm or less or after 90 seconds. Raise the previous point to climb before an obstacle.
+
+With WebGL, open **3D rehearsal** and press **Closest pass** to pause there. **Map** returns to the plan. **Outdoors** opens the other exercises. The calculation leaves the current flight untouched and cannot prepare a real mission.
 
 ## What each exercise does
 

@@ -13,6 +13,13 @@ import { grainLayer, pavements } from './pavement'
 export type Base = 'streets' | 'aerial' | 'topo' | 'forest'
 
 export interface Look {
+  /** A fictional training site, drawn without any geographic sources. */
+  chart?: {
+    src: string
+    name: string
+    corners: [[number, number], [number, number], [number, number], [number, number]]
+    inset: [[number, number], [number, number], [number, number], [number, number]]
+  } | null
   base: Base
   /** Light from the north-west over the heights. */
   relief?: boolean
@@ -346,6 +353,26 @@ function world(lang: string, over: boolean, ink: typeof INK): [LayerSpecificatio
 
 /** The whole map as one value: what is on the disk, how the pilot wants it and what the page adds. */
 export function mapStyle(has: Basemap, look: Look, lang: string, over: Over = {}): StyleSpecification {
+  if (look.chart)
+    return {
+      version: 8,
+      sources: {
+        training: { type: 'image', url: root() + look.chart.src, coordinates: look.chart.corners },
+        pad: {
+          type: 'image',
+          url: root() + look.chart.src.replace('map.jpg', 'pad.jpg'),
+          coordinates: look.chart.inset,
+        },
+        ...over.sources,
+      },
+      layers: [
+        { id: 'empty', type: 'background', paint: { 'background-color': '#171a1c' } },
+        { id: 'training', type: 'raster', source: 'training', paint: { 'raster-fade-duration': 0 } },
+        { id: 'pad', type: 'raster', source: 'pad', minzoom: 17, paint: { 'raster-fade-duration': 0 } },
+        ...(over.ground ?? []),
+        ...(over.layers ?? []),
+      ],
+    }
   const photo = look.base !== 'streets' && !!has[look.base]
   const ink = look.flyby ? SUN : INK
   const [land, towns] = world(lang, photo, ink)
@@ -449,6 +476,7 @@ export function freshData(before: StyleSpecification, after: StyleSpecification)
 
 /** Who made what is on the screen, in the order it is drawn. */
 export function credits(has: Basemap, look: Look): string {
+  if (look.chart) return look.chart.name
   const shown: (Ground | null | false | undefined)[] = [
     has.streets,
     look.base !== 'streets' && has[look.base],

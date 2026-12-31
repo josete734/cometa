@@ -1,7 +1,7 @@
 //! Optional challenges for the local demo. The exercise only observes the pose.
 //! A trial and its checkpoints die with DemoState. The marks and one bounded
 //! map trace per record last until Cometa closes.
-use super::{lock, CometaApp, DemoState, Pose, Sim};
+use super::{lock, CometaApp, DemoState, Landscape, Pose, Sim};
 use crate::{
     autopilot::Source,
     bridge::{Answer, Args, DONE},
@@ -589,9 +589,8 @@ fn begin(app: &mut CometaApp, trial: Trial, checkpoint: Option<Box<Checkpoint>>)
     if app.demo.is_none() {
         return DONE;
     }
-    if app.demo_workshop {
-        app.change_workshop(false);
-    }
+    // Recorded gates and best times belong to El Encinar.
+    app.change_site(Landscape::Encinar);
     app.set_demo_profile(trial.profile);
     app.restart_demo(false);
     app.show_cockpit();

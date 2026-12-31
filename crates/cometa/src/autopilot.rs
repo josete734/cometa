@@ -117,7 +117,14 @@ impl Frame {
 }
 
 /// Everything a dry run depends on. Any difference makes the last one stale.
-pub(crate) type Key = (Setup, Pose, [bool; 2], SimConfig, (f64, Option<f64>));
+pub(crate) type Key = (
+    Setup,
+    Pose,
+    [bool; 2],
+    SimConfig,
+    (f64, Option<f64>),
+    cometa_core::demo_world::Landscape,
+);
 
 pub(crate) fn key(setup: Setup, sim: &Sim, cfg: SimConfig) -> Key {
     (
@@ -126,6 +133,7 @@ pub(crate) fn key(setup: Setup, sim: &Sim, cfg: SimConfig) -> Key {
         [sim.wind_enabled(), sim.sport],
         cfg,
         sim.battery_state(),
+        sim.world().landscape(),
     )
 }
 

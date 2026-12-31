@@ -414,6 +414,10 @@ To explore another location, leave **F9** and open [Maps › Fly over](../mapas.
 
 To repeat a simulated incident, press **F10** in the simulator and open the [incident lab](../autopilot.md#incident-lab). Change a single condition and compare the result.
 
+Follow the dry river bed between sandstone walls in **Cobre**. Fly up a valley of firs towards snowy peaks in **Alba**, or explore the rocky coast of **Salina**. Touching the sea ends the attempt. All three landscapes are generated locally. Scored challenges keep their original course in El Encinar.
+
+Choose **4K** under **F7 › Simulator** to render up to 3840 × 2160 with WebGL 2. Resolution adapts to the available display area and performance. Recording and analysis still use 960 × 540. Press **F10** to [rehearse a manoeuvre in 3D](../autopilot.md#prepare-and-start).
+
 In **El Encinar** the Neo starts three metres above the H. Follow the tracks and ease off before the oak to judge the braking distance. Press **Esc** or up on the D-pad to pause. You can start on the ground on the same H, switch off the wind or mute **Propellers and air**. After pausing or changing controllers, release the keys and centre the sticks. If the active controller disconnects, choose **Continue** to resume.
 
 To practise height control, select **Meteor75, manual throttle** in **El Encinar** and open **F7 › Simulator battery**. Choose a starting charge between 50% and 100%. The preview estimates the throttle and loaded voltage at the start of a level hover in still air. Use **Start on the ground** for takeoff practice or **Start again in the air** to start at three metres. Changing the slider only prepares the next start. Returning to the clearing keeps the remaining charge. Leaving F9 clears the selection.

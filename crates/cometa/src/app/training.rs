@@ -9,7 +9,9 @@ use cometa_core::demo_guide::{
     AreaError, End, Guide, Orbit, Pass, SearchArea, Setup, Task, WATCH_RADIUS,
 };
 use cometa_core::demo_sim::{Phase, Pose, SimProfile, View, START_YAW};
-use cometa_core::demo_world::{World, SCENE_CREDIT};
+#[cfg(test)]
+use cometa_core::demo_world::World;
+use cometa_core::demo_world::SCENE_CREDIT;
 use serde_json::{json, Value};
 
 mod incidents;
@@ -94,8 +96,13 @@ fn ring(frame: &Frame, [e, n]: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
 }
 
 /// The clearing as the demo opens it.
+#[cfg(test)]
 fn clearing() -> Sim {
-    let mut sim = Sim::with_world(&cometa_core::demo::demo_snapshot(), World::bundled());
+    launch(Landscape::Encinar)
+}
+
+fn launch(site: Landscape) -> Sim {
+    let mut sim = Sim::with_world(&cometa_core::demo::demo_snapshot(), site.world());
     sim.reset_free_flight(false, false);
     sim
 }
@@ -107,7 +114,7 @@ pub(super) fn start(app: &CometaApp) -> Sim {
     let mut sim = match &app.demo {
         Some(demo) if !demo.sim.workshop() && demo.reason().is_none() => demo.sim.clone(),
         demo => {
-            let mut sim = clearing();
+            let mut sim = launch(app.demo_site);
             // The restart that leads there keeps this choice of the pilot.
             sim.sport = demo.as_ref().is_some_and(|demo| demo.sim.sport);
             sim
@@ -213,6 +220,14 @@ fn pilot(app: &mut CometaApp) -> Value {
         json!({ "why": why, "fix": fix })
     });
     json!({
+        "site":app.demo_site.id(),
+        "chart": if app.demo_site==Landscape::Encinar {Value::Null} else {
+            let frame=Frame::new(&launch(app.demo_site).pose());
+            let sheet=|r:f64|[[-r,r],[r,r],[r,-r],[-r,-r]].map(|xy|frame.place(xy));
+            json!({"src":format!("scene/{}/{}/map.jpg",env!("CARGO_PKG_VERSION"),app.demo_site.id()),
+                "name":app.demo_site.name(),
+                "corners":sheet(384.),"inset":sheet(32.)})
+        },
         "source": if blocked.is_some() { "blocked" } else { source },
         "observed": null,
         "task": task,
@@ -232,7 +247,7 @@ fn plan(app: &mut CometaApp) -> (Value, bool) {
             .demo
             .as_ref()
             .filter(|d| !d.sim.workshop())
-            .map_or_else(|| clearing().pose(), |d| d.sim.pose());
+            .map_or_else(|| launch(app.demo_site).pose(), |d| d.sim.pose());
         let frame = Frame::new(&p);
         let last = app.autopilot.last_drill;
         let here = [p.e, p.n];
@@ -295,7 +310,7 @@ fn plan(app: &mut CometaApp) -> (Value, bool) {
     // A big area may not fit; an orbit always does, unless it starts far too high.
     let late = task == Task::Search && run.end == Some(End::Timeout);
     // Where the last manoeuvre left it there may be trees in the way.
-    let astray = short && !late && !frame.like(&Frame::new(&clearing().pose()));
+    let astray = short && !late && !frame.like(&Frame::new(&launch(app.demo_site).pose()));
     let warning = short.then(|| {
         if late {
             let (done, all) = run.passes.unwrap_or_default();
@@ -694,7 +709,46 @@ fn playhead(app: &mut CometaApp) -> Value {
 /// the picture is missing. It reads what was recorded and changes nothing.
 fn camera(app: &CometaApp) -> Option<Value> {
     let guide = app.replaying()?;
-    let ground = |[e, n]: [f64; 2]| World::bundled().ground_h(e, n);
+    footage(app, guide)
+}
+
+/// No transport, commands, demo start or state mutation. Only a disposable
+/// local simulation may supply a camera to the planner.
+fn preview(app: &CometaApp, timed_loss: bool) -> Option<Value> {
+    if !matches!(app.lesson_source(), Source::Offline | Source::Simulator)
+        || app.autopilot.drill
+        || app.bench.is_some()
+        || app.confirm.is_some()
+        || app.guiding()
+        || app.replaying().is_some()
+        || (app.page_draws() && app.need_gpu_readback())
+        || !world::renders_in_page()
+    {
+        return None;
+    }
+    let setup = app.autopilot.setup();
+    let cfg = DemoState::sim_config(&app.settings);
+    let trial = if timed_loss {
+        if app.autopilot.task != Task::Follow {
+            return None;
+        }
+        let incident = crate::autopilot::Incidents {
+            loss: Some(crate::autopilot::Loss { from: 12_000 }),
+            ..Default::default()
+        };
+        Run::upset(setup, start(app), &cfg, incident).guide
+    } else {
+        Run::simulate(setup, start(app), &cfg)
+    };
+    if trial.samples().len() < 2 {
+        return None;
+    }
+    footage(app, &trial)
+}
+
+fn footage(app: &CometaApp, guide: &Guide) -> Option<Value> {
+    let world = app.demo_site.world();
+    let ground = |[e, n]: [f64; 2]| world.ground_h(e, n);
     // The names and heights of the marks in the cockpit.
     let (label, above) = match guide.task() {
         Task::Follow => (t("Piloto virtual"), 1.2),
@@ -732,6 +786,7 @@ fn camera(app: &CometaApp) -> Option<Value> {
             json!({
                 "t": s.t,
                 "at": view.pos,
+                "agl": s.height,
                 "f": view.f,
                 "u": view.u,
                 "drone": [e, n, floor + s.height],
@@ -742,7 +797,10 @@ fn camera(app: &CometaApp) -> Option<Value> {
         .collect();
     Some(json!({
         "label": label,
-        "credit": SCENE_CREDIT,
+        "version":env!("CARGO_PKG_VERSION"),"site":app.demo_site.id(),
+        "quality":app.gpu_quality_scale,"complete":guide.end()==Some(End::Complete),
+        "lost":guide.end()==Some(End::Lost),
+        "credit": if app.demo_site==Landscape::Encinar {SCENE_CREDIT} else {app.demo_site.name()},
         "tan": Pose::default().hfov_tan(),
         "wind": guide.recorded_wind(),
         "samples": samples,
@@ -798,6 +856,11 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         "pilot.wind" => return Ok(Some(wind_trial::compare(app).unwrap_or(Value::Null))),
         "pilot.incidents" | "pilot.trial" | "pilot.keep" | "pilot.forget" => {
             return incidents::command(app, name, args)
+        }
+        "pilot.preview" => {
+            return Ok(Some(
+                preview(app, args.bool("timedLoss").unwrap_or(false)).unwrap_or(Value::Null),
+            ))
         }
         "pilot.camera" => return Ok(Some(camera(app).unwrap_or(Value::Null))),
         "pilot.task" => {

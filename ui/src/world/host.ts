@@ -20,9 +20,20 @@ const PICTURE_MS = 1000 / 30
 const UNUSED_MS = 30_000
 const RELEASED = 'released'
 
-const canvas = document.createElement('canvas')
-canvas.className = 'invisible block h-full w-full'
-canvas.setAttribute('aria-hidden', 'true')
+function makeCanvas() {
+  const surface = document.createElement('canvas')
+  surface.className = 'invisible block h-full w-full'
+  surface.setAttribute('aria-hidden', 'true')
+  surface.addEventListener('webglcontextlost', (event) => {
+    if (surface === canvas) lost(event)
+  })
+  surface.addEventListener('webglcontextrestored', () => {
+    if (surface === canvas) failed = ''
+  })
+  return surface
+}
+let canvas = makeCanvas()
+let loaded: Scene['site']
 
 type Renderer = ReturnType<typeof createRenderer>
 let renderer: Renderer | null = null
@@ -36,6 +47,8 @@ const hosts: { box: HTMLElement; copy: HTMLCanvasElement }[] = []
 /** A finished manoeuvre, drawn again with the same scene for whoever reviews it. */
 export interface Replay {
   box: HTMLElement
+  /** A disposable forecast can be viewed before any simulator starts. */
+  offline?: Scene
   /** What its camera had in front, for the picture of `now`. */
   view: (now: number) => Pose
   /** It had to stop on its own. */
@@ -68,7 +81,7 @@ let lastTurn = 0
 let lastTick = 0
 let intervals: number[] = []
 let images = 0
-const adapt = governor()
+let adapt = governor()
 let factor = 1
 
 const flight = steady()
@@ -76,7 +89,7 @@ slice('pose').subscribe((pose) => flight.hear(pose, performance.now()))
 
 const encoder = new TextEncoder()
 function say(report: Record<string, unknown>) {
-  if (guest && !hosts.length) return
+  if (guest && (!hosts.length || !slice('scene').peek())) return
   const json = encoder.encode(JSON.stringify(report))
   const message = new Uint8Array(json.length + 1)
   message[0] = 1
@@ -148,13 +161,19 @@ async function prepare(scene: Scene) {
       powerPreference: 'high-performance',
     })
     if (!gl) throw new Error('WebGL 2')
-    const assets = await load(scene.version)
-    if (!(hosts.length || guest) || document.hidden || gl.isContextLost()) {
+    const assets = await load(scene.version, scene.site)
+    if (
+      !(hosts.length || guest) ||
+      document.hidden ||
+      gl.isContextLost() ||
+      (slice('scene').peek() ?? guest?.offline)?.site !== scene.site
+    ) {
       for (const image of [assets.sky, ...assets.photos.map((photo) => photo.image)]) image.close()
       if (gl.isContextLost()) throw new Error('context lost')
       return
     }
     renderer = createRenderer(gl, assets)
+    loaded = scene.site
     resetFrames()
   } catch (error) {
     fail(error)
@@ -163,14 +182,28 @@ async function prepare(scene: Scene) {
   }
 }
 
-canvas.addEventListener('webglcontextlost', (event) => {
+function lost(event: Event) {
   // Asks the browser to give the context back.
   event.preventDefault()
   if (failed !== RELEASED) fail('context lost', false)
-})
-canvas.addEventListener('webglcontextrestored', () => {
-  failed = ''
-})
+}
+
+// Release all textures, shadow maps and mesh buffers together. The old
+// canvas must not signal a lost context on behalf of the next landscape.
+function changeField() {
+  resetFrames()
+  reveal(false)
+  current = null
+  painted = null
+  renderer = null
+  const previous = canvas
+  canvas = makeCanvas()
+  previous.replaceWith(canvas)
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  gl = null
+  factor = 1
+  adapt = governor()
+}
 
 function visibility() {
   if (!hosts.length && !guest) return
@@ -189,10 +222,22 @@ document.addEventListener('visibilitychange', visibility)
 function tick(now: number) {
   if (document.hidden || !(hosts.length || guest)) return
   frame = requestAnimationFrame(tick)
-  const scene = slice('scene').peek()
+  const liveScene = slice('scene').peek()
+  const scene = liveScene ?? guest?.offline
   // Before anything else: what is detected, recorded or streamed is never a replay.
-  if (guest && (!scene || scene.readback || (failed && failed !== RELEASED))) stop(guest)
-  if (hosts.length) live(now, scene)
+  if (
+    guest &&
+    (!scene ||
+      scene.readback ||
+      (guest.offline && guest.offline.site !== scene.site) ||
+      (failed && failed !== RELEASED))
+  )
+    stop(guest)
+  if (scene && renderer && scene.site !== loaded) {
+    if (guest?.drawn && !guest.offline) stop(guest)
+    changeField()
+  }
+  if (hosts.length) live(now, liveScene)
   if (guest && scene) again(guest, now, scene)
 }
 
@@ -213,7 +258,7 @@ function live(now: number, scene: Scene | null) {
     return
   }
   const received = flight.at(now)
-  if (!received) return
+  if (!received || received.site !== scene.site) return
   // Scene and pose travel on different schedules. If the readback request
   // wins the race, the very first recorded image must still be onboard.
   const view = scene.readback && received.observer ? { ...received, observer: null } : received
@@ -254,7 +299,8 @@ function live(now: number, scene: Scene | null) {
     host.clientWidth * grow,
     host.clientHeight * grow,
     devicePixelRatio,
-    scene.quality * factor,
+    Math.min(scene.quality, 1) * factor,
+    scene.quality === 2,
   )
   if (size[0] !== width || size[1] !== height) {
     size = [width, height]
@@ -336,7 +382,8 @@ function again(replay: NonNullable<typeof guest>, now: number, scene: Scene) {
       box.clientWidth,
       box.clientHeight,
       devicePixelRatio,
-      scene.quality * factor,
+      Math.min(scene.quality, 1) * factor,
+      scene.quality === 2,
     )
     if (sameFrame(replay.drawn, view) && canvas.width === width && canvas.height === height) return
     fitCanvas(width, height)

@@ -77,12 +77,12 @@ export function MapView({
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibre.Map | null>(null)
   const [broken, setBroken] = useState(false)
-  const { base, relief, raised, flyby, overhead, lidar } = look
+  const { base, relief, raised, flyby, overhead, lidar, chart } = look
   const names = lang.value
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new language renames the places.
   const style = useMemo(
-    () => has && mapStyle(has, { base, relief, raised, flyby, overhead, lidar }, names, over),
-    [has, base, relief, raised, flyby, overhead, lidar, names, over],
+    () => has && mapStyle(has, { base, relief, raised, flyby, overhead, lidar, chart }, names, over),
+    [has, base, relief, raised, flyby, overhead, lidar, chart, names, over],
   )
   const latest = useRef({ style, start, label, onUnavailable })
   latest.current = { style, start, label, onUnavailable }

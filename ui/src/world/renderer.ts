@@ -405,6 +405,12 @@ export function createRenderer(gl: Gl, assets: Assets) {
   texture(gl, 0, gl.NEAREST)
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, grid.nx, grid.ny, 0, gl.RED, gl.FLOAT, grid.heights)
+  if (assets.surface.length) {
+    if (assets.surface.length !== 4 * grid.nx * grid.ny) throw new Error('landscape surface')
+    texture(gl, 1, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, grid.nx, grid.ny, 0, gl.RGBA, gl.UNSIGNED_BYTE, assets.surface)
+    gl.generateMipmap(gl.TEXTURE_2D)
+  }
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
   assets.photos.forEach((photo, level) => {
     texture(gl, 1 + level, gl.LINEAR_MIPMAP_LINEAR)
@@ -477,7 +483,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
     stand,
     lists: [new Float32Array(stand.length), new Float32Array(stand.length)],
     meshes: [true, false].map((near) => {
-      const { verts, indices } = treeMesh(kind, near)
+      const { verts, indices } = treeMesh(kind, near, assets.site === 'alba' && kind === 1)
       const vao = gl.createVertexArray()
       gl.bindVertexArray(vao)
       buffer(gl, gl.ARRAY_BUFFER, verts)
@@ -485,7 +491,8 @@ export function createRenderer(gl: Gl, assets: Assets) {
       attribute(gl, 1, 3, 32, 12)
       attribute(gl, 2, 2, 32, 24)
       buffer(gl, gl.ELEMENT_ARRAY_BUFFER, indices)
-      const places = buffer(gl, gl.ARRAY_BUFFER, stand.byteLength, gl.DYNAMIC_DRAW)
+      // The portrait pass needs a single instance even for an absent species.
+      const places = buffer(gl, gl.ARRAY_BUFFER, Math.max(32, stand.byteLength), gl.DYNAMIC_DRAW)
       attribute(gl, 3, 4, 32, 0, 1)
       attribute(gl, 4, 4, 32, 16, 1)
       return { vao, count: indices.length, places }
@@ -545,6 +552,9 @@ export function createRenderer(gl: Gl, assets: Assets) {
 
   const lens = program(gl, SHADERS.lens)
   const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES))
+  const supported = (format: number) =>
+    Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array)
+  const dual = [gl.RGBA8, gl.DEPTH_COMPONENT24].every((format) => supported(format).includes(2))
   const [smooth, flat, small] = [gl.createFramebuffer(), gl.createFramebuffer(), gl.createFramebuffer()]
   const colour = gl.createRenderbuffer()
   const depth = gl.createRenderbuffer()
@@ -567,9 +577,11 @@ export function createRenderer(gl: Gl, assets: Assets) {
   function resize(w: number, h: number) {
     if (size[0] === w && size[1] === h) return
     size = [w, h]
+    // At UHD an extra pair of colour/depth samples costs about 127 MiB.
+    const count = dual && w * h > 2560 * 1440 ? 2 : samples
     target(smooth, [
-      [gl.COLOR_ATTACHMENT0, colour, gl.RGBA8, w, h, samples],
-      [gl.DEPTH_ATTACHMENT, depth, gl.DEPTH_COMPONENT24, w, h, samples],
+      [gl.COLOR_ATTACHMENT0, colour, gl.RGBA8, w, h, count],
+      [gl.DEPTH_ATTACHMENT, depth, gl.DEPTH_COMPONENT24, w, h, count],
     ])
     gl.activeTexture(gl.TEXTURE0 + 17)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
@@ -708,6 +720,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.uniform1f(p.at('u_time'), time + (pose.preflight ?? 0))
       gl.uniform1f(p.at('u_windTime'), time)
       gl.uniform1i(p.at('u_wind'), pose.wind ? 1 : 0)
+      gl.uniform1i(p.at('u_site'), ['woods', 'cobre', 'alba', 'salina'].indexOf(assets.site))
       gl.uniform3fv(p.at('u_sun'), sun)
       gl.uniform3fv(p.at('u_eye'), pose.at)
       gl.uniformMatrix4fv(p.at('u_vp'), false, vp)
@@ -739,6 +752,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
       gl.uniform4f(p.at('u_grid'), grid.west, grid.south, grid.cell, 0)
       gl.uniform1i(p.at('u_heights'), 0)
       gl.uniform3fv(p.at('u_mean'), assets.mean)
+      if (assets.surface.length) gl.uniform1i(p.at('u_ortho0'), 1)
       assets.photos.forEach((photo, level) => {
         gl.uniform1i(p.at(`u_ortho${level}`), 1 + level)
         gl.uniform4fv(p.at(`u_xform[${level}]`), photo.xform)

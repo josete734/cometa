@@ -34,7 +34,7 @@ const HABITS: readonly Habit[] = [
 
 type Joint = [number, number, number, number]
 
-export function treeMesh(kind: number, near: boolean): TreeMesh {
+export function treeMesh(kind: number, near: boolean, fir = false): TreeMesh {
   const habit = HABITS[kind] as Habit
   const rand = dice(294 + kind)
   const points: number[] = []
@@ -63,12 +63,64 @@ export function treeMesh(kind: number, near: boolean): TreeMesh {
     }
   }
   // Leaves first: the corner of a spray comes from the index of its vertex.
-  leaves(habit, near ? 0 : 1, points, triangles, rand)
+  if (fir) whorls(points, triangles, rand, near)
+  else leaves(habit, near ? 0 : 1, points, triangles, rand)
   // Its own dice: the same boughs near and far away, however many leaves were drawn.
   const grain = dice(911 + kind)
   if (kind === 0) oak(limb, grain, near)
-  if (kind === 1) pine(limb, grain, near)
+  if (fir)
+    limb(
+      [
+        [0, 0, -0.05, 1.3],
+        [0, 0, 0.2, 0.88],
+        [0.12, 0, 0.57, 0.56],
+        [0, 0, 0.98, 0.05],
+      ],
+      near ? 9 : 5,
+    )
+  else if (kind === 1) pine(limb, grain, near)
   return { verts: new Float32Array(points), indices: new Uint32Array(triangles) }
+}
+
+// Drooping overlapping sprays on a spiral around one leader. Both LODs,
+// their shadows and the four distant portraits use the same crown envelope.
+function whorls(points: number[], triangles: number[], rand: () => number, near: boolean) {
+  const count = near ? 132 : 63
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count
+    const a = 2.399963 * i + 0.18 * rand()
+    const c = Math.cos(a),
+      s = Math.sin(a)
+    const reach = (0.79 + 0.21 * rand()) * (1 - t) ** 0.72 * Math.min(1, 0.64 + 4 * t)
+    const z = -0.77 + 1.76 * t
+    const open = 0.36 + t * 0.49
+    const n: Vec = [c * 0.8, s * 0.8, 0.6]
+    for (let j = 0; j < (near ? 5 : 3); j++) {
+      const along = j === 0 ? 0.34 : 0.66 + 0.34 * rand()
+      const len = (j === 0 ? 0.48 : 0.295) * reach
+      const half = (near ? 0.24 : 0.43) * Math.max(0.18, reach)
+      const base = points.length / 8
+      const tilt = (rand() - 0.5) * 1.3
+      for (const [x, y] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
+        const d = reach * along + x * len
+        const w = y * half + tilt * reach * 0.34
+        points.push(
+          c * d - s * w,
+          s * d + c * w,
+          z - x * 0.08 - d * 0.13 + tilt * y * 0.13,
+          ...n,
+          2,
+          open + 0.13 * x,
+        )
+      }
+      triangles.push(base, base + 1, base + 3, base, base + 3, base + 2)
+    }
+  }
 }
 
 /**

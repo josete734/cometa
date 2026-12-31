@@ -1,3 +1,4 @@
+import { GEOLOGY, SURFACE as LAND, WEATHER } from './landscapes'
 import { BARK_M, MEADOW_M, RELIEF_M } from './materials'
 
 /** Half a portrait of a tree, in crown radii across and in heights up: a little air around it. */
@@ -11,6 +12,7 @@ export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+uniform int u_site;
 `
 
 // Shared by the sky and everything that fades into it, so the horizon has no seam.
@@ -37,11 +39,19 @@ vec3 scene(vec3 c) {
 // Fitted to the horizon of the photographed sky: the hills fade into it without a seam.
 vec3 haze(vec3 dir) {
   float towards = 0.5 + 0.5 * dot(normalize(dir.xy + 1e-5), normalize(u_sun.xy));
+  if (u_site==1) return mix(vec3(0.52,0.465,0.43),vec3(1.,0.674,0.40),towards*towards);
+  if (u_site==2) return mix(vec3(0.39,0.58,0.795),vec3(0.84,0.92,1.02),towards*towards);
+  if (u_site==3) return mix(vec3(0.38,0.54,0.63),vec3(1.,0.76,0.58),towards*towards);
   return scene(mix(vec3(0.588, 0.651, 0.694), vec3(0.851, 0.918, 0.957), towards * towards));
 }
 vec3 fogged(vec3 col, vec3 from_eye) {
   float d = length(from_eye);
   float fog = (1.0 - exp(-d / 2100.0)) * (1.0 - 0.45 * clamp(from_eye.z / 160.0, 0.0, 1.0));
+  if(u_site!=0) {
+    float mist=(u_site==2?0.00112:u_site==1?0.00134:0.00094)*exp(-max(from_eye.z,0.)*0.0013);
+    fog=1.-exp(-d*mist);
+    fog=mix(fog,1.,smoothstep(530.,810.,length(from_eye.xy)));
+  }
   return mix(col, haze(from_eye), fog);
 }
 float hash21(vec2 p) {
@@ -102,6 +112,9 @@ float height(vec2 en) {
   vec2 edge = clamp(min(uv, 1.0 - uv) / u_edge[n], 0.0, 1.0); \\
   col = mix(col, texture(tex, uv).rgb, min(edge.x, edge.y)); }
 vec3 photo(vec2 en) {
+  if(u_site==1) return vec3(0.65,0.59,0.31);
+  if(u_site==2) return vec3(0.396,0.475,0.215);
+  if(u_site==3) return vec3(0.427,0.492,0.23);
   vec3 col = u_mean;
   LAYER(u_ortho2, 2)
   LAYER(u_ortho1, 1)
@@ -182,7 +195,7 @@ void main() {
   gl_Position = vec4(ndc, 0.0, 1.0);
 }`
 
-const SKY_FRAG = `${HEAD}${AIR}
+const SKY_FRAG = `${HEAD}${AIR}${WEATHER}
 in vec2 ndc;
 out vec4 color;
 uniform sampler2D u_dome; // north first, clockwise, from the zenith down to the horizon
@@ -207,7 +220,7 @@ vec3 dome(vec2 uv) {
 void main() {
   vec3 dir = normalize(u_f + u_r * ndc.x + u_u * ndc.y);
   vec2 at = vec2(atan(dir.x, dir.y) / 6.2831853, 1.0 - asin(clamp(dir.z, 0.0, 1.0)) / 1.5707963);
-  color = vec4(screen(scene(dome(at))), 1.0);
+  color = vec4(screen(u_site==0 ? scene(dome(at)) : skyLight(dir)), 1.0);
 }`
 
 // Line surveyed on the bundled ortho through the first two oaks: metres to its middle.
@@ -223,6 +236,7 @@ float lane(vec2 p) {
     - 0.42 * sin(0.29 * n + 0.42);
 }
 float track(vec2 p) {
+  if(u_site!=0)return 9.;
   return abs(lane(p)) + 8.0 * smoothstep(47.0, 60.0, abs(p.y - 19.0));
 }`
 
@@ -239,6 +253,9 @@ vec3 soil(vec3 mosaic) {
 // take, and none on the mat or under the wheels.
 vec3 turf(vec2 en, float green, float road) {
   float clump = vnoise(en * 0.62);
+  if (u_site==1) return vec3(0.62,clump*0.71-0.72,smoothstep(2.4,3.0,length(en)));
+  if (u_site==3 && height(en)<-4.1) return vec3(0.);
+  if (u_site==2 && height(en)>45.) return vec3(0.);
   return vec3(0.54 + 0.83 * clump, 1.5 * clump + 0.64 * (1.0 - smoothstep(0.53, 0.75, green)) - 0.92,
     smoothstep(2.31, 2.7, length(en)) * verge(road));
 }
@@ -303,6 +320,7 @@ vec2 walkerShadow(vec3 p) {
 }
 // Averaged over the pixel. At a grazing angle it is metres long, and a single
 // lookup would draw the gaps between the leaves as a comb.
+${GEOLOGY}
 float sunlight(vec3 p) {
   vec3 x = dFdx(p);
   vec3 y = dFdy(p);
@@ -385,6 +403,7 @@ void main() {
     shaded = max(shaded, 0.45 * cover(grass, 0.5) * (1.0 - smoothstep(5.0, 9.0, dist)));
   }
 
+${LAND}
   // The take-off pad, 2.3 m, as the core draws it.
   float home = length(en);
   // The wind has blown straw over its hem, which stands a finger off the ground.
@@ -442,6 +461,13 @@ void main() {
       + SUNSHINE * sun * (1.0 - 0.23 * shade) * (0.94 + 0.30 * pow(behind, 14.0)))
     * (1.0 - 0.94 * contact);
 
+  if(u_site!=0){
+    vec3 fill=u_site==1?vec3(0.31,0.255,0.265):vec3(0.191,0.267,0.397);
+    vec3 key=u_site==2?vec3(1.44,1.30,1.16):vec3(1.79,1.21,0.75);
+    float beam=rockMap.r*sun;
+    light=(fill*(0.78+0.22*n.z)*(1.-0.51*shade)+key*beam)*(1.-0.94*contact);
+    light+=frost*beam*0.4*pow(max(0.,dot(normalize(u_sun-ray/dist),n)),30.);
+  }
   light *= aircraftShadow(v_world, n, sun) * (1.0 - 0.42 * shaded) * (1.0 - 0.3 * hiker.y);
   color = vec4(screen(fogged(albedo * light, v_world - u_eye)), 1.0);
 }`
@@ -748,6 +774,12 @@ void main() {
   // The foot of a tuft is in the shade of its own blades.
   v_light *= (0.82 + 0.36 * a) * mix(low ? 0.74 : 0.46, 1.16, q.y);
   v_soil = soil(ground) * vec3(1.13, 1.04, 0.80);
+  if(u_site!=0) {
+    vec2 uv=(vec2(0.5)+(en-u_grid.xy)/u_grid.z)/vec2(textureSize(u_ortho0,0));
+    float exposure=textureLod(u_ortho0,uv,0.).r;
+    v_light*=0.29+0.71*exposure;
+    v_soil*=u_site==1?vec3(0.65,0.46,0.39):vec3(0.75,0.75,0.91);
+  }
   gl_Position = u_vp * vec4(p, 1.0);
 }`
 const GRASS_FRAG = `${HEAD}${AIR}

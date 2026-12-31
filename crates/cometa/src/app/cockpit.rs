@@ -1088,7 +1088,7 @@ fn picture(app: &mut CometaApp) -> Value {
         "detail": detail,
         "fill": app.fill_video(),
         "inset": inset,
-        "credit": if ground { cometa_core::demo_world::SCENE_CREDIT } else { "" },
+        "credit": if ground && app.demo_site==Landscape::Encinar { cometa_core::demo_world::SCENE_CREDIT } else { "" },
     })
 }
 
@@ -1277,7 +1277,7 @@ fn practice(app: &mut CometaApp) -> Value {
     let mut practice = json!({
         "paused": app.demo_paused,
         "clip": clip,
-        "scene": if demo.sim.workshop() { t("Taller") } else { "El Encinar" },
+        "scene": if demo.sim.workshop() { t("Taller") } else { demo.sim.world().landscape().name() },
         "workshop": demo.sim.workshop(),
         "observer": app.observer_view(),
         "challenge": challenge::practice(app),

@@ -439,15 +439,32 @@ pub(crate) fn sketch(app: &mut CometaApp) -> Value {
     };
     let on_box = |q: Point| place(atlas::project(q));
 
-    let photo = demo
+    let local = app
+        .demo
+        .as_ref()
+        .map(|d| d.sim.world().landscape())
+        .filter(|&s| s != cometa_core::demo_world::Landscape::Encinar);
+    let photo = (demo && local.is_none())
         .then(|| crate::map_studio::bundled::photo(c, wide, high))
         .flatten();
-    let sheet = match photo {
-        Some((name, corner, side)) => Some((format!("world/{name}"), corner, side, side)),
-        None => {
-            refresh_packs(&mut app.tracker);
-            let host = app.host.clone();
-            app.tracker.chart(&host, c, wide)
+    let sheet = if let Some(site) = local {
+        let origin = cometa_core::demo::HOME;
+        let [x, y] = atlas::project(origin);
+        let half = 384. / origin[0].to_radians().cos();
+        Some((
+            format!("scene/{}/{}/map.jpg", env!("CARGO_PKG_VERSION"), site.id()),
+            [x - half, y + half],
+            2. * half,
+            2. * half,
+        ))
+    } else {
+        match photo {
+            Some((name, corner, side)) => Some((format!("world/{name}"), corner, side, side)),
+            None => {
+                refresh_packs(&mut app.tracker);
+                let host = app.host.clone();
+                app.tracker.chart(&host, c, wide)
+            }
         }
     };
     let sheet = sheet.map(|(src, corner, w, h)| {

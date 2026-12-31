@@ -1161,3 +1161,76 @@ fn the_windy_copy_is_the_flight_that_follows() {
     drop(app);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn preview_on_each_landscape_is_an_offline_flight_on_a_copy() {
+    let mut app = isolated_app();
+    app.show_tab(Tab::Autopilot);
+    for site in Landscape::NEW {
+        app.change_site(site);
+        assert!(app.demo.is_none());
+        let view = pilot(&mut app);
+        assert_eq!(view["site"], site.id());
+        assert_eq!(view["chart"]["corners"].as_array().unwrap().len(), 4);
+        for (_, id) in TASKS {
+            ask(&mut app, "pilot.task", json!({"to":id}));
+            let film = preview(&app, false).expect("forecast camera");
+            assert_eq!(film["site"], site.id());
+            assert!(film["samples"].as_array().unwrap().len() > 40);
+            assert_eq!(film["complete"], true, "{site:?}/{id}");
+            if id == "follow" {
+                let lost = preview(&app, true).expect("loss rehearsal");
+                assert_eq!(lost["lost"], true);
+                assert_eq!(lost["complete"], false);
+                let end = lost["samples"].as_array().unwrap().last().unwrap()["t"]
+                    .as_f64()
+                    .unwrap();
+                assert!((end - 12.).abs() < 0.051);
+            } else {
+                assert!(preview(&app, true).is_none());
+            }
+            assert!(app.demo.is_none() && app.dry && !app.guiding());
+        }
+    }
+    app.snapshot.stage = Stage::Live;
+    assert!(preview(&app, false).is_none());
+    assert!(pilot(&mut app).get("chart").is_none());
+}
+
+#[test]
+#[ignore = "exports local Autopilot plans for the offline UI integration test"]
+fn export_simulator_fields_for_autopilot() {
+    let root = std::path::PathBuf::from(std::env::var_os("COMETA_SCENE_EXPORT").unwrap());
+    let mut app = isolated_app();
+    app.show_tab(Tab::Autopilot);
+    for (site, task) in Landscape::NEW
+        .into_iter()
+        .zip(["orbit", "follow", "search"])
+    {
+        let dir = root.join(site.id());
+        std::fs::create_dir_all(&dir).unwrap();
+        app.change_site(site);
+        ask(&mut app, "pilot.task", json!({"to":task}));
+        let fixtures = json!({"pilot":pilot(&mut app),"forecast":preview(&app,false).unwrap()});
+        std::fs::write(
+            dir.join("trial.json"),
+            serde_json::to_vec(&fixtures).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn changing_sites_discards_the_old_flight_and_rehearses_in_the_new_world() {
+    let (mut app, _dir) = demo_app("landscape-change");
+    for site in Landscape::NEW {
+        app.change_site(site);
+        let before = app.demo.as_ref().unwrap().sim.pose();
+        let (_, run) = rehearse(&mut app);
+        assert_eq!(run.end, Some(End::Complete));
+        assert_eq!(app.autopilot.rehearsed.as_ref().unwrap().0 .5, site);
+        assert_eq!(app.demo.as_ref().unwrap().sim.pose(), before);
+        fly(&mut app, "orbit", 40, LessonEnd::Stopped);
+        assert_eq!(app.demo.as_ref().unwrap().sim.world().landscape(), site);
+    }
+}

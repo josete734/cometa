@@ -4,12 +4,103 @@ import { Icon } from '../kit/Icon'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 
-/** Unadorned frames from the two playable locations, packaged for offline use. */
+import type { Site } from '../world/types'
+
+/** Actual frames from the local camera, packaged for offline use. */
 const woods = new URL('../assets/encinar.jpg', import.meta.url).href
 const room = new URL('../assets/taller.jpg', import.meta.url).href
 
-function route(inside: boolean) {
-  return inside
+const pictures = {
+  woods,
+  room,
+  cobre: new URL('../assets/cobre.jpg', import.meta.url).href,
+  alba: new URL('../assets/alba.jpg', import.meta.url).href,
+  salina: new URL('../assets/salina.jpg', import.meta.url).href,
+}
+type Location = Site | 'room'
+const outdoors: Site[] = ['woods', 'cobre', 'alba', 'salina']
+const locations: Location[] = [...outdoors, 'room']
+export function siteName(site: Location) {
+  return site === 'room'
+    ? t('Taller')
+    : { woods: 'El Encinar', cobre: 'Cobre', alba: 'Alba', salina: 'Salina' }[site]
+}
+
+export function Sites({
+  value,
+  planner = false,
+  compact = false,
+  preview = false,
+}: {
+  value: Location
+  planner?: boolean
+  compact?: boolean
+  preview?: boolean
+}) {
+  return (
+    <Choices<Location>
+      label={t('Escenario')}
+      value={value}
+      options={planner ? outdoors : locations}
+      onChange={(id) => ask('sim.site', { id })}
+      class={cx(
+        'grid min-w-0 gap-1.5',
+        planner
+          ? 'grid-cols-2'
+          : 'grid-cols-[1.65fr_1fr_1fr] [&>label:last-child]:col-span-2 @min-[21rem]/sites:grid-cols-3',
+        preview && '@min-[31rem]/sites:grid-cols-5 @min-[31rem]/sites:[&>label:last-child]:col-span-1',
+      )}
+      each={(_, here) =>
+        cx(
+          'cut cut-8 group flex min-w-0 items-end overflow-hidden bg-plate-2',
+          planner
+            ? 'h-16 tight:h-13'
+            : compact
+              ? 'h-14 @max-[21rem]/sites:h-9'
+              : preview
+                ? 'h-24 @max-[31rem]/sites:h-15 @max-[21rem]/sites:h-10'
+                : 'h-25 compact:h-20',
+          here && 'edge [--edge:var(--color-flare)]',
+        )
+      }
+    >
+      {(id, here) => (
+        <>
+          <img
+            src={pictures[id]}
+            alt=""
+            draggable={false}
+            class={cx(
+              'pointer-events-none absolute inset-0 size-full object-cover transition-opacity',
+              !here && 'opacity-65 group-hover:opacity-90',
+            )}
+          />
+          <span
+            class={cx(
+              'relative flex w-full items-center gap-1 bg-linear-to-t from-night/95 via-night/60 to-transparent px-2 pt-5 pb-2 font-semibold text-sm',
+              !planner && '@max-[21rem]/sites:px-1 @max-[21rem]/sites:pb-1 @max-[21rem]/sites:text-xs',
+            )}
+          >
+            <span class="mr-auto min-w-0 truncate">{siteName(id)}</span>
+            {here && (
+              <Icon
+                name="check"
+                size={14}
+                class="absolute top-1 right-1 rounded-full bg-night/80 p-0.5 text-flare compact:hidden @max-[21rem]/sites:hidden"
+              />
+            )}
+          </span>
+        </>
+      )}
+    </Choices>
+  )
+}
+
+function route(site: Location) {
+  if (site === 'cobre') return t('Sigue el cauce seco entre las torres de arenisca.')
+  if (site === 'alba') return t('Remonta el valle entre abetos y cumbres nevadas.')
+  if (site === 'salina') return t('Rodea los islotes. Tocar el agua termina el vuelo.')
+  return site === 'room'
     ? t('Cruza la puerta, pasa bajo la mesa y vuelve por la estantería.')
     : t('Sal del claro y sigue el camino entre las encinas.')
 }
@@ -19,10 +110,11 @@ function route(inside: boolean) {
 export function Playground() {
   const sim = useSlice('sim_setup')
   if (!sim) return null
+  const site = sim.workshop ? 'room' : (sim.site ?? 'woods')
   return (
     <div class="absolute inset-0 flex flex-col justify-end">
       <img
-        src={sim.workshop ? room : woods}
+        src={pictures[site]}
         alt=""
         draggable={false}
         class={cx('absolute inset-0 size-full object-cover', !sim.workshop && 'object-[30%_center]')}
@@ -30,10 +122,8 @@ export function Playground() {
       <div class="absolute inset-0 bg-linear-to-t from-night via-night/15 to-transparent" />
       <div class="relative grid max-h-full gap-6 overflow-y-auto bg-linear-to-t from-night via-night/70 to-transparent p-8 pt-16 compact:gap-4 compact:p-5 compact:pt-12 tight:gap-2 tight:p-3 tight:pt-8">
         <div>
-          <h2 class="display text-d4 compact:text-d3 tight:text-d2">
-            {sim.workshop ? t('Taller') : 'El Encinar'}
-          </h2>
-          <p class="mt-1 text-pretty tight:hidden">{route(sim.workshop)}</p>
+          <h2 class="display text-d4 compact:text-d3 tight:text-d2">{siteName(site)}</h2>
+          <p class="mt-1 text-pretty tight:hidden">{route(site)}</p>
         </div>
         <FlightOptions preview />
       </div>
@@ -52,54 +142,21 @@ export function FlightOptions({
 }) {
   const sim = useSlice('sim_setup')
   if (!sim) return null
+  const site = sim.workshop ? 'room' : (sim.site ?? 'woods')
   return (
-    <div class={cx('grid min-w-0 gap-2 text-paper', compact || preview ? 'tight:text-sm' : 'pt-6')}>
-      <Choices
-        label={t('Escenario')}
-        value={sim.workshop ? 'room' : 'woods'}
-        options={['woods', 'room']}
-        onChange={(where) => ask('sim.workshop', { on: where === 'room' })}
-        class={cx('grid min-w-0 gap-2', compact ? 'tight:grid-cols-2' : 'grid-cols-2')}
-        each={(_, here) =>
-          cx(
-            'cut cut-8 group flex min-w-0 items-end overflow-hidden bg-plate-2',
-            compact
-              ? observer != null
-                ? 'h-16 tight:h-12'
-                : 'h-18 tight:h-12'
-              : preview
-                ? 'h-24 compact:h-20 tight:h-15'
-                : 'h-33 compact:h-25',
-            here && 'edge [--edge:var(--color-paper)]',
-          )
-        }
-      >
-        {(where, here) => (
-          <>
-            <img
-              src={where === 'woods' ? woods : room}
-              alt=""
-              draggable={false}
-              class={cx(
-                'pointer-events-none absolute inset-0 size-full object-cover transition-opacity',
-                !here && 'opacity-65 group-hover:opacity-90',
-              )}
-            />
-            <span class="relative flex w-full items-center gap-1 bg-linear-to-t from-night/95 via-night/60 to-transparent px-3 pt-5 pb-2 font-semibold tight:px-2">
-              <span class="mr-auto min-w-0 truncate">{where === 'woods' ? 'El Encinar' : t('Taller')}</span>
-              {here && (
-                <Icon name="check" size={18} class={preview || compact ? 'tight:hidden' : undefined} />
-              )}
-            </span>
-          </>
-        )}
-      </Choices>
+    <div
+      class={cx(
+        '@container/sites grid min-w-0 gap-2 text-paper',
+        compact || preview ? 'tight:text-sm' : 'pt-6',
+      )}
+    >
+      <Sites value={site} compact={compact} preview={preview} />
       {/* The outdoor thumbnail is visible even when the workshop is selected. */}
       <p class="text-paper-2 text-xs">El Encinar · {sim.woodsCredit}</p>
       {sim.attempt ? (
         <p class="text-amber text-sm">{t('Cambiar de escenario termina el intento.')}</p>
       ) : !compact && !preview ? (
-        <p class="text-paper-2 text-sm">{route(sim.workshop)}</p>
+        <p class="text-paper-2 text-sm">{route(site)}</p>
       ) : null}
       <div
         class={

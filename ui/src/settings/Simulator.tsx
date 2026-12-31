@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { ask, useSlice } from '../bridge/client'
 import { Challenges } from '../cockpit/Challenges'
-import { FlightOptions } from '../cockpit/FlightOptions'
+import { FlightOptions, siteName } from '../cockpit/FlightOptions'
 import { recordedLean } from '../cockpit/hover'
 import DRONES from '../connect/drones.json'
 import { Button, Choices, Segmented, Slider, Switch } from '../kit/controls'
@@ -79,6 +79,7 @@ export default function Simulator() {
     { value: '50', label: t('Baja') },
     { value: '75', label: t('Media') },
     { value: '100', label: t('Alta') },
+    { value: '200', label: '4K' },
   ]
   return (
     <Split moment={<Craft sim={sim} />}>
@@ -96,7 +97,7 @@ export default function Simulator() {
           <Row
             id="pack"
             title={t('Carga inicial')}
-            detail={t('Se aplica al reiniciar el vuelo libre en El Encinar.')}
+            detail={t('Se aplica al reiniciar el vuelo libre en exteriores.')}
             wide
           >
             <Slider
@@ -283,8 +284,20 @@ export default function Simulator() {
             </Row>
           </>
         )}
-        <Row id="quality" title={t('Calidad del escenario')}>
+        <Row
+          id="quality"
+          title={t('Calidad del escenario')}
+          wide
+          detail={
+            sim.quality === 200
+              ? t(
+                  'Hasta 3840 × 2160 según la pantalla y el rendimiento. La grabación mantiene su resolución.',
+                )
+              : undefined
+          }
+        >
           <Segmented
+            class="text-sm *:px-2 tight:*:px-1.5"
             label={t('Calidad del escenario')}
             value={String(sim.quality)}
             options={qualities.map((q) => ({ ...q, disabled: off }))}
@@ -296,7 +309,7 @@ export default function Simulator() {
           title={t('Vídeo de fondo')}
           detail={
             sim.video ??
-            (sim.external ? t('Vídeo propio') : sim.workshop ? t('Taller') : t('El claro del bosque'))
+            (sim.external ? t('Vídeo propio') : sim.workshop ? t('Taller') : siteName(sim.site ?? 'woods'))
           }
         >
           {sim.external && (

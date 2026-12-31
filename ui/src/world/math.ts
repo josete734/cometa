@@ -91,6 +91,7 @@ export function sameFrame(a: Pose | null, b: Pose) {
     a.preflight === b.preflight &&
     a.epoch === b.epoch &&
     a.workshop === b.workshop &&
+    a.site === b.site &&
     a.whoop === b.whoop &&
     a.wind === b.wind &&
     a.tan === b.tan &&
@@ -172,6 +173,7 @@ export function steady() {
         clock(pose) < clock(last) ||
         pose.epoch !== last.epoch ||
         pose.workshop !== last.workshop ||
+        pose.site !== last.site ||
         !pose.observer !== !last.observer
       ) {
         past = []
@@ -281,11 +283,12 @@ export function groundHeight({ nx, ny, cell, west, south, heights }: Grid, e: nu
   return lerp(lerp(at(0, 0), at(1, 0), x - i), lerp(at(0, 1), at(1, 1), x - i), y - j)
 }
 
-/** Pixels to draw: the screen's times the quality, up to 1080p, in even numbers. */
-export function pictureSize(width: number, height: number, ratio: number, scale: number) {
-  let w = Math.max(width, 1) * Math.min(Math.max(ratio, 0.5), 4) * Math.min(Math.max(scale, 0.3), 1)
+/** Pixels to draw: the screen's times the quality, up to 1080p or UHD. A separate cap keeps adaptive scaling effective at 4K. */
+export function pictureSize(width: number, height: number, ratio: number, scale: number, uhd = false) {
+  const fraction = Math.min(Math.max(scale, 0.3), 1)
+  let w = Math.max(width, 1) * Math.min(Math.max(ratio, 0.5), 4) * (uhd ? 1 : fraction)
   let h = (w * Math.max(height, 1)) / Math.max(width, 1)
-  const k = Math.min(1, 1920 / w, 1080 / h)
+  const k = uhd ? fraction * Math.min(1, 3840 / w, 2160 / h) : Math.min(1, 1920 / w, 1080 / h)
   w *= k
   h *= k
   const even = (v: number, min: number) => Math.max(min, Math.round(v / 2) * 2)

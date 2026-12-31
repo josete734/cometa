@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use cometa_core::demo::HOME;
 use cometa_core::demo_ortho;
-use cometa_core::demo_world::{Kind, Tree, World, SUN};
+use cometa_core::demo_world::{Kind, Landscape, Tree, World};
 use serde_json::{json, Value};
 
 use crate::bridge::Loan;
@@ -91,52 +91,66 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
     let (nx, ny, cell, west, south, heights) = world.grid();
     let heights = data.floats(heights.iter().copied());
     // Three rings of ground, finer near the drone: ±240 m, ±850 m and ±3.4 km.
-    let rings: Vec<_> = [(160, 240.0, 0.0), (128, 850.0, 215.0), (96, 3400.0, 780.0)]
-        .into_iter()
-        .map(|(cells, half, hole): (u32, f32, f32)| {
-            let (verts, indices) = build_ring_mesh(cells, half, hole);
-            let verts: Vec<f32> = verts.into_iter().flatten().collect();
-            json!({
-                "step": 2.0 * half / cells as f32,
-                "verts": data.floats(verts.into_iter()),
-                "indices": data.ints(&indices),
+    let rings: Vec<_> = if world.landscape() == Landscape::Encinar {
+        [(160, 240.0, 0.0), (128, 850.0, 215.0), (96, 3400.0, 780.0)]
+    } else {
+        [(192, 192., 0.), (192, 384., 180.), (192, 768., 356.)]
+    }
+    .into_iter()
+    .map(|(cells, half, hole): (u32, f32, f32)| {
+        let (verts, indices) = build_ring_mesh(cells, half, hole);
+        let verts: Vec<f32> = verts.into_iter().flatten().collect();
+        json!({
+            "step": 2.0 * half / cells as f32,
+            "verts": data.floats(verts.into_iter()),
+            "indices": data.ints(&indices),
+        })
+    })
+    .collect();
+    let trees: Vec<_> = [
+        Kind::Encina,
+        if world.landscape() == Landscape::Alba {
+            Kind::Fir
+        } else {
+            Kind::Pino
+        },
+        Kind::Matorral,
+    ]
+    .into_iter()
+    .map(|kind| {
+        let stand: Vec<f32> = world
+            .trees()
+            .iter()
+            .filter(|t| t.kind == kind)
+            .flat_map(|t| {
+                let tree = TreeInstance::from_tree(t);
+                tree.pos_h.into_iter().chain(tree.shape)
             })
-        })
-        .collect();
-    let trees: Vec<_> = [Kind::Encina, Kind::Pino, Kind::Matorral]
-        .into_iter()
-        .map(|kind| {
-            let stand: Vec<f32> = world
-                .trees()
-                .iter()
-                .filter(|t| t.kind == kind)
-                .flat_map(|t| {
-                    let tree = TreeInstance::from_tree(t);
-                    tree.pos_h.into_iter().chain(tree.shape)
-                })
-                .collect();
-            let unit = Tree {
-                e: 0.0,
-                n: 0.0,
-                base: 0.0,
-                height: 1.0,
-                crown_r: 1.0,
-                kind,
-                hero: 0,
-                seed: 0,
-            };
-            let (at, half) = unit.crown();
-            json!({"crown": [at, half], "stand": data.floats(stand.into_iter())})
-        })
-        .collect();
+            .collect();
+        let unit = Tree {
+            e: 0.0,
+            n: 0.0,
+            base: 0.0,
+            height: 1.0,
+            crown_r: 1.0,
+            kind,
+            hero: 0,
+            seed: 0,
+        };
+        let (at, half) = unit.crown();
+        json!({"crown": [at, half], "stand": data.floats(stand.into_iter())})
+    })
+    .collect();
+    let surface = data.add(world.surface().len(), world.surface().iter().copied());
     let mut head = json!({
+        "site":world.landscape().id(),"surface":surface,
         "grid": {"nx": nx, "ny": ny, "cell": cell, "west": west, "south": south, "heights": heights},
         "rings": rings,
         "trees": trees,
         "workshop": cometa_core::demo_workshop::BOXES,
         "ortho": ortho,
         "mean": mean,
-        "sun": SUN,
+        "sun": world.landscape().sun(),
     })
     .to_string()
     .into_bytes();
@@ -167,12 +181,88 @@ fn photos() -> (Vec<Value>, [f32; 3]) {
     (ortho, demo_ortho::GPU_MEAN)
 }
 
+/// Shaded relief, looking straight down. No map tiles or geographic data.
+fn overview(w: &World, close: bool) -> Vec<u8> {
+    let dim = if close { 1536u32 } else { 1024 };
+    let pixel = if close { 64. } else { 768. } / f64::from(dim);
+    let half = 0.5 * f64::from(dim);
+    let [sx, sy, sz] = w.landscape().sun();
+    let mut image = image::RgbImage::from_fn(dim, dim, |x, y| {
+        let e = (x as f64 + 0.5 - half) * pixel;
+        let n = (half - 0.5 - y as f64) * pixel;
+        let [a, b, c] = w.normal(e, n);
+        let z = w.ground_h(e, n);
+        let mut pigment = w.landscape().pigment(z, c, 0.);
+        let mut shade = 0.56 + 0.53 * (a * sx + b * sy + c * sz).max(0.);
+        let r = e.hypot(n);
+        if r < 2.27 {
+            // Same two uprights, crossbar and circle as the FPV mat.
+            let mark = (r - 1.95).abs() < 0.1
+                || ((e.abs() - 0.675).abs() < 0.125 && n.abs() < 1.)
+                || (e.abs() < 0.8 && n.abs() < 0.12);
+            pigment = if mark {
+                [224., 219., 205.]
+            } else {
+                [45., 53., 61.]
+            };
+        } else if close && !w.landscape().water(z) {
+            shade *= w.landscape().path_detail(e, n);
+        }
+        image::Rgb(pigment.map(|v| (v * shade) as u8))
+    });
+    for tree in w.trees() {
+        let x = (half + tree.e / pixel) as i32;
+        let y = (half - tree.n / pixel) as i32;
+        let r = (tree.crown_r / pixel).ceil() as i32;
+        if x < -r || y < -r || x - r >= dim as i32 || y - r >= dim as i32 {
+            continue;
+        }
+        for i in -r..=r {
+            for j in -r..=r {
+                if i * i + j * j <= r * r {
+                    if let Some(px) = image.get_pixel_mut_checked((x + i) as u32, (y + j) as u32) {
+                        *px = image::Rgb([43, 65, 41]);
+                    }
+                }
+            }
+        }
+    }
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 92)
+        .encode_image(&image)
+        .expect("fixed RGB raster");
+    bytes
+}
+
 /// `scene/<version>/…` of the page. Built on the server's thread when first asked.
 pub(super) fn lend(rest: &str, _query: &str) -> Option<Loan> {
     static SCENE: OnceLock<Vec<u8>> = OnceLock::new();
     let file = rest
         .strip_prefix(env!("CARGO_PKG_VERSION"))?
         .strip_prefix('/')?;
+    if let Some((id, part)) = file.split_once('/') {
+        static FIELDS: [OnceLock<Vec<u8>>; 3] = [const { OnceLock::new() }; 3];
+        static INSETS: [OnceLock<Vec<u8>>; 3] = [const { OnceLock::new() }; 3];
+        static CHARTS: [OnceLock<Vec<u8>>; 3] = [const { OnceLock::new() }; 3];
+        let site = Landscape::from_id(id)?;
+        let slot = Landscape::NEW.iter().position(|&s| s == site)?;
+        let (mime, bytes) = match part {
+            "scene.bin" => (
+                "application/octet-stream",
+                FIELDS[slot].get_or_init(|| pack(site.world(), &[], [0.48, 0.52, 0.37])),
+            ),
+            "map.jpg" => (
+                "image/jpeg",
+                CHARTS[slot].get_or_init(|| overview(site.world(), false)),
+            ),
+            "pad.jpg" => (
+                "image/jpeg",
+                INSETS[slot].get_or_init(|| overview(site.world(), true)),
+            ),
+            _ => return None,
+        };
+        return Some(Loan::Bytes(mime, bytes.as_slice().into()));
+    }
     if file == "scene.bin" {
         let scene = SCENE.get_or_init(|| {
             let (ortho, mean) = photos();
@@ -195,6 +285,56 @@ pub(super) fn lend(rest: &str, _query: &str) -> Option<Loan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "exports the original maps for the offline WebGL image tests"]
+    fn export_simulator_fields() {
+        let root = std::path::PathBuf::from(std::env::var_os("COMETA_SCENE_EXPORT").unwrap());
+        for site in Landscape::NEW {
+            let folder = root.join(site.id());
+            std::fs::create_dir_all(&folder).unwrap();
+            for name in ["scene.bin", "map.jpg", "pad.jpg"] {
+                let Some(Loan::Bytes(_, data)) = lend(
+                    &format!("{}/{}/{name}", env!("CARGO_PKG_VERSION"), site.id()),
+                    "",
+                ) else {
+                    panic!()
+                };
+                std::fs::write(folder.join(name), &data).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn original_sites_lend_only_the_requested_field_and_its_local_chart() {
+        let request = |name: &str| lend(&format!("{}/{name}", env!("CARGO_PKG_VERSION")), "");
+        for bad in [
+            "salina/ortho0.jpg",
+            "woods/scene.bin",
+            "cobre/../scene.bin",
+            "alba/",
+            "other/map.jpg",
+        ] {
+            assert!(request(bad).is_none());
+        }
+        for site in Landscape::NEW {
+            let Some(Loan::Bytes("application/octet-stream", data)) =
+                request(&format!("{}/scene.bin", site.id()))
+            else {
+                panic!()
+            };
+            let length = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize;
+            let info: Value = serde_json::from_slice(&data[4..4 + length]).unwrap();
+            assert_eq!(info["site"], site.id());
+            assert_eq!(info["ortho"], serde_json::json!([]));
+            assert_eq!(info["surface"]["len"], 769 * 769);
+            let Some(Loan::Bytes("image/jpeg", chart)) = request(&format!("{}/map.jpg", site.id()))
+            else {
+                panic!()
+            };
+            assert!(chart.starts_with(&[255, 216, 255]));
+        }
+    }
 
     #[test]
     fn terrain_rings_omit_inner_hole() {
@@ -226,7 +366,7 @@ mod tests {
         }
         let mut found = Vec::new();
         arrays(&head, &mut found);
-        assert_eq!(found.len(), 1 + 3 * 2 + 3);
+        assert_eq!(found.len(), 2 + 3 * 2 + 3);
         assert!(found
             .iter()
             .all(|(at, len)| at % 4 == 0 && at + len * 4 <= data));

@@ -20,6 +20,10 @@ La duración de la órbita se mide desde el claro y en reposo. Si llegas en movi
 
 ## Preparar y empezar
 
+Sin un equipo conectado, elige **El Encinar**, **Cobre**, **Alba** o **Salina** en el panel de preparación. El relieve, el recorrido del piloto y la vista de la cámara corresponden al escenario elegido. Cambiarlo reinicia el vuelo libre en la H.
+
+**Ensayo 3D** calcula el recorrido de Sígueme, Vigilar, Buscar u Órbita sobre una copia de la simulación. Puedes pausar, arrastrar la barra y alternar entre 1×, 2× y 0,5×. Puedes ampliar la cámara a toda la ventana. Si activas la pérdida de referencia en Sígueme, el ensayo también se interrumpe a los 12 s. Pulsa **Mapa** para volver al plan. El ensayo no inicia un vuelo ni controla un equipo. Una ruta terminada en la simulación no demuestra que sea viable en el mundo real.
+
 1. Elige el ejercicio. El mapa enseña lo que se va a volar.
 2. Pulsa **Preparar simulación**. Si no había simulador abierto, se abre.
 3. En la cabina, deja teclas y palancas en reposo y pulsa **Iniciar simulación** (o **Intro**, o **A** en el mando). Con **Cancelar** no empieza.
@@ -95,7 +99,7 @@ En **Buscar** y **Órbita**, la lista tiene cada pasada o cuarto de vuelta con e
 
 La barra inferior reproduce la maniobra a 0,5×, 1×, 2× o 4×. **Momento anterior** y **Momento siguiente** saltan al principio o al final de cada pasada. El dron del mapa apunta hacia donde miraba en ese instante, que no siempre es hacia donde iba.
 
-Pulsa **Cámara** para ver el ejercicio desde el dron virtual. Cometa vuelve a dibujar El Encinar con la posición y la orientación guardadas en cada muestra. El rombo señala la referencia cuando entra en el encuadre. Es una reconstrucción aproximada, sin grabar vídeo. Al cambiar entre **Mapa** y **Cámara** se conserva el instante del repaso. Si la escena está ocupada por la visión, la grabación o la emisión, puedes continuar en el mapa.
+Pulsa **Cámara** para ver el ejercicio desde el dron virtual. Cometa vuelve a dibujar el escenario elegido con la posición y la orientación guardadas en cada muestra. El rombo señala la referencia cuando entra en el encuadre. Es una reconstrucción aproximada, sin grabar vídeo. Al cambiar entre **Mapa** y **Cámara** se conserva el instante del repaso. Si la escena está ocupada por la visión, la grabación o la emisión, puedes continuar en el mapa.
 
 El recorrido se guarda solo en memoria. Se pierde al hacer otro ejercicio, borrarlo con **Borrar el recorrido**, reiniciar el simulador o salir de él. No crea un vuelo en **Vuelos**.
 
@@ -143,6 +147,10 @@ Cometa conserva en memoria el identificador del enlace durante la conexión aunq
 Orbit times are measured from a hover in the clearing. If you arrive moving or at a different height, the drone settles before counting the turn. Passing through the centre does not count as a half turn.
 
 ## Prepare and start
+
+With no aircraft connected, select **El Encinar**, **Cobre**, **Alba** or **Salina** during setup. The terrain, walker path and camera match the chosen field. Changing the field resets free flight at the H.
+
+**3D rehearsal** runs Follow, Watch, Search or Orbit on a copy of the simulation. Pause, scrub through the route or cycle through 1×, 2× and 0.5×. Expand the camera to fill the window. If you enable reference loss in Follow, the rehearsal stops at 12 seconds too. Choose **Map** to return to the plan. Rehearsal never starts a flight or controls a device. Completing a simulated route does not establish that it is safe to fly in the real world.
 
 1. Choose the exercise. The map shows what will be flown.
 2. Press **Prepare simulation**. If the simulator was not open, it opens.
@@ -219,7 +227,7 @@ In **Search** and **Orbit**, the list has every pass or quarter turn with the in
 
 The bar below plays the manoeuvre at 0.5×, 1×, 2× or 4×. **Previous moment** and **Next moment** jump to the start or the end of each pass. The drone on the map points where it was facing at that instant, which is not always where it was going.
 
-Select **Camera** for the virtual aircraft's view. Cometa draws El Encinar again using the position and orientation recorded at each sample. A diamond marks the reference when it comes into view. This is an approximate reconstruction. It records no video. Changing between **Map** and **Camera** keeps your place in the replay. If vision, recording or streaming needs the scene, you can continue on the map.
+Select **Camera** for the virtual aircraft's view. Cometa draws the selected field again using the position and orientation recorded at each sample. A diamond marks the reference when it comes into view. This is an approximate reconstruction. It records no video. Changing between **Map** and **Camera** keeps your place in the replay. If vision, recording or streaming needs the scene, you can continue on the map.
 
 The path is kept in memory only. It is lost when you fly another exercise, delete it with **Delete the recorded path**, restart the simulator or leave it. It creates no flight in **Flights**.
 

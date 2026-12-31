@@ -352,7 +352,18 @@ impl Sim {
             return;
         }
         self.pos[2] = floor;
-        let down = -self.vel[2];
+        let mut down = -self.vel[2];
+        if !self.workshop && self.world.landscape() != crate::demo_world::Landscape::Encinar {
+            // Water does not support a landing, even at idle thrust.
+            if self.world.landscape().water(floor) {
+                self.contacts.touch(self.time, Surface::Floor, down.max(0.));
+                self.knock_down();
+                self.settle(Surface::Floor);
+                return;
+            }
+            // A level run into a cliff has zero vertical speed.
+            down = down.max(-dot(self.vel, self.world.normal(self.pos[0], self.pos[1])));
+        }
         let tipped =
             self.profile.is_whoop() && quat_rot(self.quat, [0., 0., 1.])[2] < 0.4 && down > 0.;
         if down > 1.65 || tipped {

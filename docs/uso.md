@@ -404,6 +404,10 @@ Para explorar otro lugar, sal de **F9** y entra en [Mapas › Sobrevolar](mapas.
 
 Para repetir un incidente, pulsa **F10** con el simulador activo y abre el [laboratorio de incidentes](autopilot.md#laboratorio-de-incidentes). Puedes cambiar una sola condición y comparar el resultado.
 
+En **Cobre** puedes seguir el cauce seco entre paredes de arenisca. En **Alba** el valle se estrecha entre abetos y cumbres nevadas. En **Salina** puedes recorrer la costa y los islotes. Tocar el mar termina el intento. Los tres terrenos se generan localmente. Los retos puntuados conservan su circuito en El Encinar.
+
+En **F7 › Simulador**, elige **4K** para dibujar hasta 3840 × 2160 en pantallas compatibles con WebGL 2. La resolución se adapta al tamaño de la vista y al rendimiento. La imagen para grabación y análisis sigue a 960 × 540. Con **F10** puedes [ensayar una maniobra en 3D](autopilot.md#preparar-y-empezar).
+
 En **El Encinar** arrancas con el Neo a tres metros sobre la H. Sigue las rodadas y suelta la palanca antes de la encina para calcular la frenada. **Esc** o la cruceta hacia arriba abren la pausa. Puedes empezar en tierra en la misma H, quitar el viento o silenciar **Hélices y aire**. Tras una pausa o un cambio de mando, suelta las teclas y centra las palancas. Si se desconecta el mando que usas, pulsa **Continuar** para retomar la partida.
 
 Para practicar la altura, elige **Meteor75, gas manual** en **El Encinar** y abre **F7 › Batería del simulador**. Ajusta la carga inicial entre el 50 % y el 100 %. Verás el gas y la tensión que estima el modelo al comenzar en estacionario, nivelado y sin viento. Pulsa **Empezar en tierra** para practicar el despegue o **Empezar de nuevo en el aire** para empezar a tres metros. Cambiar la carga solo prepara el próximo inicio. **Volver al claro** conserva la carga que quedaba. Al cerrar F9 se olvida la selección.

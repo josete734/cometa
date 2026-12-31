@@ -9,7 +9,6 @@ use crate::{
 };
 use cometa_core::demo_guide::{End, Guide, Setup, Task, WATCH_RADIUS};
 use cometa_core::demo_sim::{Phase, View};
-use cometa_core::demo_world::World;
 use serde_json::{json, Value};
 
 // Only observes the simulated pose. There is deliberately no command output.
@@ -699,7 +698,7 @@ impl CometaApp {
         // The ring goes over the picture: same pose as the camera.
         let pose = *lock(&demo.pose);
         let view = View::new(&pose);
-        let world = World::bundled();
+        let world = demo.sim.world();
         let place = |east: f64, north: f64, above: f64| {
             let point = [east, north, world.ground_h(east, north) + above];
             let to: [f64; 3] = std::array::from_fn(|i| point[i] - view.pos[i]);

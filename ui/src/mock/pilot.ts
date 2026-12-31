@@ -232,6 +232,7 @@ const pilot: Pilot = connected
       review: false,
     }
   : {
+      ...(!has('blocked') && { site: 'woods' as const }),
       source: has('blocked') ? 'blocked' : has('offline') ? 'offline' : 'simulator',
       observed: null,
       task,

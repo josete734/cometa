@@ -390,6 +390,10 @@ describe('the scene', () => {
     expect(pictureSize(800, 450, 2, 1)).toEqual([1600, 900])
     expect(pictureSize(800, 450, 2, 0.5)).toEqual([800, 450])
     expect(pictureSize(1600, 900, 2, 1)).toEqual([1920, 1080])
+    expect(pictureSize(1920, 1080, 2, 1, true)).toEqual([3840, 2160])
+    expect(pictureSize(7680, 4320, 1, 1, true)).toEqual([3840, 2160])
+    expect(pictureSize(3840, 2160, 1, 0.5, true)).toEqual([1920, 1080])
+    expect(pictureSize(7680, 4320, 1, 0.5, true)).toEqual([1920, 1080])
     expect(pictureSize(0, 0, 2, 1)).toEqual([320, 180])
   })
 

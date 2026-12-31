@@ -1,0 +1,277 @@
+import type { ComponentChildren } from 'preact'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { call, leaving, linked } from '../bridge/client'
+import { Button, Slider } from '../kit/controls'
+import { useLayer } from '../kit/overlay'
+import { clock, figure } from '../lib/format'
+import { t } from '../lib/t'
+import { showReplay } from '../world/host'
+import type { Site } from '../world/types'
+import { type Footage, shot } from './footage'
+
+interface Trial extends Footage {
+  version: string
+  site: Site
+  complete: boolean
+  lost: boolean
+  quality: number
+}
+
+/** North-up course. Both the line and instruments come from the simulated flight. */
+function Course({ film, at }: { film: Trial; at: number }) {
+  const { samples } = film
+  const map = useMemo(() => {
+    const points = samples.flatMap((s) => [s.drone, s.mark])
+    const east = points.map((p) => p[0]),
+      north = points.map((p) => p[1])
+    const left = Math.min(...east),
+      right = Math.max(...east),
+      bottom = Math.min(...north),
+      top = Math.max(...north)
+    const scale = 84 / Math.max(4, right - left, top - bottom)
+    const x = (e: number) => 50 + (e - (left + right) / 2) * scale
+    const y = (n: number) => 50 - (n - (top + bottom) / 2) * scale
+    return {
+      x,
+      y,
+      line: samples.map(({ drone: p }) => `${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' '),
+    }
+  }, [samples])
+  const next = samples.findIndex((s) => s.t > at)
+  const i = next < 0 ? samples.length - 1 : next
+  const now = samples[i],
+    last = samples[Math.max(0, i - 1)]
+  if (!now || !last) return null
+  const dt = now.t - last.t
+  const speed = dt > 0 ? Math.hypot(now.drone[0] - last.drone[0], now.drone[1] - last.drone[1]) / dt : 0
+  const { pose, mark } = shot(film, at)
+  const yaw = (Math.atan2(pose.f[0], pose.f[1]) * 180) / Math.PI
+  const k = dt > 0 ? Math.max(0, Math.min(1, (at - last.t) / dt)) : 1
+  const agl = last.agl == null || now.agl == null ? null : last.agl * (1 - k) + now.agl * k
+  return (
+    <div class="pointer-events-none absolute bottom-2 left-2 flex flex-col items-start gap-1">
+      <svg
+        role="img"
+        aria-label={`${t('Trayectoria')} · ${t('Norte arriba')}`}
+        viewBox="0 0 100 100"
+        class="hidden [@container(height>=17rem)]:block w-24 bg-night/70"
+        fill="none"
+      >
+        <path d="M50 0V100M0 50H100" stroke="#fff" opacity=".17" strokeDasharray="2 3" />
+        <polyline points={map.line} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+        <circle cx={map.x(mark[0])} cy={map.y(mark[1])} r="3" stroke="#8fe3b0" strokeWidth="1.8" />
+        <path
+          d="M0 -7L5 5L0 3L-5 5Z"
+          fill="#ff5a2a"
+          stroke="#fff"
+          transform={`translate(${map.x(pose.drone[0])} ${map.y(pose.drone[1])}) rotate(${yaw})`}
+        />
+      </svg>
+      <div class="bg-night/80 px-2 py-1 text-xs tabular-nums">
+        {t('Altura')} {figure(agl, 1)} m · {figure(speed, 1)} m/s
+      </div>
+    </div>
+  )
+}
+
+// Local transport only. No play, seek or start messages go to the cockpit.
+export function Forecast({
+  site,
+  timedLoss,
+  children,
+}: {
+  site: Site
+  timedLoss: boolean
+  children: ComponentChildren
+}) {
+  const [open, setOpen] = useState(false)
+  const [large, setLarge] = useState(false)
+  const [ready, setReady] = useState(false)
+  const viewer = useRef<HTMLDialogElement>(null)
+  useLayer(open ? () => (large ? setLarge(false) : setOpen(false)) : undefined)
+  useLayoutEffect(() => {
+    const dialog = viewer.current
+    if (!open || !dialog) return
+    if (large) dialog.showModal()
+    else dialog.show()
+    return () => dialog.close()
+  }, [open, large])
+  const [failed, setFailed] = useState(false)
+  const [film, setFilm] = useState<Trial | null>(null)
+  const [at, setAt] = useState(0)
+  const [playing, setPlaying] = useState(true)
+  const [rate, setRate] = useState(1)
+  const play = useRef({ t: 0, last: 0, running: true, speed: 1 })
+  const frame = useRef<HTMLDivElement>(null)
+  const length = film?.samples.at(-1)?.t ?? 0
+  const seek = (v: number) => {
+    play.current.t = v
+    play.current.last = 0
+    setAt(v)
+  }
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    let leave = () => {}
+    const stop = () => {
+      if (active) {
+        setOpen(false)
+        setFailed(true)
+      }
+    }
+    const run = (data: Trial | null) => {
+      if (!active) return
+      if (!frame.current || !data?.samples.length || data.site !== site) return stop()
+      setFilm(data)
+      const duration = data.samples.at(-1)?.t ?? 0
+      const state = play.current
+      let announced = -1
+      leave = showReplay({
+        box: frame.current,
+        offline: {
+          site,
+          version: data.version,
+          quality: data.quality,
+          fast: false,
+          readback: false,
+          rest: 1000 / 30,
+        },
+        view(now) {
+          if (announced < 0) setReady(true)
+          if (state.running && state.last) {
+            state.t = Math.min(duration, state.t + (Math.min(120, now - state.last) * state.speed) / 1000)
+            if (state.t >= duration) {
+              state.running = false
+              setPlaying(false)
+            }
+          }
+          state.last = now
+          if (Math.abs(state.t - announced) > 0.08 || state.t === duration) {
+            announced = state.t
+            setAt(state.t)
+          }
+          return shot(data, state.t).pose
+        },
+        onEnd: stop,
+      })
+    }
+    call<Trial | null>('pilot.preview', timedLoss ? { timedLoss: true } : {}).then(run, stop)
+    return () => {
+      active = false
+      leave()
+    }
+  }, [open, site, timedLoss])
+  if (!open)
+    return (
+      <>
+        {children}
+        <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center gap-2 pointer-events-none">
+          <Button
+            class="pointer-events-auto bg-night/90!"
+            icon="play"
+            disabled={!linked.value || leaving.value}
+            onClick={() => {
+              setFailed(false)
+              setReady(false)
+              setLarge(false)
+              setFilm(null)
+              seek(0)
+              setPlaying(true)
+              play.current.running = true
+              setOpen(true)
+            }}
+          >
+            {t('Ensayo 3D')}
+          </Button>
+          {failed && (
+            <span class="on-video text-sm" role="status">
+              {t('No se puede mostrar la cámara. El repaso sigue en el mapa.')}
+            </span>
+          )}
+        </div>
+      </>
+    )
+  return (
+    <dialog
+      ref={viewer}
+      aria-label={t('Ensayo 3D')}
+      onCancel={(e) => e.preventDefault()}
+      class="absolute inset-0 isolate h-full w-full open:flex flex-col bg-night! [&:modal]:fixed!"
+      data-forecast
+    >
+      <div class="@container-size relative flex-1 min-h-0">
+        {!ready && (
+          <p role="status" class="absolute inset-0 grid place-items-center">
+            {t('Preparando la escena')}
+          </p>
+        )}
+        <div
+          ref={frame}
+          class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
+          style={{ aspectRatio: 16 / 9, width: 'min(100cqw,177.7778cqh)' }}
+        />
+        <div class="absolute inset-x-2 top-2 flex items-start justify-between gap-2">
+          <div class="bg-night/80 px-2 py-1 text-sm">
+            {t('Ensayo 3D')} · {film?.label ?? t('Simulación local')}
+            {film?.lost && (
+              <div class="text-amber">
+                {at >= length
+                  ? t('Se perdió la referencia')
+                  : t('Simular la pérdida de referencia a los 12 s')}
+              </div>
+            )}
+            {film && !film.complete && !film.lost && (
+              <div class="text-amber">{t('Desde aquí la maniobra no llega al final')}</div>
+            )}
+          </div>
+          <Button
+            class="ml-auto bg-night/80!"
+            icon={large ? 'minimize' : 'maximize'}
+            pressed={large}
+            label={t('Pantalla completa')}
+            onClick={() => setLarge(!large)}
+          />
+          <Button icon="map" onClick={() => setOpen(false)}>
+            {t('Mapa')}
+          </Button>
+        </div>
+        {film && <Course film={film} at={at} />}
+        <p class="absolute bottom-1 right-2 bg-night/75 px-1 text-xs">{film?.credit}</p>
+      </div>
+      {length > 0 && (
+        <div class="flex items-center px-2 py-1 gap-2 bg-plate">
+          <Button
+            icon={playing ? 'pause' : 'play'}
+            label={playing ? t('Pausar') : t('Reproducir')}
+            onClick={() => {
+              if (at >= length) seek(0)
+              play.current.running = !playing
+              setPlaying(!playing)
+            }}
+          />
+          <div class="flex-1 min-w-0">
+            <Slider
+              label={t('Ensayo 3D')}
+              min={0}
+              max={length}
+              step={0.1}
+              value={at}
+              format={clock}
+              onChange={seek}
+            />
+          </div>
+          <span class="font-medium tabular-nums text-sm">/ {clock(length)}</span>
+          <Button
+            onClick={() => {
+              const next = rate === 1 ? 2 : rate === 2 ? 0.5 : 1
+              play.current.speed = next
+              setRate(next)
+            }}
+          >
+            {rate}×
+          </Button>
+        </div>
+      )}
+    </dialog>
+  )
+}

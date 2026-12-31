@@ -5,6 +5,7 @@ import type { Playhead } from './types'
 /** What the camera of the simulator had in front at one recorded instant. The core works it out. */
 interface Take extends Pick<Pose, 'at' | 'f' | 'u' | 'drone' | 'walker'> {
   t: number
+  agl?: number
   /** What the manoeuvre was looking at. */
   mark: Vec
 }

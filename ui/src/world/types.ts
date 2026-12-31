@@ -9,7 +9,10 @@ export interface Camera {
 }
 export type Vec = [number, number, number]
 
+export type Site = 'woods' | 'cobre' | 'alba' | 'salina'
+
 export interface Pose extends Camera {
+  site?: Site
   drone: Vec
   /** East, north, heading (clockwise from north) and steps taken. */
   walker: [number, number, number, number] | null
@@ -43,6 +46,7 @@ export type WorkshopBox = [number, number, number, number, number, number, numbe
 
 /** The simulator's camera is on screen and the page may draw it. */
 export interface Scene {
+  site?: Site
   version: string
   quality: number
   /** The core needs the pixels back: detection or a stream. */

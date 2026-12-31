@@ -273,6 +273,7 @@ fn simulator(app: &mut CometaApp) -> Value {
         "crafts": crafts.iter().map(|(_, id, name)| json!({"id": id, "name": text(name)})).collect::<Vec<_>>(),
         "detail": text(detail),
         "workshop": app.demo_workshop,
+        "site": app.demo_site.id(),
         "woodsCredit": cometa_core::demo_world::SCENE_CREDIT,
         "sound": app.demo_sound,
         "wind": !app.demo_workshop && demo.map_or(
@@ -480,7 +481,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         }
         "sim.quality" => {
             let to = args.num("to")?;
-            if ![50., 75., 100.].contains(&to) {
+            if ![50., 75., 100., 200.].contains(&to) {
                 return Err("to".into());
             }
             app.gpu_quality_scale = to as f32 / 100.;
@@ -493,7 +494,31 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             |app, path| app.set_demo_video(path.to_string_lossy().into_owned()),
         ),
         "sim.original" => app.set_demo_fpv(),
-        "sim.workshop" => app.change_workshop(args.bool("on")?),
+        "sim.site" | "sim.workshop" => {
+            let id = if name == "sim.workshop" {
+                if args.bool("on")? {
+                    "room"
+                } else {
+                    "woods"
+                }
+            } else {
+                args.str("id")?
+            };
+            if app.confirm.is_none()
+                && app.bench.is_none()
+                && (app.demo.is_some() || app.can_start_demo())
+                && !app
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.lesson.active() || d.lesson.has_drill())
+            {
+                if id == "room" {
+                    app.change_workshop(true)
+                } else {
+                    app.change_site(Landscape::from_id(id).ok_or("site")?);
+                }
+            }
+        }
         "sim.sound" => app.demo_sound = args.bool("on")?,
         "sim.wind" => {
             let on = args.bool("on")?;
@@ -589,6 +614,25 @@ mod tests {
     use cometa_core::sticks::NullSticks;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    #[test]
+    fn site_and_uhd_controls_stay_local_and_reject_unknown_values() {
+        let mut app = isolated_app();
+        let select =
+            |app: &mut CometaApp, id: &str| command(app, "sim.site", &Args::of(json!({"id":id})));
+        assert!(select(&mut app, "../alba").is_err());
+        assert_eq!(app.demo_site, Landscape::Encinar);
+        select(&mut app, "cobre").unwrap();
+        assert_eq!(app.demo_site, Landscape::Cobre);
+        assert!(app.demo.is_none());
+        app.snapshot.stage = Stage::Live;
+        select(&mut app, "alba").unwrap();
+        assert_eq!(app.demo_site, Landscape::Cobre);
+        assert!(app.demo.is_none());
+        command(&mut app, "sim.quality", &Args::of(json!({"to":200}))).unwrap();
+        assert_eq!(app.gpu_quality_scale, 2.);
+        assert!(command(&mut app, "sim.quality", &Args::of(json!({"to":201}))).is_err());
+    }
 
     #[test]
     fn hover_exercise_starts_only_from_outdoor_manual_settings() {

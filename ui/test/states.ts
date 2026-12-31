@@ -10750,6 +10750,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   ],
   "pilot": [
     {
+      "site": "woods",
+      "chart": null,
       "source": "blocked",
       "observed": null,
       "task": "follow",
@@ -10810,6 +10812,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "blocked",
       "observed": null,
       "task": "follow",
@@ -10870,64 +10874,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
-      "source": "connected",
-      "observed": {
-        "picture": false,
-        "rows": [
-          {
-            "label": "Vídeo",
-            "text": "Sin vídeo",
-            "tone": "warn"
-          },
-          {
-            "label": "GPS",
-            "text": "Con posición",
-            "tone": "ok"
-          },
-          {
-            "label": "Visión",
-            "text": "Falta un modelo",
-            "tone": "warn"
-          }
-        ],
-        "seen": null,
-        "needsModel": true
-      },
-      "task": "follow",
-      "blocked": null,
-      "plan": null,
-      "review": false
-    },
-    {
-      "source": "connected",
-      "observed": {
-        "picture": false,
-        "rows": [
-          {
-            "label": "Vídeo",
-            "text": "Sin vídeo",
-            "tone": "warn"
-          },
-          {
-            "label": "GPS",
-            "text": "Sin posición",
-            "tone": "warn"
-          },
-          {
-            "label": "Visión",
-            "text": "Falta un modelo",
-            "tone": "warn"
-          }
-        ],
-        "seen": null,
-        "needsModel": true
-      },
-      "task": "follow",
-      "blocked": null,
-      "plan": null,
-      "review": false
-    },
-    {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "drill",
@@ -10988,6 +10936,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "follow",
@@ -11045,6 +10995,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "orbit",
@@ -11170,6 +11122,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "search",
@@ -11371,6 +11325,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "search",
@@ -11566,6 +11522,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "offline",
       "observed": null,
       "task": "watch",
@@ -11632,6 +11590,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "simulator",
       "observed": null,
       "task": "follow",
@@ -11689,6 +11649,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": false
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "simulator",
       "observed": null,
       "task": "follow",
@@ -11746,6 +11708,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": true
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "simulator",
       "observed": null,
       "task": "orbit",
@@ -11871,6 +11835,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": true
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "simulator",
       "observed": null,
       "task": "search",
@@ -12004,6 +11970,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": true
     },
     {
+      "site": "woods",
+      "chart": null,
       "source": "simulator",
       "observed": null,
       "task": "watch",
@@ -12068,6 +12036,64 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "draw": null
       },
       "review": true
+    },
+    {
+      "source": "connected",
+      "observed": {
+        "picture": false,
+        "rows": [
+          {
+            "label": "Vídeo",
+            "text": "Sin vídeo",
+            "tone": "warn"
+          },
+          {
+            "label": "GPS",
+            "text": "Con posición",
+            "tone": "ok"
+          },
+          {
+            "label": "Visión",
+            "text": "Falta un modelo",
+            "tone": "warn"
+          }
+        ],
+        "seen": null,
+        "needsModel": true
+      },
+      "task": "follow",
+      "blocked": null,
+      "plan": null,
+      "review": false
+    },
+    {
+      "source": "connected",
+      "observed": {
+        "picture": false,
+        "rows": [
+          {
+            "label": "Vídeo",
+            "text": "Sin vídeo",
+            "tone": "warn"
+          },
+          {
+            "label": "GPS",
+            "text": "Sin posición",
+            "tone": "warn"
+          },
+          {
+            "label": "Visión",
+            "text": "Falta un modelo",
+            "tone": "warn"
+          }
+        ],
+        "seen": null,
+        "needsModel": true
+      },
+      "task": "follow",
+      "blocked": null,
+      "plan": null,
+      "review": false
     }
   ],
   "plan": [
@@ -12306,6 +12332,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         0
       ],
       "workshop": false,
+      "site": "woods",
       "whoop": false,
       "wind": true,
       "time": 0,
@@ -12344,6 +12371,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "observer": null,
       "walker": null,
       "workshop": false,
+      "site": "woods",
       "whoop": false,
       "wind": true,
       "time": 0,
@@ -12382,6 +12410,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "observer": null,
       "walker": null,
       "workshop": false,
+      "site": "woods",
       "whoop": true,
       "wind": true,
       "time": 0,
@@ -12420,6 +12449,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "observer": null,
       "walker": null,
       "workshop": true,
+      "site": "woods",
       "whoop": false,
       "wind": false,
       "time": 0,
@@ -12890,6 +12920,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     null,
     {
       "version": "0",
+      "site": "woods",
       "quality": 0,
       "readback": false,
       "fast": false,
@@ -13023,6 +13054,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13062,6 +13094,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13101,6 +13134,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Gas asistido, con la inclinación limitada a 0°",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13143,6 +13177,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13182,6 +13217,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13221,6 +13257,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": false,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": true,
@@ -13260,6 +13297,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "workshop": true,
+      "site": "woods",
       "woodsCredit": "Obra derivada de PNOA (consulta 0) y MDT0-cob0 0-0 CC-BY 0 scne.es",
       "sound": true,
       "wind": false,

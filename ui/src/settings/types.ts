@@ -148,6 +148,7 @@ export interface VideoSetup {
 export type Craft = 'neo' | 'gas' | 'angle' | 'acro'
 
 export interface SimSetup {
+  site?: import('../world/types').Site
   running: boolean
   workshop: boolean
   woodsCredit: string

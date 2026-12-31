@@ -263,7 +263,9 @@ export function Field({
   plan,
   review,
   playhead,
+  chart,
 }: {
+  chart?: import('./types').Pilot['chart']
   plan: Plan | null
   review: Review | null
   playhead: Playhead | null
@@ -313,8 +315,9 @@ export function Field({
   const point = review ? playhead?.reference : plan?.centre
   return (
     <MapView
-      label={t('El Encinar, el campo del simulador')}
-      look={{ base: 'aerial' }}
+      key={chart?.src ?? 'woods'}
+      label={chart?.name ?? t('El Encinar, el campo del simulador')}
+      look={{ base: 'aerial', chart }}
       over={over}
       start={{ center: scene.extent[0] ?? [0, 0], zoom: 19, bearing: scene.bearing }}
     >

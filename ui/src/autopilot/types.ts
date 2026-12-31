@@ -79,6 +79,8 @@ export interface Observed {
 }
 
 export interface Pilot {
+  site?: import('../world/types').Site
+  chart?: import('../map/style').Look['chart']
   source: 'offline' | 'simulator' | 'blocked' | 'connected'
   observed: Observed | null
   task: Task

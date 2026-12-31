@@ -5,6 +5,8 @@
 //!
 //! Coordinates are metres east and north of home; heights are metres above home.
 
+mod landscapes;
+pub use landscapes::Landscape;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -33,6 +35,7 @@ const BUCKET_M: f64 = 8.0;
 pub enum Kind {
     Encina,
     Pino,
+    Fir,
     Matorral,
 }
 
@@ -58,7 +61,7 @@ impl Tree {
     pub fn trunk_r(&self) -> f64 {
         match self.kind {
             Kind::Encina => 0.065 * self.crown_r,
-            Kind::Pino => 0.07 * self.crown_r,
+            Kind::Pino | Kind::Fir => 0.07 * self.crown_r,
             Kind::Matorral => 0.0,
         }
     }
@@ -70,6 +73,7 @@ impl Tree {
         match self.kind {
             Kind::Encina => (0.62 * h, 0.38 * h),
             Kind::Pino => (0.82 * h, 0.18 * h),
+            Kind::Fir => (0.565 * h, 0.435 * h),
             Kind::Matorral => (0.5 * h, 0.5 * h),
         }
     }
@@ -94,6 +98,11 @@ pub(crate) enum TreePart {
 }
 
 pub struct World {
+    landscape: Landscape,
+    /// Sun visibility, basin occlusion, mineral variation and water depth.
+    surface: Vec<[u8; 4]>,
+    peaks: Vec<f32>,
+    elevation: OnceLock<(f64, f64)>,
     nx: usize,
     ny: usize,
     cell: f64,
@@ -125,6 +134,10 @@ impl World {
 
     fn empty() -> Self {
         Self {
+            landscape: Landscape::Encinar,
+            surface: Vec::new(),
+            peaks: Vec::new(),
+            elevation: OnceLock::new(),
             nx: 0,
             ny: 0,
             cell: 1.0,
@@ -187,6 +200,10 @@ impl World {
             }
         }
         let mut world = Self {
+            landscape: Landscape::Encinar,
+            surface: Vec::new(),
+            peaks: Vec::new(),
+            elevation: OnceLock::new(),
             nx,
             ny,
             cell: f64::from(cell),
@@ -280,6 +297,13 @@ impl World {
         )
     }
 
+    pub fn landscape(&self) -> Landscape {
+        self.landscape
+    }
+    pub fn surface(&self) -> &[[u8; 4]] {
+        &self.surface
+    }
+
     pub fn trees(&self) -> &[Tree] {
         &self.trees
     }
@@ -291,8 +315,10 @@ impl World {
 
     /// Lowest and highest ground (m above home).
     pub fn height_range(&self) -> (f64, f64) {
-        self.heights.iter().fold((0.0, 0.0), |(lo, hi), &h| {
-            (lo.min(f64::from(h)), hi.max(f64::from(h)))
+        *self.elevation.get_or_init(|| {
+            self.heights.iter().fold((0.0, 0.0), |(lo, hi), &h| {
+                (lo.min(f64::from(h)), hi.max(f64::from(h)))
+            })
         })
     }
 

@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'preact/hooks'
 import { ask, leaving, linked, slice, useSlice } from '../bridge/client'
 import type { Tone } from '../bridge/types'
 import { MAIN } from '../bridge/video'
+import { Sites } from '../cockpit/FlightOptions'
 import { Boxes, Video } from '../cockpit/Stage'
 import { Button, Choices, Segmented } from '../kit/controls'
 import { Icon, type IconName } from '../kit/Icon'
@@ -13,6 +14,7 @@ import { cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import { Camera, canFilm, trouble } from './Camera'
 import { Field } from './Field'
+import { Forecast } from './Forecast'
 import { IncidentLab, IncidentOption } from './IncidentLab'
 import type { Desk } from './incidents'
 import { LossOption, LossQuestion } from './LossTrial'
@@ -180,15 +182,22 @@ function Turn({ orbit }: { orbit: Orbit }) {
 }
 
 /** Choosing what to practise, and seeing what it will do. */
-function Choose({ pilot }: { pilot: Pilot }) {
+function Choose({
+  pilot,
+  timedLoss,
+  setTimedLoss,
+}: {
+  pilot: Pilot
+  timedLoss: boolean
+  setTimedLoss: (on: boolean) => void
+}) {
   const { task, plan, blocked } = pilot
   const guided = task !== 'drill'
   const fix = blocked ? blocked.fix : plan?.fix
-  const [timedLoss, setTimedLoss] = useState(false)
   const offerLoss = task === 'follow' && !!plan && !blocked && !fix && linked.value && !leaving.value
   useLayoutEffect(() => {
     if (!offerLoss) setTimedLoss(false)
-  }, [offerLoss])
+  }, [offerLoss, setTimedLoss])
   return (
     <Side
       foot={
@@ -226,6 +235,14 @@ function Choose({ pilot }: { pilot: Pilot }) {
       }
     >
       <Tasks task={task} />
+      {pilot.site && !blocked && (
+        <div class="grid gap-2 px-5 pt-4 compact:px-4">
+          <Sites value={pilot.site} planner />
+          {pilot.review && (
+            <p class="text-sm text-amber">{t('Cambiar de escenario descarta la maniobra anterior.')}</p>
+          )}
+        </div>
+      )}
       {blocked && (
         <div class="px-5 compact:px-4 pt-4">
           <Note tone="warn" title={blocked.why} />
@@ -543,6 +560,7 @@ function Watching({ observed }: { observed: Observed }) {
 }
 
 export default function AutopilotPage() {
+  const [timedLoss, setTimedLoss] = useState(false)
   const pilot = useSlice('pilot')
   const review = useSlice('flown') ?? null
   const playhead = useSlice('playhead') ?? null
@@ -601,15 +619,30 @@ export default function AutopilotPage() {
         ) : draw ? (
           <Drawing draw={draw} />
         ) : (
-          <Choose pilot={pilot} />
+          <Choose pilot={pilot} timedLoss={timedLoss} setTimedLoss={setTimedLoss} />
         )}
         {pilot && !lab && (review || !pilot.observed) && (
           <div class="flex tight:min-h-80 min-w-0 flex-1 flex-col">
             <div class="relative min-h-0 flex-1">
               {review && filming ? (
                 <Camera onFail={() => setAsked({ review, why: trouble() })} />
+              ) : canCompare && pilot.site ? (
+                <Forecast
+                  key={JSON.stringify([
+                    pilot.site,
+                    pilot.task,
+                    pilot.plan?.outline,
+                    pilot.plan?.ring,
+                    pilot.plan?.orbit?.clockwise,
+                    timedLoss,
+                  ])}
+                  site={pilot.site}
+                  timedLoss={timedLoss && pilot.task === 'follow'}
+                >
+                  <Field chart={pilot.chart} plan={pilot.plan} review={review} playhead={playhead} />
+                </Forecast>
               ) : (
-                <Field plan={pilot.plan} review={review} playhead={playhead} />
+                <Field chart={pilot.chart} plan={pilot.plan} review={review} playhead={playhead} />
               )}
               {review && !pilot.observed && (
                 <div

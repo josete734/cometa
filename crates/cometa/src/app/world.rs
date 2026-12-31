@@ -345,6 +345,7 @@ fn stage(app: &mut CometaApp) -> Value {
     }
     json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "site": app.demo_site.id(),
         "quality": app.gpu_quality_scale,
         "readback": app.page_draws() && app.need_gpu_readback(),
         "fast": app.settings.fast_render,
@@ -366,10 +367,7 @@ fn pose(app: &mut CometaApp) -> Value {
         let (east, ground) = if pose.workshop {
             (0., 0.)
         } else {
-            (
-                2.4,
-                cometa_core::demo_world::World::bundled().ground_h(2.4, -2.7),
-            )
+            (2.4, demo.sim.world().ground_h(2.4, -2.7))
         };
         let shafts = if !demo.sim.airborne() || demo.sim.crashed() {
             [0.; 4]
@@ -402,6 +400,7 @@ fn pose(app: &mut CometaApp) -> Value {
         "observer": observer,
         "walker": walker,
         "workshop": pose.workshop,
+        "site": demo.sim.world().landscape().id(),
         // The glass in front of the lens: a whoop films through a fisheye.
         "whoop": pose.profile.is_whoop(),
         "wind": demo.sim.wind_enabled(),

@@ -1,11 +1,13 @@
 import type { Grid } from './math'
-import type { Vec, WorkshopBox } from './types'
+import type { Site, Vec, WorkshopBox } from './types'
 
 /** 4096 × 1024: the upper half of a sky whose sun stands where the scene has it. */
 export const SKY = new URL('../assets/sky.webp', import.meta.url).href
 
 /** The file of `crates/cometa/src/app/world/scene.rs`: a JSON header and the arrays it points into. */
 export interface Assets {
+  site: Site
+  surface: Uint8Array<ArrayBuffer>
   grid: Grid
   rings: { step: number; verts: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer> }[]
   trees: {
@@ -33,6 +35,10 @@ export function unpack(file: ArrayBuffer) {
   const floats = ({ at, len }: Slot) => new Float32Array(file, data + at, len)
   const ints = ({ at, len }: Slot) => new Uint32Array(file, data + at, len)
   return {
+    site: (head.site ?? 'woods') as Site,
+    surface: head.surface
+      ? new Uint8Array(file, data + head.surface.at, head.surface.len * 4)
+      : new Uint8Array(0),
     grid: { ...head.grid, heights: floats(head.grid.heights) } as Grid,
     rings: head.rings.map((r: { step: number; verts: Slot; indices: Slot }) => ({
       step: r.step,
@@ -50,15 +56,17 @@ export function unpack(file: ArrayBuffer) {
   }
 }
 
-export async function load(version: string): Promise<Assets> {
+export async function load(version: string, site: Site = 'woods'): Promise<Assets> {
   const get = async (file: string | URL) => {
     const reply = await fetch(file)
     if (!reply.ok) throw new Error(`${file}: ${reply.status}`)
     return reply
   }
-  const part = (file: string) => new URL(`scene/${version}/${file}`, document.baseURI)
+  const part = (file: string) =>
+    new URL(`scene/${version}/${site === 'woods' ? '' : `${site}/`}${file}`, document.baseURI)
   const picture = async (file: string | URL) => createImageBitmap(await (await get(file)).blob())
   const { ortho, ...scene } = unpack(await (await get(part('scene.bin'))).arrayBuffer())
+  if (scene.site !== site) throw new Error('scene identity')
   const [sky, ...photos] = await Promise.all([
     picture(SKY),
     ...ortho.map(async ({ xform, fade }, level) => ({

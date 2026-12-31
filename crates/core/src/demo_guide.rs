@@ -99,6 +99,7 @@ pub fn preview(task: Task) -> Vec<[f64; 2]> {
 
 #[derive(Debug)]
 pub struct Guide {
+    site: crate::demo_world::Landscape,
     setup: Setup,
     wind: bool,
     origin: [f64; 2],
@@ -141,6 +142,7 @@ impl Guide {
     pub fn with(setup: Setup, sim: &Sim) -> Self {
         let p = sim.pose();
         let mut guide = Self {
+            site: sim.world().landscape(),
             setup,
             wind: sim.wind_enabled(),
             origin: [p.e, p.n],
@@ -285,6 +287,17 @@ impl Guide {
     }
 
     /// Rotate the local scene if the pilot has turned before opening a rehearsal.
+    fn path_point(&self, n: f64) -> [f64; 2] {
+        use crate::demo_world::Landscape;
+        let x = match self.site {
+            Landscape::Encinar => return self.point(trail(n)),
+            Landscape::Cobre => -0.18 * n - 9. * (n * 0.046).sin(),
+            Landscape::Alba => 4.8 * (n * 0.126).sin(),
+            Landscape::Salina => 0.12 * n + 3. * (n * 0.12).sin(),
+        };
+        self.point([x, n])
+    }
+
     fn point(&self, [x, y]: [f64; 2]) -> [f64; 2] {
         let [e, n] = orient([x, y], self.heading);
         [self.origin[0] + e, self.origin[1] + n]
@@ -341,7 +354,7 @@ impl Guide {
 
     fn observe(&mut self, p: &Pose) {
         let target = match self.task() {
-            Task::Follow => self.point(trail(LEAD + self.elapsed * WALK_SPEED)),
+            Task::Follow => self.path_point(LEAD + self.elapsed * WALK_SPEED),
             Task::Watch => self.point(trail(LEAD)),
             Task::Search => {
                 let (s, c) = self.heading.sin_cos();
@@ -427,7 +440,7 @@ impl Guide {
         let (goal, height) = match self.task() {
             Task::Follow => {
                 // Aim a short way along the walker's trail instead of cutting corners.
-                (self.point(trail((self.elapsed + 1.0) * WALK_SPEED)), 3.2)
+                (self.path_point((self.elapsed + 1.) * WALK_SPEED), 3.2)
             }
             Task::Watch => (self.origin, 4.0),
             Task::Search => {

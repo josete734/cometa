@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use cometa_core::cred;
 use cometa_core::demo_sim::{Command as SimCommand, Feed, Note, Pose, Sim, SimConfig, SimInput};
+use cometa_core::demo_world::Landscape;
 use cometa_core::logbuf::{Level, LogLine};
 use cometa_core::session::{Snapshot, Stage};
 use cometa_core::settings::{InputSource, Settings};
@@ -194,7 +195,12 @@ pub struct DemoState {
 /// The FPV view is painted at the Neo's own 16:9 size.
 const FPV_SIZE: (u32, u32) = (960, 540);
 
-fn camera(page: bool, pose: &Arc<Mutex<Pose>>, worker: &Arc<VideoWorker>) -> DemoFeed {
+fn camera(
+    page: bool,
+    pose: &Arc<Mutex<Pose>>,
+    worker: &Arc<VideoWorker>,
+    landscape: Landscape,
+) -> DemoFeed {
     if page {
         return DemoFeed::Page;
     }
@@ -202,7 +208,7 @@ fn camera(page: bool, pose: &Arc<Mutex<Pose>>, worker: &Arc<VideoWorker>) -> Dem
         pose.clone(),
         worker.clone(),
         FPV_SIZE,
-        Some(cometa_core::demo_world::World::bundled()),
+        Some(landscape.world()),
     ))
 }
 
@@ -222,10 +228,10 @@ impl DemoState {
     }
 
     fn camera(&self, page: bool) -> DemoFeed {
-        camera(page, &self.pose, &self.worker)
+        camera(page, &self.pose, &self.worker, self.sim.world().landscape())
     }
 
-    fn new(page: bool, settings: &Settings) -> Self {
+    fn new(page: bool, settings: &Settings, site: Landscape) -> Self {
         let worker = VideoWorker::new(
             |stats| Box::new(cometa_core::video::NullDecoder { stats }),
             8,
@@ -235,13 +241,13 @@ impl DemoState {
         let mut snap = cometa_core::demo::demo_snapshot();
         snap.dry = false;
         snap.recording = false;
-        let mut sim = Sim::with_world(&snap, cometa_core::demo_world::World::bundled());
+        let mut sim = Sim::with_world(&snap, site.world());
         sim.meteor_soft_gas = true;
         // Arranque en vuelo estacionario a 3 m sobre el claro de HOME.
         sim.reset_free_flight(false, false);
         sim.write(&mut snap, &Self::sim_config(settings));
         let pose = Arc::new(Mutex::new(sim.pose()));
-        let fpv = Some(camera(page, &pose, &worker));
+        let fpv = Some(camera(page, &pose, &worker, site));
         Self {
             direct_pad: None,
             snapshot: snap,
@@ -616,6 +622,7 @@ pub struct CometaApp {
     /// The aircraft the simulator flies, now or the next time it opens.
     pub(crate) sim_craft: cometa_core::demo_sim::SimProfile,
     /// Local simulator choices only. Never copied into the real pilot settings.
+    demo_site: Landscape,
     demo_workshop: bool,
     demo_sound: bool,
     demo_wind: [bool; 2],
@@ -804,7 +811,7 @@ impl CometaApp {
         };
         let bench = opts.args.demo_bench.map(DemoBench::new);
         let demo = opts.args.demo.then(|| {
-            let mut demo = DemoState::new(false, &settings);
+            let mut demo = DemoState::new(false, &settings, Landscape::Encinar);
             if opts.args.demo_xinput {
                 demo.direct_pad = Some(demo_xinput::Reader::start());
                 opts.controller.log.info("[demo] input=direct_xinput");
@@ -978,6 +985,7 @@ impl CometaApp {
             pad_hogs_polling: Arc::new(AtomicBool::new(false)),
             pad_hogs_at: now - Duration::from_secs(5),
             demo,
+            demo_site: Landscape::Encinar,
             demo_workshop: false,
             demo_sound: true,
             demo_wind: [true, false],
@@ -5235,7 +5243,7 @@ impl CometaApp {
                 );
                 return;
             }
-            let mut demo = DemoState::new(self.page_wanted(), &self.settings);
+            let mut demo = DemoState::new(self.page_wanted(), &self.settings, self.demo_site);
             demo.challenge = std::mem::take(&mut self.demo_marks);
             demo.sim.set_wind(self.demo_wind[0]);
             demo.sim.meteor_wind = self.demo_wind[1];
@@ -5286,13 +5294,16 @@ impl CometaApp {
         self.sticks_hold = true;
     }
 
+    fn change_site(&mut self, site: Landscape) {
+        self.demo_site = site;
+        self.change_workshop(false);
+    }
+
     fn change_workshop(&mut self, workshop: bool) {
         self.demo_workshop = workshop;
-        if self
-            .demo
-            .as_ref()
-            .is_some_and(|d| d.sim.workshop() != workshop)
-        {
+        if self.demo.as_ref().is_some_and(|d| {
+            d.sim.workshop() != workshop || d.sim.world().landscape() != self.demo_site
+        }) {
             let paused = self.demo_paused;
             self.restart_demo(self.sim_craft == cometa_core::demo_sim::SimProfile::MeteorElrs);
             self.demo_paused = paused;
@@ -5315,6 +5326,18 @@ impl CometaApp {
             snap.dry = false;
             self.dry = false;
             snap.recording = false;
+            let changed = demo.sim.world().landscape() != self.demo_site;
+            let replace_cpu = changed && matches!(demo.fpv, Some(DemoFeed::Cpu(_)));
+            if changed {
+                self.last_rgb = None;
+                // A software camera owns a reference to its field. Stop it
+                // before changing pose and clear any frame it just finished.
+                if replace_cpu {
+                    demo.fpv = None;
+                }
+                *lock(&demo.worker.frame_slot) = None;
+                demo.sim.set_landscape(self.demo_site);
+            }
             demo.sim
                 .reset_free_flight_with_pack(landed, self.demo_workshop, demo.meteor_charge);
             // Only assisted courses override the free-flight weather. The
@@ -5325,6 +5348,10 @@ impl CometaApp {
             demo.sim.write(&mut snap, &cfg);
             demo.snapshot = snap.clone();
             demo.cut();
+            if replace_cpu {
+                // Stay in the planner or pause menu while replacing the camera.
+                demo.fpv = Some(demo.camera(false));
+            }
             self.snapshot = snap;
             demo.video.is_some() || demo.fpv.is_none()
         };

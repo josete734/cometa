@@ -828,6 +828,15 @@ impl Sim {
         self.contacts = Contacts::default();
     }
 
+    pub fn world(&self) -> &'static World {
+        self.world
+    }
+
+    /// The caller immediately restarts at home, discarding the old pose.
+    pub fn set_landscape(&mut self, landscape: demo_world::Landscape) {
+        self.world = landscape.world();
+    }
+
     pub fn workshop(&self) -> bool {
         self.workshop
     }
@@ -2403,7 +2412,16 @@ fn paint_rows(
                     depth[x] = t;
                     let dist = t * len;
                     let (e, n) = (cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]);
+                    let site = scene.map(|s| s.world.landscape()).unwrap_or_default();
                     let g = match photo {
+                        _ if site != demo_world::Landscape::Encinar
+                            && e * e + n * n >= PAD_R * PAD_R =>
+                        {
+                            let grain = value_noise(e * 0.49, n * 0.49) - 0.5;
+                            let z = cam.pos[2] + t * d[2];
+                            site.pigment(z, nrm[2], grain)
+                                .map(|c| c * (1. + 0.16 * grain))
+                        }
                         Some(ph) if e * e + n * n >= PAD_R * PAD_R => {
                             // Ground under the pixel: its width across the ray, longer
                             // along it at a glancing angle.
@@ -2414,7 +2432,8 @@ fn paint_rows(
                         _ => ground(e, n, dist),
                     };
                     // Slopes facing the sun brighter, the others darker; flat stays as is.
-                    let lit = (0.55 + 0.45 * dot(nrm, SUN).max(0.0)) / (0.55 + 0.45 * SUN[2]);
+                    let sun = site.sun();
+                    let lit = (0.55 + 0.45 * dot(nrm, sun).max(0.0)) / (0.55 + 0.45 * sun[2]);
                     let shadow = if t < 8.0 { ground_shadow(d, t) } else { 0. };
                     mix(
                         shade(g, lit * (1. - shadow) - 1.),
@@ -2466,6 +2485,9 @@ fn ground_shadow(ray: [f64; 3], distance: f64) -> f64 {
 /// long as the slope bound allows, so no hill is stepped over, but at least 2 % of the
 /// way so far (a pixel there is wider than what that could skip); then a few halvings.
 fn march(sc: &Scene, o: [f64; 3], d: [f64; 3], from: f64) -> Option<f64> {
+    if sc.world.landscape() != demo_world::Landscape::Encinar {
+        return sc.world.landscape_ray(o, d);
+    }
     let gap = |t: f64| o[2] + t * d[2] - sc.world.ground_h(o[0] + t * d[0], o[1] + t * d[1]);
     // The fastest the gap to the ground can close, per unit of t.
     let close = sc.slope * (d[0] * d[0] + d[1] * d[1]).sqrt() - d[2];
@@ -2581,7 +2603,7 @@ fn visible_trees(cam: &Camera, world: &World) -> Vec<VisTree> {
         }
         let base = match t.kind {
             demo_world::Kind::Encina => [84.0, 98.0, 48.0],
-            demo_world::Kind::Pino => [54.0, 81.0, 53.0],
+            demo_world::Kind::Pino | demo_world::Kind::Fir => [54.0, 81.0, 53.0],
             demo_world::Kind::Matorral => [112.0, 112.0, 60.0],
         };
         let rand = |i| unit(hash(i, i64::from(t.seed)));
@@ -3383,7 +3405,10 @@ impl Feed {
                     if let Some(cached) = still.as_mut().filter(|s| s.pose == p) {
                         cached.refresh(&worker, t0);
                     } else {
-                        if !p.workshop && photo.is_none() {
+                        if !p.workshop
+                            && photo.is_none()
+                            && world.is_none_or(|w| w.landscape() == demo_world::Landscape::Encinar)
+                        {
                             photo = Photo::for_feed(|| flag.load(Ordering::Acquire));
                             if flag.load(Ordering::Acquire) {
                                 break;
@@ -3977,6 +4002,35 @@ mod tests {
         sim.pos = [e, n, world.ground_h(e, n) + agl];
         sim.yaw = yaw;
         sim
+    }
+
+    #[test]
+    fn original_sites_distinguish_surf_cliffs_and_a_soft_landing() {
+        use crate::demo_world::Landscape;
+        let coast = Landscape::Salina.world();
+        let sea = (-340..340)
+            .map(f64::from)
+            .find(|&x| Landscape::Salina.water(coast.ground_h(x, 0.)))
+            .expect("coastline");
+        for (x, wet) in [(0., false), (sea, true)] {
+            let mut sim = hovering(coast, x, 0., 0., 0.);
+            sim.phase = Phase::Landing;
+            sim.vel = [0., 0., -0.1];
+            sim.meet_ground(0.01, &mut Vec::new());
+            assert_eq!(sim.crashed(), wet);
+            assert!(!sim.airborne());
+        }
+        let canyon = Landscape::Cobre.world();
+        let (e, n) = (-340..340)
+            .step_by(4)
+            .flat_map(|x| (-340..340).step_by(4).map(move |y| (x as f64, y as f64)))
+            .find(|&(e, n)| canyon.normal(e, n)[2] < 0.6)
+            .expect("cliff");
+        let mut sim = hovering(canyon, e, n, 0., 0.);
+        let [x, y, _] = canyon.normal(e, n);
+        sim.vel = [-12. * x, -12. * y, 0.];
+        sim.meet_ground(0.01, &mut Vec::new());
+        assert!(sim.crashed());
     }
 
     #[test]

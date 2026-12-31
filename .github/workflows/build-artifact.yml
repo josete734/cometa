@@ -45,6 +45,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # Check the pinned CLI and load its DLLs before starting both loopback listeners.
+      - name: Check the FFmpeg runtime
+        shell: pwsh
+        run: '& "$env:FFMPEG_DIR\bin\ffmpeg.exe" -hide_banner -version'
       - name: Tests
         env:
           RUST_TEST_THREADS: "2"

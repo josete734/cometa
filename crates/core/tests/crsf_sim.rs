@@ -420,6 +420,18 @@ impl cometa_core::sticks::GamepadProvider for ReadyPad {
             slot: Some(0),
         })
     }
+    fn read_sample(&self) -> Option<cometa_core::sticks::PadSample> {
+        // Only a TX poll consumes the tap. Diagnostic reads of the full pad
+        // must not steal it, even if the socket reader is descheduled.
+        let mut reading = self.read_full()?;
+        reading.rx = f64::from(self.1.swap(0, Ordering::SeqCst));
+        Some(cometa_core::sticks::PadSample {
+            at: Instant::now(),
+            cut_buttons: reading.buttons,
+            reading,
+        })
+    }
+
     fn rumble(&self, _: f64, _: u32) {}
 }
 
@@ -440,6 +452,7 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let mut parser = crsf::Parser::new();
     let last = std::cell::Cell::new([0u16; 16]);
     let questions = std::cell::Cell::new(0);
+    let banked = std::cell::Cell::new(None);
     let low = crsf::axis_to_channel(-1.0);
     let high = crsf::axis_to_channel(1.0);
     let attitude = std::cell::Cell::new([0u8; 6]);
@@ -462,7 +475,11 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
             if let Ok(n) = module_side.read(&mut buf) {
                 for pkt in parser.push(&buf[..n]) {
                     if pkt.ftype == crsf::TYPE_CHANNELS {
-                        last.set(crsf::decode_channels(&pkt.payload).unwrap());
+                        let channels = crsf::decode_channels(&pkt.payload).unwrap();
+                        if channels[0] == low {
+                            assert!(banked.replace(Some(channels)).is_none(), "tap repeated");
+                        }
+                        last.set(channels);
                     } else {
                         // A question to the module never travels with ARM high.
                         assert_ne!(last.get()[4], high, "{:#04x}", pkt.ftype);
@@ -549,11 +566,11 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     }));
     assert_eq!(last.get(), baseline);
     pad.1.store(-1, Ordering::SeqCst);
-    assert!(until(b"STAB\0", false, &|| last.get()[0] == low));
+    // A single socket read can contain both the tap and the return to centre.
+    assert!(until(b"STAB\0", false, &|| banked.get().is_some()));
     let mut bank = baseline;
     bank[0] = low;
-    assert_eq!(last.get(), bank);
-    pad.1.store(0, Ordering::SeqCst);
+    assert_eq!(banked.get(), Some(bank));
     assert!(until(b"STAB\0", false, &|| {
         let report = shared.snapshot.lock().unwrap().crsf_monitor;
         last.get() == baseline

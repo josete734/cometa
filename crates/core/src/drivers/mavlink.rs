@@ -3889,7 +3889,12 @@ mod tests {
         let mut live_snapshot = None;
         while Instant::now() < deadline {
             let snap = session.snapshot();
-            if snap.stage == Stage::Live && snap.osd.is_some() {
+            // The first position can precede both SYS_STATUS and GPS_RAW_INT.
+            // Wait for all three independent packets before checking the units.
+            if snap.stage == Stage::Live
+                && snap.osd.as_ref().is_some_and(|osd| osd.sats != 0)
+                && snap.batt.is_some()
+            {
                 live_snapshot = Some(snap);
                 break;
             }

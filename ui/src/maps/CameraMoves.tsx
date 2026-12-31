@@ -43,7 +43,7 @@ export function CameraMoves({
             data-move={id}
             icon={id === 'orbit' ? 'rotate-ccw' : 'route'}
             pressed={kind === id}
-            class={cx('px-3! tight:px-2!', kind === id && 'text-ice!')}
+            class={cx('px-3! tight:px-2.5!', kind === id && 'text-ice!')}
             onClick={() => change(id)}
           >
             {id === 'orbit' ? t('Órbita') : t('Barrido')}
@@ -54,7 +54,7 @@ export function CameraMoves({
             data-urban-enter
             icon="drone"
             label="Meteor75 Pro"
-            class="px-3! tight:px-2! text-ice!"
+            class="px-3! tight:px-2.5! text-ice!"
             onClick={meteor}
           >
             Meteor75
@@ -66,7 +66,7 @@ export function CameraMoves({
           <Button
             data-move-size
             label={kind === 'orbit' ? t('Radio de la órbita') : t('Ancho del barrido')}
-            class="px-3! tight:px-2!"
+            class="px-3! tight:px-2.5!"
             onClick={() => change(kind, radius === 80 ? 20 : radius * 2)}
           >
             {kind === 'orbit' ? t('Radio ~', meters(radius)) : t('Ancho ~', meters(radius * 2))}

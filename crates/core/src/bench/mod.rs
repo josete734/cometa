@@ -426,7 +426,7 @@ pub(crate) fn read_static(link: &mut FcLink, r: &mut Reading) -> Result<(), Link
 }
 
 /// Lecturas en vivo. Actitud e IMU en cada vuelta; RC cada 2; estado cada 3;
-/// batería y ESC cada 10; flash cada 100 (la vuelta 0 lo lee todo).
+/// batería y ESC cada 10 (antes si se retrasa el sondeo); flash cada 100.
 pub(crate) fn read_live(
     link: &mut FcLink,
     r: &mut Reading,
@@ -465,7 +465,10 @@ pub(crate) fn read_live(
     }
     r.drop_stale();
     r.power_age_s += dt_s;
-    if tick.is_multiple_of(10) {
+    // Ten nominal polls take 400 ms. On a slow USB link a tick counter
+    // alone lets a valid power sample expire before the next request.
+    // If a board stops answering, stay on the normal retry schedule.
+    if tick.is_multiple_of(10) || (r.battery.is_some() && r.power_age_s >= 0.4) {
         r.analog = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d));
         if let Some(v) = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d)) {
             r.push_battery(v);
@@ -1086,7 +1089,7 @@ mod tests {
         };
         assert!(!read_only(&state) && read_only(&BenchState::default()));
         bench.start_axis_test();
-        let end = wait(&bench, |s| s.level.state == LevelState::Review);
+        let end = wait_for(&bench, budget, |s| s.level.state == LevelState::Review);
         assert_eq!(end.level.state, LevelState::Review);
         assert!(!end.reading.axis_test.is_running());
         // Unplugged and back: it is still a board that was written to.
@@ -1849,14 +1852,48 @@ mod tests {
     }
 
     #[test]
+    fn slow_polls_keep_sampling_power_without_relaxing_the_level_check() {
+        let fc = MockFc::new(Scenario {
+            attitude: [20, 0, 0],
+            acc: [0, 72, 2047],
+            ..Scenario::usb_only()
+        });
+        let log = fc.log();
+        let mut link = FcLink::new(Box::new(fc));
+        let mut r = Reading::default();
+        read_static(&mut link, &mut r).unwrap();
+        let mut monitor = calibration::Monitor::default();
+        let start = Instant::now();
+        for tick in 0..40 {
+            read_live(&mut link, &mut r, tick, 0.1).unwrap();
+            assert!(r.power_age_s < 0.4);
+            monitor.observe(&r, start + Duration::from_millis(tick * 100));
+        }
+        assert!(monitor.level.ticket.is_some());
+        assert!(lock(&log).received.iter().copied().all(link::is_allowed));
+    }
+
+    #[test]
     fn a_battery_that_stops_answering_grows_old() {
-        let mut link = FcLink::new(Box::new(MockFc::new(Scenario::with_battery())));
+        let fc = MockFc::new(Scenario::with_battery());
+        let log = fc.log();
+        let mut link = FcLink::new(Box::new(fc));
         let mut r = Reading::default();
         read_static(&mut link, &mut r).unwrap();
         read_live(&mut link, &mut r, 0, 0.04).unwrap();
         assert_eq!(r.power_age_s, 0.0);
+        lock(&log).mute = vec![cmd::BATTERY_STATE];
         (1..10).for_each(|tick| read_live(&mut link, &mut r, tick, 0.5).unwrap());
-        assert!(r.power_age_s > 4.0 && r.battery.is_some());
+        assert!(r.power_age_s > 4.0 && r.battery.is_none());
+        let attempts = lock(&log)
+            .received
+            .iter()
+            .filter(|&&c| c == cmd::BATTERY_STATE)
+            .count();
+        assert_eq!(attempts, 2);
+        lock(&log).mute.clear();
+        read_live(&mut link, &mut r, 10, 0.5).unwrap();
+        assert!(r.battery.is_some() && r.power_age_s == 0.0);
     }
 
     /// One log for each time the port was opened.

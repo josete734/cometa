@@ -422,8 +422,14 @@ async function look(screen, size) {
       if (screen.includes(',urban')) {
         await page.run('document.querySelector("[data-urban-enter]").click()')
         await page.run(READY)
-        if (!(await page.run('!!document.querySelector("[data-urban-start]")')))
-          throw new Error('City exercise did not reach the start')
+        // The map's first idle event can precede the terrain check at the new viewpoint.
+        await page.run(`(async () => {
+          const until = performance.now() + 12000
+          while (!document.querySelector('[data-urban-start]')) {
+            if (performance.now() > until) throw new Error('City exercise did not reach the start')
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+        })()`)
         if (screen.includes(',sticks')) {
           // This mock measures layout. A software GPU can take longer than the
           // 350 ms safety pause between frames. UrbanRun reads performance.now
@@ -506,13 +512,11 @@ try {
   await video.run(READY)
   for (const problem of await video.run(COLORS)) found.set(problem, [])
   await video.close()
-  // Do not run several full-size 3D exercises on the software GPU at once.
-  const large = queue.filter(
-    ([screen, size]) => screen.includes(',flyby') && Number.parseInt(size, 10) >= 1280,
-  )
-  const regular = queue.filter((entry) => !large.includes(entry))
+  // Do not run several 3D exercises on the software GPU at once.
+  const maps = queue.filter(([screen]) => screen.includes(',flyby'))
+  const regular = queue.filter(([screen]) => !screen.includes(',flyby'))
   await Promise.all(
-    [regular, regular, regular, large].map(async (work) => {
+    [regular, regular, regular, maps].map(async (work) => {
       while (work.length) {
         const [screen, size] = work.shift()
         // A busy computer can miss an answer: only the second time is it the screen's fault.

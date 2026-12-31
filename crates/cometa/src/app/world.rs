@@ -400,6 +400,7 @@ fn pose(app: &mut CometaApp) -> Value {
         "observer": observer,
         "walker": walker,
         "workshop": pose.workshop,
+        "interior": pose.interior.id(),
         "site": demo.sim.world().landscape().id(),
         // The glass in front of the lens: a whoop films through a fisheye.
         "whoop": pose.profile.is_whoop(),
@@ -447,7 +448,7 @@ fn rotors(app: &mut CometaApp) -> Value {
         "load": load, "air": air, "impact": impact, "material": material as u8,
         "contacts": d.sim.contact_count(), "epoch": d.epoch,
         "distance": distance, "closing": closing, "pan": pan, "shafts": d.sim.shaft_hz(),
-        "whoop": pose.profile.is_whoop(), "inside": pose.workshop, "acoustics": d.sim.acoustics(),
+        "whoop": pose.profile.is_whoop(), "inside": pose.workshop, "interior":pose.interior.id(), "acoustics": d.sim.acoustics(),
         "volume": app.settings.sound_volume * duck,
     })
 }

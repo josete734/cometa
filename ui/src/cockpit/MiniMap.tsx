@@ -6,6 +6,7 @@ import { TEXT } from '../kit/layout'
 import { MarkShape } from '../kit/marks'
 import { cx, figure } from '../lib/format'
 import { t } from '../lib/t'
+import { siteName } from './FlightOptions'
 
 /** The box the core draws for. */
 const W = 176
@@ -68,7 +69,7 @@ function Workshop({ room }: { room: NonNullable<Chart['workshop']> }) {
   return (
     <figure
       class="cut edge flex h-33 w-44 items-center justify-between bg-plate px-2.5 compact:h-30 compact:w-40"
-      aria-label={`${t('Taller')} · ${t('Altura')} ${level} m`}
+      aria-label={`${siteName(room.interior ?? 'room')} · ${t('Altura')} ${level} m`}
     >
       <svg class="h-full w-4/6" viewBox="-710 -1340 1420 1880" aria-hidden="true">
         <path d="M-600 -1200H600V400H-600Z" class="fill-plate-2" />

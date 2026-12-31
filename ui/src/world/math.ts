@@ -98,6 +98,7 @@ export function sameFrame(a: Pose | null, b: Pose) {
     a.preflight === b.preflight &&
     a.epoch === b.epoch &&
     a.workshop === b.workshop &&
+    a.interior === b.interior &&
     a.site === b.site &&
     a.sky === b.sky &&
     a.whoop === b.whoop &&
@@ -183,6 +184,7 @@ export function steady() {
         clock(pose) < clock(last) ||
         pose.epoch !== last.epoch ||
         pose.workshop !== last.workshop ||
+        pose.interior !== last.interior ||
         pose.site !== last.site ||
         !pose.observer !== !last.observer
       ) {

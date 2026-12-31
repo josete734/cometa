@@ -348,6 +348,30 @@ fn telemetry_and_audio_follow_the_motor_load_and_fresh_pack() {
 }
 
 #[test]
+fn the_struck_material_drives_the_bounce_and_impact_sound_in_each_room() {
+    use crate::interiors::Interior;
+    let mut sim = launch(SimProfile::Assisted, false);
+    for (room, pos, id, rebound) in [
+        (Interior::Loft, [-4.2, -1.92, 0.56], 4., 0.035),
+        (Interior::Loft, [-2.6, -1.05, 0.4], 2., 0.18),
+        (Interior::Museum, [1.62, 3.41, 0.56], 3., 0.18),
+        (Interior::Garage, [0., 7.44, 1.12], 5., 0.22),
+    ] {
+        sim.reset_indoor(false, room);
+        sim.pos = pos;
+        sim.vel = [0., 2., 0.];
+        sim.engaged = true;
+        sim.advance(0.1, &mut vec![]);
+        assert_eq!(sim.contact_count(), 1, "{room:?}");
+        assert_eq!(sim.sound_state()[3], id);
+        assert!((sim.vel[1] + 2. * rebound).abs() < 1e-6);
+        sim.reset_at_home(true, true);
+        assert_eq!(sim.pose().interior, room);
+        assert_eq!(sim.contact_count(), 0);
+    }
+}
+
+#[test]
 fn crash_below_a_table_falls_to_floor_but_a_crash_on_top_stays_on_wood() {
     for profile in [SimProfile::WhoopAngle, SimProfile::WhoopAcro] {
         for (height, vz, resting, sound) in [(0.8, 6., 0., 3.), (1.5, -8., 1.18 + WHOOP_R, 2.)] {

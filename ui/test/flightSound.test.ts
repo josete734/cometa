@@ -51,6 +51,24 @@ describe('the sound of the local aircraft', () => {
     expect(mix({ ...hover, inside: true }).room).toBeGreaterThan(0)
   })
 
+  it('damps early reflections in the loft and lets hard walls ring longer', () => {
+    const indoor = {
+      ...hover,
+      inside: true,
+      raining: true,
+      acoustics: [0.5, 0.9, 1] as [number, number, number],
+    }
+    const loft = mix({ ...indoor, interior: 'loft' })
+    const hall = mix({ ...indoor, interior: 'museum' })
+    const garage = mix({ ...indoor, interior: 'garage' })
+    expect(loft.delay).toBeLessThan(hall.delay)
+    expect(hall.delay).toBeLessThan(garage.delay)
+    expect(loft.cutoff).toBeLessThan(hall.cutoff)
+    expect(garage.room).toBeGreaterThan(loft.room)
+    expect(garage.rain).toBe(0)
+    expect(mix({ ...hover, interior: 'loft' })).toEqual(mix(hover))
+  })
+
   it('screens a hidden aircraft and keeps rain at the listener under the same mute', () => {
     const open = mix({ ...hover, acoustics: [0.26, 0.12, 0], raining: true })
     const behind = mix({ ...hover, acoustics: [0.26, 0.12, 1], raining: true })

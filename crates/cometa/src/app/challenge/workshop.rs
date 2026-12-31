@@ -14,7 +14,9 @@ const HALF_WIDTH: f64 = 0.95;
 const HOLD_S: f64 = 1.;
 
 pub(super) fn eligible(sim: &Sim) -> bool {
-    sim.workshop() && sim.profile() == SimProfile::MeteorElrs
+    sim.workshop()
+        && sim.interior() == cometa_core::interiors::Interior::Workshop
+        && sim.profile() == SimProfile::MeteorElrs
 }
 
 // One indoor Meteor course, always still air. Keep the two stick curves

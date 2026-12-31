@@ -18,9 +18,9 @@ import { airframeSize, type Observation, observerCamera } from './observer'
 import type { Assets } from './scene'
 import { EDGE, forSite, GRASS_STEP, SHADERS } from './shaders'
 import { treeMesh } from './trees'
-import type { Pose } from './types'
+import type { Interior, Pose, Vec } from './types'
 import { WALKER_VERTICES, walkerMesh } from './walker'
-import { FACE_STRIDE, WINDOW_LIGHT, WINDOW_REACH, windowsOf, workshopMesh } from './workshop'
+import { FACE_STRIDE, furnish, WINDOW_LIGHT, WINDOW_REACH, windowsOf, workshopMesh } from './workshop'
 import { workshopLight } from './workshop-light'
 import { WORKSHOP } from './workshop-shaders'
 
@@ -68,7 +68,7 @@ function program(gl: Gl, [vertex, fragment]: readonly [string, string]) {
     if (!found.has(name)) found.set(name, gl.getUniformLocation(made, name))
     return found.get(name) ?? null
   }
-  return { use: () => gl.useProgram(made), at }
+  return { use: () => gl.useProgram(made), at, dispose: () => gl.deleteProgram(made) }
 }
 
 function atmosphere(gl: Gl, p: ReturnType<typeof program>, pose: Pose) {
@@ -143,6 +143,7 @@ function createAircraft(
   const surface = program(gl, AIRFRAME)
   const window = sunMatrix(WINDOW_LIGHT, ...WINDOW_REACH)
   const windows = windowsOf(boxes)
+  const noWindows = new Float32Array(8)
   const create = (whoop: boolean) => {
     const { vertices, indices, opaque } = airframe(whoop)
     const vao = gl.createVertexArray()
@@ -173,7 +174,7 @@ function createAircraft(
     gl.uniformMatrix4fv(surface.at('u_light'), false, workshop ? window : light)
     gl.uniformMatrix4fv(surface.at('u_focus'), false, focus)
     gl.uniform3fv(surface.at('u_sun'), workshop ? WINDOW_LIGHT : sun)
-    if (workshop) gl.uniform4fv(surface.at('u_windows[0]'), windows)
+    if (workshop) gl.uniform4fv(surface.at('u_windows[0]'), view.interior === 'garage' ? noWindows : windows)
     gl.uniform3fv(surface.at('u_eye'), observer.eye)
     gl.uniform3fv(surface.at('u_centre'), centre)
     gl.uniform4fv(surface.at('u_turns'), turns)
@@ -184,7 +185,7 @@ function createAircraft(
     gl.uniform1i(surface.at('u_canopy'), 5)
     gl.uniform1i(surface.at('u_whoop'), whoop ? 1 : 0)
     gl.uniform1i(surface.at('u_indoor'), workshop ? 1 : 0)
-    gl.uniform1f(surface.at('u_exposure'), workshop ? 1.15 : exposure)
+    gl.uniform1f(surface.at('u_exposure'), workshop ? roomExposure(view.interior) : exposure)
     // Keep scene depth intact. A wall, trunk or shelf can hide the aircraft.
     gl.enable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
@@ -199,20 +200,28 @@ function createAircraft(
   }
 }
 
-/** All 102 solids, including shelves and glazing, fit in one draw. */
-function createWorkshop(gl: Gl, { workshop: boxes, sun }: Assets) {
+function roomExposure(room: Interior = 'room') {
+  return room === 'room' ? 1.15 : room === 'garage' ? 1.04 : 0.98
+}
+
+/** Draw one interior at a time. Furniture, glazing and walls are in a single mesh. */
+function createWorkshop(gl: Gl, assets: Assets, id: Interior) {
+  const { sun } = assets
+  const boxes = id === 'room' ? assets.workshop : (assets.interiors?.[id] ?? [])
   if (!boxes.length) throw new Error('Empty workshop')
   const layout = workshopMesh(boxes)
+  const illumination = workshopLight(boxes, layout)
+  if (id !== 'room') furnish(layout, boxes)
   const vao = gl.createVertexArray()
   gl.bindVertexArray(vao)
-  buffer(gl, gl.ARRAY_BUFFER, layout.vertices)
-  buffer(gl, gl.ELEMENT_ARRAY_BUFFER, layout.indices)
+  const vertices = buffer(gl, gl.ARRAY_BUFFER, layout.vertices)
+  const indices = buffer(gl, gl.ELEMENT_ARRAY_BUFFER, layout.indices)
   attribute(gl, 0, 3, FACE_STRIDE * 4, 0)
   attribute(gl, 1, 3, FACE_STRIDE * 4, 12)
   attribute(gl, 2, 1, FACE_STRIDE * 4, 24)
   attribute(gl, 3, 4, FACE_STRIDE * 4, 28)
   attribute(gl, 4, 2, FACE_STRIDE * 4, 44)
-  texture(gl, 9, gl.LINEAR)
+  const ambient = texture(gl, 9, gl.LINEAR)
   gl.texImage2D(
     gl.TEXTURE_2D,
     0,
@@ -222,7 +231,7 @@ function createWorkshop(gl: Gl, { workshop: boxes, sun }: Assets) {
     0,
     gl.RGBA,
     gl.UNSIGNED_BYTE,
-    workshopLight(boxes, layout),
+    illumination,
   )
   const daylight = texture(gl, 10, gl.LINEAR)
   const side = 1536
@@ -253,15 +262,48 @@ function createWorkshop(gl: Gl, { workshop: boxes, sun }: Assets) {
   const count = layout.indices.length
   room.use()
   gl.uniformMatrix4fv(room.at('u_light'), false, matrix)
-  gl.uniform4fv(room.at('u_windows[0]'), layout.windows)
+  gl.uniform4fv(room.at('u_windows[0]'), layout.windows.length === 8 ? layout.windows : new Float32Array(8))
+  gl.uniform1i(room.at('u_room'), { room: 0, loft: 1, museum: 2, garage: 3 }[id])
   gl.uniform3fv(room.at('u_sun'), WINDOW_LIGHT)
   gl.uniform1i(room.at('u_ambient'), 9)
   gl.uniform1i(room.at('u_daylight'), 10)
   gl.uniform1i(room.at('u_detail'), 7)
   gl.uniform1i(room.at('u_dome'), 14)
   gl.uniform1f(room.at('u_turn'), Math.atan2(sun[0], sun[1]) - Math.atan2(WINDOW_LIGHT[0], WINDOW_LIGHT[1]))
-  gl.uniform1f(room.at('u_exposure'), 1.15)
-  return (pose: Pose, vp: Float32Array<ArrayBuffer>, shot: Observation | null) => {
+  gl.uniform1f(room.at('u_exposure'), roomExposure(id))
+  shadow.dispose()
+  const mirror = id !== 'room' ? gl.createFramebuffer() : null
+  const floor = mirror ? texture(gl, 19, gl.LINEAR_MIPMAP_LINEAR) : null
+  const depth = mirror ? gl.createRenderbuffer() : null
+  const w = 768,
+    h = 432
+  if (mirror && floor) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mirror)
+    gl.texStorage2D(gl.TEXTURE_2D, 10, gl.RGBA8, w, h)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, floor, 0)
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+      throw new Error('floor reflection')
+  }
+  const dispose = () => {
+    gl.deleteBuffer(vertices)
+    gl.deleteBuffer(indices)
+    gl.deleteVertexArray(vao)
+    gl.deleteFramebuffer(mirror)
+    gl.deleteRenderbuffer(depth)
+    for (const map of [floor, ambient, daylight]) gl.deleteTexture(map)
+    room.dispose()
+  }
+  function draw(
+    pose: Pose,
+    vp: Float32Array<ArrayBuffer>,
+    shot: Observation | null,
+    frame: WebGLFramebuffer | null,
+    width: number,
+    height: number,
+  ) {
     gl.enable(gl.CULL_FACE)
     gl.enable(gl.DEPTH_TEST)
     gl.clear(gl.COLOR_BUFFER_BIT)
@@ -269,12 +311,34 @@ function createWorkshop(gl: Gl, { workshop: boxes, sun }: Assets) {
     room.use()
     contact(gl, room, pose, shot)
     gl.uniformMatrix4fv(room.at('u_vp'), false, vp)
-    gl.uniform3fv(room.at('u_eye'), pose.at)
     gl.uniform3fv(room.at('u_drone'), pose.drone)
+    gl.uniform2f(room.at('u_size'), width, height)
+    gl.uniform1i(room.at('u_return'), 14)
+    if (mirror && floor) {
+      // Reflect the scene about the floor, then roughen it with a mip chain.
+      // No reads from the active colour attachment, even in a hidden branch.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, mirror)
+      gl.viewport(0, 0, w, h)
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.frontFace(gl.CW)
+      gl.uniform1i(room.at('u_mirror'), 1)
+      gl.uniform3f(room.at('u_eye'), pose.at[0], pose.at[1], -pose.at[2])
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0)
+      gl.frontFace(gl.CCW)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+      gl.viewport(0, 0, width, height)
+      gl.activeTexture(gl.TEXTURE0 + 19)
+      gl.bindTexture(gl.TEXTURE_2D, floor)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.uniform1i(room.at('u_mirror'), 0)
+      gl.uniform1i(room.at('u_return'), 19)
+    }
+    gl.uniform3fv(room.at('u_eye'), pose.at)
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0)
     gl.disable(gl.CULL_FACE)
     gl.bindVertexArray(null)
   }
+  return { id, draw, dispose }
 }
 
 /** East, north, base, height, crown radius, kind (4 more: always a picture), turn and seed of every tree. */
@@ -639,9 +703,21 @@ export function createRenderer(gl: Gl, assets: Assets) {
     const { f, r, u } = pose
     const last = taken ?? pose
     const lapse = (pose.time ?? 0) - (last.time ?? 0)
-    const follows = lapse > 0 && lapse < 0.1 && last.epoch === pose.epoch && !last.observer && !pose.observer
+    const delta: Vec = [pose.at[0] - last.at[0], pose.at[1] - last.at[1], pose.at[2] - last.at[2]]
+    const follows =
+      lapse > 0 &&
+      lapse < 0.1 &&
+      last.epoch === pose.epoch &&
+      !last.observer &&
+      !pose.observer &&
+      last.workshop === pose.workshop &&
+      last.interior === pose.interior &&
+      last.site === pose.site &&
+      last.tan === pose.tan &&
+      Math.hypot(...delta) < 0.2 + 32 * lapse
     lens.use()
     gl.uniform1i(lens.at('u_picture'), 17)
+    gl.uniform3f(lens.at('u_shift'), dot(last.r, delta), dot(last.u, delta), dot(last.f, delta))
     gl.uniform1f(lens.at('u_time'), pose.time ?? 0)
     gl.uniform4fv(lens.at('u_chip'), chip)
     gl.uniform1f(lens.at('u_shutter'), follows ? Math.min(1, SHUTTER / lapse) : 0)
@@ -700,12 +776,18 @@ export function createRenderer(gl: Gl, assets: Assets) {
   let rain: ReturnType<typeof program> | undefined
   let room: ReturnType<typeof createWorkshop> | undefined
   let aircraft: ReturnType<typeof createAircraft> | undefined
-  const observe = observerCamera(grid, assets.workshop)
+  let observe = observerCamera(grid, assets.workshop)
 
   /** Draws the scene from `pose` into the canvas, which must be `width` × `height`. */
   function draw(source: Pose, width: number, height: number, hike: Pose['walker']) {
     resize(width, height)
     const aspect = width / height
+    if (source.workshop && room?.id !== (source.interior ?? 'room')) {
+      const id = source.interior ?? 'room'
+      room?.dispose()
+      room = createWorkshop(gl, assets, id)
+      observe = observerCamera(grid, assets.interiors?.[id] ?? assets.workshop)
+    }
     const shot = observe(source, aspect)
     const camera = CAMERAS[shot ? 'eye' : source.whoop ? 'whoop' : 'neo']
     // A curved glass needs a wider picture to keep the same view at the sides.
@@ -713,14 +795,13 @@ export function createRenderer(gl: Gl, assets: Assets) {
     const seen = shot?.view ?? source
     const pose = { ...seen, tan: seen.tan * wide }
     const vp = viewProjection(pose, aspect, pose.workshop)
-    if (pose.workshop) room ??= createWorkshop(gl, assets)
     gl.bindFramebuffer(gl.FRAMEBUFFER, smooth)
     gl.viewport(0, 0, width, height)
     gl.depthMask(true)
     gl.clear(gl.DEPTH_BUFFER_BIT)
 
     if (pose.workshop && room) {
-      room(pose, vp, shot)
+      room.draw(pose, vp, shot, smooth, width, height)
       previous = undefined
     } else {
       outdoors(pose, vp, aspect, hike, shot)

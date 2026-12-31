@@ -325,12 +325,18 @@ export default function Simulator() {
           title={t('Vídeo de fondo')}
           detail={
             sim.video ??
-            (sim.external ? t('Vídeo propio') : sim.workshop ? t('Taller') : siteName(sim.site ?? 'woods'))
+            (sim.external
+              ? t('Vídeo propio')
+              : siteName(sim.workshop ? (sim.interior ?? 'room') : (sim.site ?? 'woods')))
           }
         >
           {sim.external && (
             <Button kind="quiet" icon="rotate-ccw" onClick={() => ask('sim.original')}>
-              {sim.workshop ? t('Volver al taller') : t('Volver al claro')}
+              {sim.workshop
+                ? sim.interior && sim.interior !== 'room'
+                  ? t('Volver a la H')
+                  : t('Volver al taller')
+                : t('Volver al claro')}
             </Button>
           )}
           <Button icon="film" disabled={off} onClick={() => ask('sim.video')}>

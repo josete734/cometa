@@ -151,6 +151,7 @@ export interface SimSetup {
   site?: import('../world/types').Site
   running: boolean
   workshop: boolean
+  interior?: import('../world/types').Interior
   woodsCredit: string
   wind: boolean
   sound: boolean

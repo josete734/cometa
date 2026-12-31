@@ -1,14 +1,15 @@
 // Offline image test. Export the three .bin files with export_simulator_fields first.
-// COMETA_SCENE_EXPORT=/path/to/fields node scripts/landscapes.mjs [width] [--planner | --planner-only] [--weather]
+// COMETA_SCENE_EXPORT=/path/to/fields node scripts/landscapes.mjs [width] [--planner | --planner-only] [--weather | --interiors [--tour]]
 
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { build, createServer } from 'vite'
 import { openChrome, sleep } from './chrome.mjs'
 
 const root = resolve(process.env.COMETA_SCENE_EXPORT)
 const weather = process.argv.includes('--weather')
+const indoors = process.argv.includes('--interiors')
 const width = Number(process.argv[2] ?? 1280)
 const height = Math.round((width * 9) / 16)
 const sky = readFileSync('src/assets/sky.webp').toString('base64')
@@ -34,6 +35,31 @@ window.listen=async function(){
     const peak=from=>data.subarray(from).reduce((a,b)=>Math.max(a,Math.abs(b)),0)
     return [peak(0), peak(42000)]
   })
+}
+window.flightAudio=async poses=>{
+ const ctx=new OfflineAudioContext(2,1600*poses.length,48000)
+ const audio=rotorGraph(ctx)
+ audio.update(poses[0].rotors)
+ const events=poses.slice(1).map(({rotors},i)=>ctx.suspend((i+1)/30).then(()=>{
+   audio.update(rotors)
+   return ctx.resume()
+ }))
+ events.push(ctx.suspend(poses.length/30-0.03).then(()=>{audio.quiet(0.005);return ctx.resume()}))
+ const sound=await ctx.startRendering()
+ await Promise.all(events)
+ const left=sound.getChannelData(0),right=sound.getChannelData(1)
+ const pcm=new Int16Array(left.length*2)
+ let peak=0
+ for(let i=0;i<left.length;i++){
+    peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]))
+    pcm[i*2]=left[i]*32767
+    pcm[i*2+1]=right[i]*32767
+ }
+ if(!(peak>0.001 && peak<1))throw Error('Bad rotor audio '+peak)
+ let data=''
+ const bytes=new Uint8Array(pcm.buffer)
+ for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384))
+ return btoa(data)
 }
 // Exercise the actual replay canvas and fetch paths without a server or a device.
 window.forecast=async function(site,data,sky,interrupt) {
@@ -82,7 +108,7 @@ window.forecast=async function(site,data,sky,interrupt) {
  if(reports())throw Error('Forecast leaked to live transport')
  return frames
 }
-window.draw=async function(data,sky,width,height,views,weather) {
+window.draw=async function(data,sky,width,height,views,weather,interior) {
  const file=Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer
  const sheet=await createImageBitmap(new Blob([Uint8Array.from(atob(sky),c=>c.charCodeAt(0))],{type:"image/webp"}))
  const field=unpack(file)
@@ -94,6 +120,12 @@ window.draw=async function(data,sky,width,height,views,weather) {
  const before=performance.now()
  const renderer=createRenderer(gl,{...field,photos:[],sky:sheet})
  const ready=performance.now()
+ window.simFrame=(pose,room=interior)=>{
+   renderer.draw({...pose,workshop:true,interior:room,sky:'day',wind:false,walker:null},width,height,null)
+   const image=canvas.toDataURL('image/jpeg',0.95).split(',')[1]
+   if(gl.getError()||gl.isContextLost()||!image)throw Error('Missing frame: '+room)
+   return image
+ }
  const frames=[]
  const costs=[]
  const warm=[]
@@ -102,7 +134,7 @@ window.draw=async function(data,sky,width,height,views,weather) {
    const yaw=heading*Math.PI/180
    const c=Math.cos(yaw),s=Math.sin(yaw),v=Math.sin(pitch),h=Math.cos(pitch)
    const at=[x,y,z]
-   const pose={sky:weather?['day','front','mist','rain'][frames.length]:'day',at,drone:at,r:[c,-s,0],f:[s*h,c*h,v],u:[-s*v,-c*v,h],tan:Math.tan(fov*Math.PI/360),time:3.26,wind:true,walker:null}
+   const pose={workshop:!!interior,interior,sky:weather?['day','front','mist','rain'][frames.length]:'day',at,drone:at,r:[c,-s,0],f:[s*h,c*h,v],u:[-s*v,-c*v,h],tan:Math.tan(fov*Math.PI/360),time:3.26,wind:true,walker:null}
    const start=performance.now()
    renderer.draw(pose,width,height,null)
    const pixel=new Uint8Array(4)
@@ -121,6 +153,24 @@ window.draw=async function(data,sky,width,height,views,weather) {
       if(gl.getError()||gl.isContextLost())throw Error('WebGL during sustained motion')
       warm.push(performance.now()-now)
     }
+   }
+ }
+ if(interior==='loft' && width<=1280){
+   const pose={at:[0,0,1.35],drone:[0,0,1.35],r:[1,0,0],u:[0,0,1],f:[0,1,0],tan:1,time:1}
+   const rooms=['loft','museum','garage','room','loft'].map(id=>window.simFrame(pose,id))
+   if(rooms[0]!==rooms.at(-1)||new Set(rooms).size!==4)throw Error('Room change reused a stale frame')
+   // Compare the same lens, time, seed and final location. Translation alone
+   // should expose the nearby furniture differently, except after a restart.
+   const slide={...pose,at:[0.18,0,1.35],drone:[0.18,0,1.35],time:1+1/30}
+   const moving=window.simFrame(slide)
+   const paused=window.simFrame(slide)
+   window.simFrame(pose)
+   const reset=window.simFrame({...slide,epoch:2})
+   if(moving===paused || reset!==paused)throw Error('Translation blur or restart discontinuity')
+   for(const room of ['museum','garage','loft']){
+     const observer={eye:[0,-2.7,1.65],angles:[0,0,0],whoop:room!=='museum',floor:0,shafts:[380,390,400,410]}
+     const pilot=window.simFrame({...pose,observer},room)
+     if(pilot===window.simFrame(pose,room))throw Error('Missing ground observer')
    }
  }
  warm.sort((a,b)=>a-b)
@@ -305,14 +355,37 @@ const source = result.output.find((part) => part.type === 'chunk').code
 assert.ok(!source.includes('new WebSocket('), 'Unexpected live bridge')
 const chrome = await openChrome()
 const launch = [0, 0, 3, -15, -9, 88]
-const shots = {
-  cobre: [[-7, -1, 40, -7, -6, 86], launch, [-7, 55, 47, -12, -23, 76]],
-  alba: [[1, -9, 16, -8, 6, 83], launch, [6, 19, 78, 8, -9, 77]],
-  salina: [[9, -25, 27, -29, -14, 84], launch, [-32, 15, 12, -27, -3, 78]],
-}
+const shots = indoors
+  ? {
+      loft: [
+        [0, -2.62, 1.56, 0, -6, 84],
+        [0.65, 1.1, 1.54, -63, -10, 86],
+        [-3.97, 5.69, 1.37, 58, -4, 88],
+      ],
+      museum: [
+        [0, -2.58, 1.54, 0, -1, 88],
+        [0, 2.52, 1.51, 0, 1, 86],
+        [4.16, 4.36, 1.7, -48, -8, 84],
+      ],
+      garage: [
+        [0, -2.17, 1.14, 0, 3, 83],
+        [0, 3.55, 0.54, 2, 4, 91],
+        [3.56, 0.36, 1.81, -47, -8, 90],
+      ],
+      room: [
+        [0, -1.7, 1.45, 0, 0, 87],
+        [0, 4.45, 1.35, -8, -6, 85],
+        [0, 5.38, 0.39, 0, 0, 90],
+      ],
+    }
+  : {
+      cobre: [[-7, -1, 40, -7, -6, 86], launch, [-7, 55, 47, -12, -23, 76]],
+      alba: [[1, -9, 16, -8, 6, 83], launch, [6, 19, 78, 8, -9, 77]],
+      salina: [[9, -25, 27, -29, -14, 84], launch, [-32, 15, 12, -27, -3, 78]],
+    }
 try {
   if (process.argv.includes('--planner') || process.argv.includes('--planner-only')) await planner(chrome)
-  if (!process.argv.includes('--planner-only') && width <= 1280) {
+  if (!indoors && !process.argv.includes('--planner-only') && width <= 1280) {
     const page = await chrome.page(800, 500)
     try {
       await page.run(`${source}\n;void 0`)
@@ -335,18 +408,32 @@ try {
     if (process.argv.includes('--planner-only')) break
     const page = await chrome.page(width, height)
     try {
-      const data = readFileSync(resolve(root, site, 'scene.bin')).toString('base64')
+      const data = readFileSync(resolve(root, indoors ? 'cobre' : site, 'scene.bin')).toString('base64')
       await page.run(`${source}\n;void 0`)
       const { frames, ...report } = await page.run(
-        `draw(${[data, sky, width, height, weather ? Array(4).fill(views[0]) : views, weather].map((x) => JSON.stringify(x)).join(',')})`,
+        `draw(${[data, sky, width, height, weather ? Array(4).fill(views[0]) : views, weather, indoors ? site : null].map((x) => JSON.stringify(x)).join(',')})`,
       )
       if (page.problems.length) throw Error(page.problems.join('\n'))
+      mkdirSync(resolve(root, site), { recursive: true })
       for (const [id, pixels] of frames.entries())
         writeFileSync(
           resolve(root, site, `${weather ? 'sky-' : ''}${width}-${id}.jpg`),
           Buffer.from(pixels, 'base64'),
         )
       console.log(site, width, height, report)
+      if (indoors && process.argv.includes('--tour') && site !== 'room') {
+        const path = resolve(root, site, 'flight')
+        mkdirSync(path, { recursive: true })
+        const poses = JSON.parse(readFileSync(resolve(root, site, 'flight.json'), 'utf8'))
+        assert.equal(poses.length, 180)
+        for (const [index, pose] of poses.entries()) {
+          const jpeg = await page.run(`simFrame(${JSON.stringify(pose)})`)
+          writeFileSync(resolve(path, `${String(index).padStart(4, '0')}.jpg`), Buffer.from(jpeg, 'base64'))
+        }
+        const audio = await page.run(`flightAudio(${JSON.stringify(poses)})`)
+        writeFileSync(resolve(path, 'rotors.pcm'), Buffer.from(audio, 'base64'))
+        console.log(site, poses.length, 'flight frames with stereo motor sound')
+      }
     } finally {
       if (page.problems.length) console.log(page.problems.slice(0, 4))
       await page.close()

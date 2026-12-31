@@ -4,6 +4,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ## Unreleased
 
+- **Indoor flight**. Fly through a furnished loft, a museum and a garage. Listen for changes in echo and impact sound. Nearby objects blur as the camera moves past them.
+- **Vuelo en interiores**. Recorre un loft amueblado, un museo y un garaje. Cambian el eco de cada sala y el sonido de los golpes. Al pasar junto a un objeto, la cámara desenfoca más los detalles cercanos.
+
 - **Simulator**. Fly three original offline landscapes with local charts, terrain shadows and an adaptive 4K option. Rehearse a virtual Autopilot route in 3D before starting it.
 - **Simulador**. Vuela en tres escenarios originales sin conexión, con mapas locales, sombras del terreno y una opción de 4K adaptativo. Ensaya una ruta virtual de Autopilot en 3D antes de iniciarla.
 

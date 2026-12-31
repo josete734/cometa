@@ -125,12 +125,16 @@ pub const BOXES: &[[f64; 7]] = &[
 /// where e.g. a window frame projects beyond its wall. Use the strongest
 /// contact for the response, even if a later contact is only a graze.
 pub fn collide(pos: [f64; 3], radius: f64) -> Option<Hit> {
+    collide_in(BOXES, pos, radius).map(|(hit, _)| hit)
+}
+pub(crate) fn collide_in(boxes: &[[f64; 7]], pos: [f64; 3], radius: f64) -> Option<(Hit, f64)> {
+    let mut material = 0.;
     let mut p = pos;
     let mut strongest = 0.0;
     let mut normal = [0.0; 3];
     for _ in 0..2 {
         let mut moved = false;
-        for b in &BOXES[1..] {
+        for b in &boxes[1..] {
             if (0..3).any(|i| p[i] <= b[i] - radius || p[i] >= b[i + 3] + radius) {
                 continue;
             }
@@ -160,6 +164,7 @@ pub fn collide(pos: [f64; 3], radius: f64) -> Option<Hit> {
             }
             if depth > strongest {
                 strongest = depth;
+                material = b[6];
                 normal = axis;
             }
             moved = true;
@@ -168,13 +173,18 @@ pub fn collide(pos: [f64; 3], radius: f64) -> Option<Hit> {
             break;
         }
     }
-    (strongest > 0.0).then(|| Hit {
-        push: std::array::from_fn(|i| p[i] - pos[i]),
-        normal,
+    (strongest > 0.0).then(|| {
+        (
+            Hit {
+                push: std::array::from_fn(|i| p[i] - pos[i]),
+                normal,
+            },
+            material,
+        )
     })
 }
 
-const COLORS: [[f32; 3]; 12] = [
+const COLORS: [[f32; 3]; 33] = [
     [141., 142., 134.],
     [220., 214., 194.],
     [175., 179., 178.],
@@ -187,6 +197,27 @@ const COLORS: [[f32; 3]; 12] = [
     [43., 102., 111.],
     [39., 45., 48.],
     [235., 236., 223.],
+    [227., 219., 205.],
+    [171., 116., 69.],
+    [49., 43., 42.],
+    [191., 174., 153.],
+    [186., 71., 25.],
+    [83., 68., 53.],
+    [207., 155., 78.],
+    [191., 101., 61.],
+    [220., 203., 172.],
+    [94., 102., 113.],
+    [237., 171., 56.],
+    [197., 48., 29.],
+    [55., 60., 63.],
+    [59., 246., 167.],
+    [146., 98., 65.],
+    [72., 99., 82.],
+    [206., 195., 186.],
+    [255., 63., 30.],
+    [216., 203., 183.],
+    [166., 95., 64.],
+    [68., 109., 49.],
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -266,21 +297,51 @@ fn fill(polygon: &[Point], mut paint: Pixel, width: usize, depth: &mut [Pixel]) 
     }
 }
 
-fn shade(pixel: Pixel, [x, y, z]: Point) -> [u8; 3] {
+fn shade(pixel: Pixel, [x, y, z]: Point, room: crate::interiors::Interior) -> [u8; 3] {
     let mut base = COLORS[pixel.material as usize];
     let mut light = [1.01, 0.84, 0.61, 0.74, 0.91, 1.08][pixel.face as usize];
     // Warm shafts from the west windows. Keep the table's shadow as a nearby
     // speed cue even with the software camera and no graphics context.
     let window = (y + 3.0 - 0.28 * (x + 6.)).rem_euclid(8.);
     let height = z + 0.49 * (x + 6.);
-    if (1.05..3.25).contains(&height)
+    if room != crate::interiors::Interior::Garage
+        && (1.05..3.25).contains(&height)
         && window < 5.8
         && window % 1.45 > 0.08
         && (height - 2.53).abs() > 0.05
     {
         light += 0.26;
     }
+    use crate::interiors::Interior;
     match pixel.material {
+        0 if room != Interior::Workshop => {
+            let (material, width) = match room {
+                Interior::Loft => (13, 0.2),
+                Interior::Museum => (20, 1.5),
+                _ => (21, 2.4),
+            };
+            base = COLORS[material];
+            if x.rem_euclid(width) < 0.008 || y.rem_euclid(1.8) < 0.008 {
+                light *= 0.7;
+            }
+            if x.hypot(y) < 0.56 {
+                base = if x.hypot(y) > 0.51 {
+                    COLORS[11]
+                } else {
+                    COLORS[14]
+                };
+            }
+        }
+        17 => {
+            base = COLORS[[13, 16, 27, 15, 14][((x * 20.).floor() as i32).rem_euclid(5) as usize]]
+        }
+        19 => {
+            if (x + y + z).sin() > 0. {
+                base = COLORS[14];
+            }
+        }
+        22 if z > 1.6 => base = COLORS[21],
+        25 | 29 => light = 1.,
         0 => {
             if (x.hypot(y) - 0.7).abs() < 0.0325
                 || ((x.abs() - 0.19).abs() < 0.04 && y.abs() <= 0.32)
@@ -312,9 +373,14 @@ pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
     let center = [width as f32 * 0.5, height as f32 * 0.5];
     let focal = center[0] / p.hfov_tan() as f32;
     let mut pixels = vec![Pixel::default(); width as usize * height as usize];
-    for b in BOXES {
+    for b in p.interior.boxes() {
         let corners: [Point; 8] = std::array::from_fn(|bits| {
-            let d: [f64; 3] = std::array::from_fn(|i| b[i + ((bits >> i) & 1) * 3] - view.pos[i]);
+            let mut d: [f64; 3] =
+                std::array::from_fn(|i| b[i + ((bits >> i) & 1) * 3] - view.pos[i]);
+            if b[6] == crate::interiors::ARCH && bits & 4 == 0 {
+                let x = b[(bits & 1) * 3];
+                d[2] = 2.09 + (1.96 - x * x).max(0.).sqrt() - view.pos[2];
+            }
             [view.r, view.u, view.f].map(|v| (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) as f32)
         });
         if corners.iter().all(|v| v[2] <= 0.) {
@@ -355,7 +421,7 @@ pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
             let dx = (col as f32 + 0.5 - center[0]) / focal;
             let depth = pixel.inverse_depth.max(0.01).recip();
             let point = std::array::from_fn(|i| pos[i] + depth * (base[i] + r[i] * dx));
-            rgb.extend_from_slice(&shade(pixel, point));
+            rgb.extend_from_slice(&shade(pixel, point, p.interior));
         }
     }
     RgbFrame {
@@ -369,6 +435,50 @@ pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
 mod tests {
     use super::*;
     use crate::demo_sim::DRONE_R;
+
+    #[test]
+    fn indoor_routes_and_their_software_cameras_use_the_selected_geometry() {
+        use crate::interiors::Interior;
+        let mut views = Vec::new();
+        for (site, obstacle, aisle) in [
+            (Interior::Loft, [2.4, 0., 0.68], -4.),
+            (Interior::Museum, [0.74, 6.94, 1.5], -4.22),
+            (Interior::Garage, [0., 7.72, 1.13], 1.53),
+        ] {
+            assert_eq!(Interior::from_id(site.id()), Some(site));
+            let boxes = site.boxes();
+            for b in boxes {
+                assert!(b.iter().all(|v| v.is_finite()));
+                assert!((0..3).all(|i| b[i] < b[i + 3]));
+                assert!(b[6] >= 0. && (b[6] as usize) < COLORS.len());
+            }
+            assert!(collide_in(boxes, obstacle, DRONE_R).is_some());
+            for i in -75..=275 {
+                let y = f64::from(i) * 0.04;
+                assert!(collide_in(boxes, [0., y, 1.56], DRONE_R).is_none());
+                if site == Interior::Garage {
+                    assert!(collide_in(boxes, [0., y, 0.47], DRONE_R).is_none());
+                }
+            }
+            for y in [3.8, 4.1, 7.72, 8.91] {
+                assert!(collide_in(boxes, [aisle, y, 1.2], DRONE_R).is_none());
+            }
+            let frame = render(
+                &Pose {
+                    up: 1.2,
+                    workshop: true,
+                    interior: site,
+                    ..Default::default()
+                },
+                256,
+                144,
+            );
+            assert_eq!(frame.rgb.len(), 256 * 144 * 3);
+            assert!(frame.rgb.iter().any(|&v| v > 128));
+            assert!(!views.contains(&frame.rgb));
+            views.push(frame.rgb);
+        }
+    }
 
     #[test]
     fn actual_routes_are_open_and_walls_are_solid() {

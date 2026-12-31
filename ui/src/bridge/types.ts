@@ -245,6 +245,7 @@ export interface MiniMap {
   marks: (Spot & { x: number; y: number })[]
   /** Local plan in centimetres, north up. The bright slice intersects the prop guards. */
   workshop?: {
+    interior?: import('../world/types').Interior
     x: number
     y: number
     yaw: number

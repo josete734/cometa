@@ -414,6 +414,14 @@ To explore another location, leave **F9** and open [Maps › Fly over](../mapas.
 
 To repeat a simulated incident, press **F10** in the simulator and open the [incident lab](../autopilot.md#incident-lab). Change a single condition and compare the result.
 
+Choose an interior in **F7 › Simulator** during free flight. Changing rooms returns you to the H. The minimap shows which obstacles are at your current height.
+
+- In the **Loft**, go through the wooden doorway, fly between the dining table and the pendant light, then turn left and return along the windows.
+- In the **Museum**, line up the three bronze frames. Aim for their centre at about 1.6 m. Come back along the side gallery.
+- In the **Garage**, follow the arrows. The barrier runs from 1.05 to 1.20 m above the floor. Leave room for the propeller guards when passing over or under it.
+
+Turn on **Propellers and air** to hear the room reflections and the difference between brushing the sofa and hitting metal. The WebGL 2 camera adds floor reflections and motion blur based on travel and distance. The software camera uses simpler materials. Plants and arches use approximate collision shapes. **Fly through and stop** stays in the **Workshop**. Autopilot route rehearsals remain outdoors.
+
 Follow the dry river bed between sandstone walls in **Cobre**. Fly up a valley of firs towards snowy peaks in **Alba**, or explore the rocky coast of **Salina**. Touching the sea ends the attempt. All three landscapes are generated locally. Scored challenges keep their original course in El Encinar.
 
 In **F7 › Simulator**, change the visibility to compare sunshine, clouds, fog and rain. In the WebGL 2 camera, climb above the fog and look back into the valley. Raindrops slant with the air and camera motion. Your choice lasts until you close the window and leaves thrust and traction unchanged.

@@ -273,6 +273,7 @@ fn simulator(app: &mut CometaApp) -> Value {
         "crafts": crafts.iter().map(|(_, id, name)| json!({"id": id, "name": text(name)})).collect::<Vec<_>>(),
         "detail": text(detail),
         "workshop": app.demo_workshop,
+        "interior": app.demo_interior.id(),
         "site": app.demo_site.id(),
         "woodsCredit": cometa_core::demo_world::SCENE_CREDIT,
         "sound": app.demo_sound,
@@ -512,8 +513,8 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
                     .as_ref()
                     .is_some_and(|d| d.lesson.active() || d.lesson.has_drill())
             {
-                if id == "room" {
-                    app.change_workshop(true)
+                if let Some(room) = cometa_core::interiors::Interior::from_id(id) {
+                    app.select_room(true, room)
                 } else {
                     app.change_site(Landscape::from_id(id).ok_or("site")?);
                 }
@@ -621,17 +622,39 @@ mod tests {
         let select =
             |app: &mut CometaApp, id: &str| command(app, "sim.site", &Args::of(json!({"id":id})));
         assert!(select(&mut app, "../alba").is_err());
+        assert!(select(&mut app, "../loft").is_err());
+        select(&mut app, "loft").unwrap();
+        assert_eq!(app.demo_interior.id(), "loft");
+        assert!(app.demo_workshop && app.demo.is_none());
         assert_eq!(app.demo_site, Landscape::Encinar);
         select(&mut app, "cobre").unwrap();
         assert_eq!(app.demo_site, Landscape::Cobre);
         assert!(app.demo.is_none());
         app.snapshot.stage = Stage::Live;
         select(&mut app, "alba").unwrap();
+        select(&mut app, "garage").unwrap();
+        assert!(!app.demo_workshop);
         assert_eq!(app.demo_site, Landscape::Cobre);
         assert!(app.demo.is_none());
         command(&mut app, "sim.quality", &Args::of(json!({"to":200}))).unwrap();
         assert_eq!(app.gpu_quality_scale, 2.);
         assert!(command(&mut app, "sim.quality", &Args::of(json!({"to":201}))).is_err());
+    }
+
+    #[test]
+    fn a_paused_flight_can_change_rooms_without_carrying_over_the_previous_scene() {
+        let mut app = isolated_app();
+        app.toggle_demo();
+        app.demo_paused = true;
+        for id in ["loft", "museum", "garage", "room", "woods"] {
+            command(&mut app, "sim.site", &Args::of(json!({"id":id}))).unwrap();
+            let sim = &app.demo.as_ref().unwrap().sim;
+            assert_eq!(sim.workshop(), id != "woods");
+            if sim.workshop() {
+                assert_eq!(sim.pose().interior.id(), id);
+            }
+            assert!(app.demo_paused);
+        }
     }
 
     #[test]

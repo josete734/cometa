@@ -1,3 +1,4 @@
+import { INTERIOR } from './interiors'
 import { AIR, AIRFRAME_SHADOW, HEAD } from './shaders'
 
 const VERTEX = `${HEAD}
@@ -7,8 +8,9 @@ layout(location = 2) in float a_material;
 layout(location = 3) in vec4 a_surface;
 layout(location = 4) in vec2 a_light;
 uniform mat4 u_vp;
+uniform bool u_mirror;
 out vec3 v_world;
-flat out vec3 v_normal;
+out vec3 v_normal;
 flat out int v_mat;
 out vec4 v_surface;
 out vec2 v_light;
@@ -18,7 +20,8 @@ void main() {
   v_mat = int(a_material);
   v_surface = a_surface;
   v_light = a_light;
-  gl_Position = u_vp * vec4(a_pos, 1.0);
+  gl_Position = u_vp * vec4(a_pos.xy, u_mirror ? -a_pos.z : a_pos.z, 1.0);
+  if(u_mirror && v_mat==0)gl_Position=vec4(2.,2.,2.,1.);
 }`
 
 // The glazing of the west wall, framed as in demo_workshop.rs: four bays to a window, and a transom.
@@ -50,7 +53,7 @@ void main() {
 
 const FRAGMENT = `${HEAD}${AIR}${SUNBEAM}${AIRFRAME_SHADOW}
 in vec3 v_world;
-flat in vec3 v_normal;
+in vec3 v_normal;
 flat in int v_mat;
 in vec4 v_surface;
 in vec2 v_light;
@@ -146,9 +149,11 @@ float sheen(float rough, float facing) {
   return max(0.0, 0.04 * (r.z - 1.04 * a) + 1.04 * a + r.w);
 }
 
+${INTERIOR}
 void main() {
   vec3 p = v_world;
-  vec3 n = v_normal;
+  float depth=gl_FragCoord.w/(1.+gl_FragCoord.w);
+  vec3 n = normalize(v_normal);
   vec3 eye = normalize(u_eye - p);
   vec2 uv = v_surface.xy;
   vec2 size = v_surface.zw;
@@ -174,6 +179,10 @@ void main() {
   // Edges are rounded by a few millimetres: a glint when close, nothing from afar.
   float corner = v_mat < 3 ? 0.0 : v_mat == 6 ? 0.002 : 0.004;
   lean += sign(uv - 0.5 * size) * (1.0 - smoothstep(vec2(0.0), vec2(corner + aa), edge)) * min(1.0, corner / aa) * 0.9;
+  if (u_room>0) {
+    color=vec4(screen(interior(p,n,eye,uv,size,plan,edge,aa,grain,dirt,rough,side,rise,lean)),depth);
+    return;
+  }
   vec3 base = PAINT;
   float polish = 0.5; // roughness
 
@@ -271,7 +280,7 @@ void main() {
     }
   } else if (v_mat == 7) {
     float cap = 1.0 - smoothstep(0.0, 0.03 + aa, edge.x);
-    color = vec4(screen(vec3(2.35, 1.98, 1.29) * (1.0 - 0.6 * cap)), 1.0);
+    color = vec4(screen(vec3(2.35, 1.98, 1.29) * (1.0 - 0.6 * cap)), depth);
     return;
   } else if (v_mat == 8) {
     // The photographed sky over a line of trees. Exposed for the room, it is all but white.
@@ -286,7 +295,7 @@ void main() {
     // Dust in the corners of the pane, and the room in it when seen at a slant.
     glass *= 1.0 - 0.10 * exp(-24.0 * min(edge.x, edge.y)) - 0.05 * dirt;
     glass += sheen(0.08, max(0.0, dot(n, eye))) * surroundings(p, reflect(ray, n), 0.01);
-    color = vec4(screen(glass), 1.0);
+    color = vec4(screen(glass), depth);
     return;
   } else if (v_mat == 9) {
     base = TEAL;
@@ -352,7 +361,7 @@ void main() {
     float depth = 0.61 * exp(-up * 1.5) * (1.0 - exp(-up * 9.0));
     radiance *= 1.0 - depth * (1.0 - smoothstep(0.045, 0.11 + 0.26 * up, r));
   }
-  color = vec4(screen(radiance), 1.0);
+  color = vec4(screen(radiance), depth);
 }`
 
 export const WORKSHOP = {

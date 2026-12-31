@@ -112,3 +112,136 @@ export function workshopMesh(boxes: WorkshopBox[]) {
     windows: windowsOf(boxes),
   }
 }
+
+/** Cut each face along the tangencies, then project its edges onto a
+ * rounded box. The six patches share normals but keep their own baked UVs. */
+function roundBox(
+  mesh: ReturnType<typeof workshopMesh>,
+  box: WorkshopBox,
+  index: number,
+  radius: number,
+  out: number[],
+  indices: number[],
+) {
+  const size = [box[3] - box[0], box[4] - box[1], box[5] - box[2]] as const
+  const r = Math.min(radius, 0.499 * Math.min(...size))
+  const cuts = (length: number) => [0, r * 0.57, r, length - r, length - r * 0.57, length]
+  for (let face = 0; face < 6; face++) {
+    const axis = Math.floor(face / 2)
+    const a = axis === 0 ? 1 : 0,
+      b = axis === 2 ? 1 : 2
+    const width = size[a],
+      height = size[b]
+    const base = (index * 24 + face * 4) * FACE_STRIDE
+    const light = (corner: number, c: number) => mesh.vertices[base + corner * FACE_STRIDE + 11 + c] as number
+    const start = out.length / FACE_STRIDE
+    const ccw = !!(face & 1) !== (axis === 1)
+    for (const [j, v] of cuts(height).entries()) {
+      for (const [i, u] of cuts(width).entries()) {
+        const local = [0, 0, 0]
+        if (face & 1) local[axis] = size[axis] as number
+        local[a] = u
+        local[b] = v
+        const delta = local.map((x, k) => x - Math.max(r, Math.min(x, (size[k] as number) - r)))
+        const length = Math.hypot(...delta)
+        const normal = delta.map((x) => x / length)
+        const p = local.map((x, k) => (box[k] as number) + x + (normal[k] as number) * (r - length))
+        out.push(
+          ...p,
+          ...normal,
+          box[6],
+          u,
+          v,
+          width,
+          height,
+          light(0, 0) + ((light(1, 0) - light(0, 0)) * u) / width,
+          light(0, 1) + ((light(2, 1) - light(0, 1)) * v) / height,
+        )
+        if (i > 0 && j > 0) {
+          const k = start + j * 6 + i
+          if (ccw) indices.push(k - 7, k - 6, k - 1, k - 1, k - 6, k)
+          else indices.push(k - 7, k - 1, k - 6, k - 6, k - 1, k)
+        }
+      }
+    }
+  }
+}
+
+/** After baking the light on the contact hulls, curve the two vaults and
+ * fit folded, two-sided blades inside each plant's collision envelope. */
+export function furnish(mesh: ReturnType<typeof workshopMesh>, boxes: WorkshopBox[]) {
+  const vertices = Array.from(mesh.vertices)
+  const indices: number[] = []
+  for (const [i, b] of boxes.entries()) {
+    const start = i * 24 * FACE_STRIDE
+    const material = b[6]
+    const fabric = material === 15 || material === 16
+    if (fabric || material === 23 || material === 31 || material === 28) {
+      const radius = material === 23 ? 0.065 : material === 15 ? 0.067 : material === 16 ? 0.036 : 0.012
+      roundBox(mesh, b, i, radius, vertices, indices)
+      continue
+    }
+    if (b[6] === 30) {
+      for (let j = 0; j < 24; j++) {
+        const at = start + j * FACE_STRIDE
+        if ((vertices[at + 2] as number) > 3.5) continue
+        const x = vertices[at] as number
+        const rise = Math.sqrt(Math.max(0, 1.96 - x * x))
+        vertices[at + 2] = 2.09 + rise
+        if (j >= 16 && j < 20) {
+          vertices[at + 3] = -x / 1.4
+          vertices[at + 5] = -rise / 1.4
+        }
+      }
+    }
+    if (b[6] !== 32) {
+      indices.push(...mesh.indices.subarray(i * 36, i * 36 + 36))
+      continue
+    }
+    const cx = (b[0] + b[3]) / 2,
+      cy = (b[1] + b[4]) / 2
+    const radius = cx - b[0],
+      height = b[5] - b[2]
+    const uv = mesh.vertices.subarray(start + 21 * FACE_STRIDE - 2, start + 21 * FACE_STRIDE)
+    for (let blade = 0; blade < 42; blade++) {
+      const r = (blade + 1) / 42
+      const angle = blade * 2.39996 + cx * cy
+      const dx = Math.cos(angle),
+        dy = Math.sin(angle)
+      const reach = radius * 0.96 * Math.sqrt(r)
+      const lift = (0.99 - 0.72 * r) * (0.81 + 0.19 * Math.sin(1.45 * blade + cy))
+      for (let j = 0; j <= 9; j++) {
+        const t = j / 9
+        const bend = Math.sin(Math.PI * t)
+        const z = b[2] + height * (lift * t + 0.43 * r * bend)
+        const slope = height * (lift + Math.PI * 0.43 * r * Math.cos(Math.PI * t))
+        const len = Math.hypot(slope, reach)
+        const v = vertices.length / FACE_STRIDE
+        for (const k of [-1, 0, 1]) {
+          const cross = k * radius * (0.01 + 0.17 * bend ** 0.8 * Math.min(1, t * t * 6))
+          vertices.push(
+            cx + dx * reach * t - dy * cross,
+            cy + dy * reach * t + dx * cross,
+            Math.max(b[2], z - Math.abs(cross) * 0.44),
+            (-dx * slope) / len - dy * k * 0.42,
+            (-dy * slope) / len + dx * k * 0.42,
+            reach / len,
+            32,
+            (k + 1) / 2,
+            t,
+            1,
+            1,
+            ...uv,
+          )
+        }
+        if (j > 0)
+          for (const a of [v - 3, v - 2]) {
+            indices.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a, a + 1, a + 3, a + 1, a + 4, a + 3)
+          }
+      }
+    }
+  }
+  if (vertices.length / FACE_STRIDE > 65536) throw Error('Indoor index overflow')
+  mesh.vertices = new Float32Array(vertices)
+  mesh.indices = new Uint16Array(indices)
+}

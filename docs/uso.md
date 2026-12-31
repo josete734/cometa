@@ -404,6 +404,14 @@ Para explorar otro lugar, sal de **F9** y entra en [Mapas › Sobrevolar](mapas.
 
 Para repetir un incidente, pulsa **F10** con el simulador activo y abre el [laboratorio de incidentes](autopilot.md#laboratorio-de-incidentes). Puedes cambiar una sola condición y comparar el resultado.
 
+En **F7 › Simulador › Escenario** puedes elegir un interior durante el vuelo libre. Cambiar de sala te lleva a la H. El minimapa indica qué obstáculos quedan a tu altura.
+
+- En el **Loft**, atraviesa la puerta de madera. Pasa entre la mesa del comedor y la lámpara, gira a la izquierda y vuelve junto a las ventanas.
+- En el **Museo**, alinea los tres marcos de bronce. Hacia 1,6 m de altura puedes pasar por el centro. Regresa por la galería lateral.
+- En el **Garaje**, sigue las flechas. La barrera ocupa de 1,05 a 1,20 m de altura. Deja espacio para las protecciones al cruzar por arriba o por debajo.
+
+Activa **Hélices y aire** para oír cómo cambia el eco y distinguir un roce en el sofá de un golpe contra metal. La cámara WebGL 2 muestra reflejos en el suelo y desenfoque según el movimiento y la distancia. La cámara por software simplifica los materiales. El contacto con las plantas y los arcos se aproxima con volúmenes sencillos. **Cruza y frena** se practica en el **Taller**. Los ensayos de rutas de Autopilot siguen en exteriores.
+
 En **Cobre** puedes seguir el cauce seco entre paredes de arenisca. En **Alba** el valle se estrecha entre abetos y cumbres nevadas. En **Salina** puedes recorrer la costa y los islotes. Tocar el mar termina el intento. Los tres terrenos se generan localmente. Los retos puntuados conservan su circuito en El Encinar.
 
 En **F7 › Simulador › Visibilidad**, prueba **Sol**, **Nubes**, **Niebla** o **Lluvia**. En la cámara WebGL 2 puedes subir sobre la niebla y mirar de nuevo al fondo del valle. Con lluvia, las gotas se inclinan con el aire y el movimiento de la cámara. La selección dura hasta cerrar la ventana y no modifica la adherencia ni el empuje.

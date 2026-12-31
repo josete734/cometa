@@ -244,6 +244,7 @@ export function offersCrossing(practice: Practice, sim?: SimSetup) {
       !practice.drill &&
       sim?.running &&
       sim.workshop &&
+      (!sim.interior || sim.interior === 'room') &&
       sim.craft === 'gas' &&
       !sim.attempt &&
       !sim.external &&

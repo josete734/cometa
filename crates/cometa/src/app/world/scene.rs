@@ -151,6 +151,7 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
         "rings": rings,
         "trees": trees,
         "workshop": cometa_core::demo_workshop::BOXES,
+        "interiors": cometa_core::interiors::Interior::NEW.into_iter().map(|r| (r.id(),r.boxes())).collect::<std::collections::BTreeMap<_,_>>(),
         "ortho": ortho,
         "mean": mean,
         "sun": world.landscape().sun(),
@@ -293,6 +294,58 @@ mod tests {
     #[ignore = "exports the original maps for the offline WebGL image tests"]
     fn export_simulator_fields() {
         let root = std::path::PathBuf::from(std::env::var_os("COMETA_SCENE_EXPORT").unwrap());
+        // Deterministic stick runs with the production physics and lens.
+        use cometa_core::demo_sim::{Sim, SimConfig, SimInput, View};
+        for room in cometa_core::interiors::Interior::NEW {
+            let folder = root.join(room.id());
+            std::fs::create_dir_all(&folder).unwrap();
+            let mut sim = Sim::new(&cometa_core::demo::demo_snapshot());
+            sim.reset_indoor(false, room);
+            let cfg = SimConfig {
+                gain: 0.6,
+                batt_land_soc: 15,
+                geofence_alt_m: 60.,
+                geofence_dist_m: 60.,
+                geofence_land: false,
+            };
+            let mut poses = vec![];
+            for frame in 0..180 {
+                let mut stick = SimInput::neutral();
+                stick.pitch = 0.6;
+                if frame < 42 {
+                    // Raise the gimbal a little during the low garage pass.
+                    stick.gimbal = if room.id() == "garage" { 0.072 } else { 0.029 };
+                }
+                let p = sim.pose();
+                let target = match room.id() {
+                    "garage" => 0.65,
+                    "museum" => 1.65,
+                    _ => 1.59,
+                };
+                stick.throttle = ((target - p.up) * 0.85).clamp(-0.4, 0.4);
+                stick.roll = 0.115 * (std::f64::consts::TAU * frame as f64 / 84.).sin();
+                sim.step(1. / 30., &stick, &cfg);
+                let p = sim.pose();
+                let v = View::new(&p);
+                let [load, air, impact, material] = sim.sound_state();
+                let [distance, closing, pan] = sim.listener();
+                assert_eq!(sim.contact_count(), 0);
+                poses.push(json!({
+                    "at":v.pos,"r":v.r,"u":v.u,"f":v.f,"time":p.time,"tan":p.hfov_tan(),"drone":[p.e,p.n,p.up],
+                    "rotors":{"load":load,"air":air,"impact":impact,"material":material,"contacts":0,
+                    "epoch":1,"distance":distance,"closing":closing,"pan":pan,"shafts":sim.shaft_hz(),
+                    "whoop":false,"inside":true,"interior":room.id(),"volume":0.76}
+                }));
+            }
+            let p = sim.pose();
+            println!("{} end {:.2} {:.2} {:.2}", room.id(), p.e, p.n, p.up);
+            assert!(p.n > 8.6);
+            std::fs::write(
+                folder.join("flight.json"),
+                serde_json::to_vec(&poses).unwrap(),
+            )
+            .unwrap();
+        }
         for site in Landscape::NEW {
             let folder = root.join(site.id());
             std::fs::create_dir_all(&folder).unwrap();
@@ -361,6 +414,12 @@ mod tests {
         };
         let length = u32::from_le_bytes(file[..4].try_into().unwrap()) as usize;
         let head: Value = serde_json::from_slice(&file[4..4 + length]).unwrap();
+        for site in cometa_core::interiors::Interior::NEW {
+            assert_eq!(
+                head["interiors"][site.id()].as_array().unwrap().len(),
+                site.boxes().len()
+            );
+        }
         let data = file.len() - 4 - length;
         fn arrays(value: &Value, out: &mut Vec<(usize, usize)>) {
             if let (Some(at), Some(len)) = (value["at"].as_u64(), value["len"].as_u64()) {

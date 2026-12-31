@@ -34,6 +34,7 @@ pub mod enaire;
 pub mod encounters;
 pub mod file_set;
 pub mod flight;
+pub mod interiors;
 #[cfg(any(test, feature = "firefight"))]
 pub use drivers::neo::firefight;
 pub mod forest;

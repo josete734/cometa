@@ -1,6 +1,16 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { setSlice, useSlice } from '../bridge/client'
 import { practiceSky } from '../world/math'
+import type { Interior } from '../world/types'
+
+// Early return (seconds), reflected level, and the wall's low-pass cutoff.
+// These are synthetic room colours, not measured impulse responses.
+const reflections = {
+  room: [0.031, 0.23, 3400],
+  loft: [0.018, 0.14, 2100],
+  museum: [0.046, 0.27, 4600],
+  garage: [0.063, 0.3, 3900],
+} as const
 
 /** These are synthetic inputs from the local flight model, never a microphone. */
 export interface Rotors {
@@ -16,6 +26,7 @@ export interface Rotors {
   shafts: [number, number, number, number] | null
   whoop: boolean
   inside: boolean
+  interior?: Interior
   acoustics?: [number, number, number] | null
   raining?: boolean
   volume: number
@@ -40,6 +51,7 @@ export function mix(s: Rotors) {
   // Outdoors the far aircraft almost goes; the workshop keeps it closer.
   const floor = s.inside ? 0.12 : 0.05
   const spread = s.shafts ? [0.998, 0.999, 1.001, 1.002] : [0.985, 0.996, 1.004, 1.017]
+  const [early, level, cutoff] = reflections[s.inside && s.interior ? s.interior : 'room']
   const [delay, reflection, mask] = (!s.inside && s.acoustics) || [0, 0, 0]
   return {
     pitches: spread.map((factor, i) => (s.shafts?.[i] ?? shaft) * factor * doppler),
@@ -53,8 +65,9 @@ export function mix(s: Rotors) {
     wash: s.shafts || !rpm ? 0 : Math.min(1, Math.max(0, (0.42 - s.load) / 0.1)),
     air: 0.026 * rpm + 0.155 * s.air * s.air,
     filter: 520 + (280 + 15200 * near) * (1 - mask) ** 2,
-    room: s.inside ? 0.23 : reflection,
-    delay: delay || 0.031,
+    room: s.inside ? level : reflection,
+    delay: delay || early,
+    cutoff,
     rain: s.raining && s.acoustics && !s.inside ? s.volume * 0.042 : 0,
   }
 }
@@ -169,24 +182,29 @@ export function rotorGraph(ctx: BaseAudioContext) {
     const time = ctx.currentTime
     const leaves = s.material === 1
     const wood = s.material === 2
-    const duration = leaves ? 0.3 : wood ? 0.135 : 0.2
+    const cloth = s.material === 4
+    const metal = s.material === 5
+    const duration = leaves ? 0.3 : cloth ? 0.08 : metal ? 0.32 : wood ? 0.135 : 0.2
     const sample = ctx.createBufferSource()
     sample.buffer = buffer
     const body = ctx.createBiquadFilter()
     body.type = leaves ? 'highpass' : 'lowpass'
-    body.frequency.value = leaves ? 1030 : wood ? 1390 : 490
+    body.frequency.value = leaves ? 1030 : cloth ? 340 : metal ? 3870 : wood ? 1390 : 490
     const tap = ctx.createGain()
     tap.gain.setValueAtTime(0, time)
-    tap.gain.linearRampToValueAtTime((leaves ? 0.24 : 0.74) * s.impact, time + (leaves ? 0.03 : 0.004))
+    tap.gain.linearRampToValueAtTime(
+      (leaves || cloth ? 0.24 : metal ? 0.47 : 0.74) * s.impact,
+      time + (leaves ? 0.03 : 0.004),
+    )
     tap.gain.exponentialRampToValueAtTime(0.0001, time + duration)
     sample.connect(body).connect(tap).connect(lowpass)
     sample.start(time, Math.random(), duration)
-    if (leaves) return
+    if (leaves || cloth) return
     const tone = ctx.createOscillator()
     const resonance = ctx.createGain()
     resonance.gain.value = 0.4
-    tone.frequency.setValueAtTime(wood ? 197 : 117, time)
-    tone.frequency.exponentialRampToValueAtTime(wood ? 93 : 52, time + duration)
+    tone.frequency.setValueAtTime(metal ? 815 : wood ? 197 : 117, time)
+    tone.frequency.exponentialRampToValueAtTime(metal ? 793 : wood ? 93 : 52, time + duration)
     tone.connect(resonance).connect(tap)
     tone.start(time)
     tone.stop(time + duration)
@@ -206,7 +224,14 @@ export function rotorGraph(ctx: BaseAudioContext) {
       for (const [i, rotor] of motors.entries()) {
         rotor.frequency.setTargetAtTime(pitches[i] ?? 0, now, power ? 0.021 : 0.12)
       }
-      if (!previous || previous.epoch !== s.epoch || previous.acoustics?.[0] !== s.acoustics?.[0])
+      wall.frequency.setTargetAtTime(noisy.cutoff, now, 0.04)
+      if (
+        !previous ||
+        previous.epoch !== s.epoch ||
+        previous.inside !== s.inside ||
+        previous.interior !== s.interior ||
+        previous.acoustics?.[0] !== s.acoustics?.[0]
+      )
         bounce.delayTime.setValueAtTime(noisy.delay, now)
       room.gain.setTargetAtTime(echo, now, 0.028)
       rain.gain.setTargetAtTime(noisy.rain, now, 0.06)

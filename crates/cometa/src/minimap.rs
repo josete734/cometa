@@ -339,7 +339,7 @@ fn workshop(sim: &cometa_core::demo_sim::Sim) -> Value {
     let (mut solid, mut outline) = (String::new(), String::new());
     let mut blocked = Vec::new();
     let cm = |m: f64| (m * 100.).round() as i32;
-    for &[west, south, bottom, east, north, top, _] in cometa_core::demo_workshop::BOXES {
+    for &[west, south, bottom, east, north, top, _] in sim.interior().boxes() {
         // Floor and ceiling are the limits of the altitude tape.
         if top <= 0. || bottom >= 4. {
             continue;
@@ -378,6 +378,7 @@ fn workshop(sim: &cometa_core::demo_sim::Sim) -> Value {
     json!({
         "ground": null, "scale": "", "note": "", "lost": "", "trail": [], "route": [], "marks": [],
         "workshop": {
+            "interior": sim.interior().id(),
             "x": cm(p.e), "y": -cm(p.n), "yaw": p.yaw.round(), "height": cm(p.up),
             "solid": solid, "outline": outline, "blocked": blocked,
         }

@@ -261,7 +261,7 @@ vec3 dome(vec2 uv) {
 void main() {
   vec3 dir = normalize(u_f + u_r * ndc.x + u_u * ndc.y);
   vec2 at = vec2(atan(dir.x, dir.y) / 6.2831853, 1.0 - asin(clamp(dir.z, 0.0, 1.0)) / 1.5707963);
-  color = vec4(screen(u_site==0 ? scene(dome(at)) : skyLight(dir)), 1.0);
+  color = vec4(screen(u_site==0 ? scene(dome(at)) : skyLight(dir)), 0.0);
 }`
 
 // Line surveyed on the bundled ortho through the first two oaks: metres to its middle.
@@ -540,7 +540,7 @@ ${LAND}
     light+=frost*beam*0.4*pow(max(0.,dot(normalize(u_sun-ray/dist),n)),30.);
   }
   light *= aircraftShadow(v_world, n, sun) * (1.0 - 0.42 * shaded) * (1.0 - 0.3 * hiker.y);
-  color = vec4(screen(fogged(albedo * light, v_world - u_eye)), 1.0);
+  color = vec4(screen(fogged(albedo * light, v_world - u_eye)), gl_FragCoord.w/(1.+gl_FragCoord.w));
 }`
 
 // Trunk and limbs in multiples of the trunk radius; crown and sprays inside the ellipsoid.
@@ -960,7 +960,7 @@ void main() {
   float glint = pow(max(dot(reflect(-eye, n), u_sun), 0.0), 18.0) * sun;
   float rim = pow(1.0 - max(dot(n, eye), 0.0), 4.0) * v_open.x;
   vec3 col = v_tint * light + v_feel.y * (SUNSHINE * glint + 0.8 * sky * rim);
-  color = vec4(screen(fogged(col, v_world - u_eye)), 1.0);
+  color = vec4(screen(fogged(col, v_world - u_eye)), gl_FragCoord.w/(1.+gl_FragCoord.w));
 }`
 
 // What the glass and the chip of a small camera do to the light. Positions are in
@@ -986,6 +986,7 @@ void main() {
   }
 }`
 const LENS_FRAG = `${LENS}
+uniform vec3 u_shift; // camera travel in the previous optical basis, metres
 uniform mat3 u_was; // from this view to the one before
 uniform float u_shutter; // how much of the time between both the exposure takes
 uniform vec4 u_chip; // sharpening, colour fringes, dark corners and grain
@@ -1000,10 +1001,15 @@ void main() {
   // Corner on corner: the middle is magnified and the edges, squeezed.
   vec2 p = v_at * (1.0 + u_lens.z * r2) / (1.0 + u_lens.z * corner);
   float dot1 = 2.0 / float(textureSize(u_picture, 0).x);
-  vec3 middle = at(p);
+  // Opaque surfaces pack 1/(1+distance) in spare alpha. Sky is at
+  // infinity. Grass and foliage keep the underlying terrain's depth.
+  vec4 centre=textureLod(u_picture,vec2(p.x,p.y*u_lens.y)*0.5+0.5,0.);
+  vec3 middle = centre.rgb;
+  float inverseDepth=centre.a/max(1.-centre.a,0.015);
   vec3 c = middle;
-  vec3 before = u_was * vec3(p * u_lens.x, 1.0);
+  vec3 before = u_was * vec3(p * u_lens.x, 1.0) + u_shift*inverseDepth;
   vec2 run = u_shutter * (before.xy / (max(before.z, 0.1) * u_lens.x) - p);
+  run*=min(1.,0.034/max(length(run),0.00001));
   float smear = length(run) / dot1;
   if (smear > 1.0) {
     c = vec3(0.0);

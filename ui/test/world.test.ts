@@ -19,8 +19,8 @@ import {
 } from '../src/world/math'
 import { aircraftBasis, airframeSize, observerCamera } from '../src/world/observer'
 import { treeMesh } from '../src/world/trees'
-import type { Pose, Vec } from '../src/world/types'
-import { FACE_STRIDE, workshopMesh } from '../src/world/workshop'
+import type { Pose, Vec, WorkshopBox } from '../src/world/types'
+import { FACE_STRIDE, furnish, workshopMesh } from '../src/world/workshop'
 import cases from './camera.json'
 
 const pose = (at: Vec, f: Vec = [0, 1, 0]): Pose => ({
@@ -84,6 +84,9 @@ describe('the camera of the scene', () => {
     expect(skyView({ ...a, workshop: true }, 'alba', 'front').sky).toBeUndefined()
     expect(a.sky).toBeUndefined()
     expect(sameFrame(a, { ...b, workshop: true })).toBe(false)
+    expect(
+      sameFrame({ ...a, workshop: true, interior: 'loft' }, { ...b, workshop: true, interior: 'museum' }),
+    ).toBe(false)
     expect(sameFrame(a, { ...b, walker: [1, 2, 0, 4] })).toBe(false)
     expect(sameFrame(a, { ...b, at: [0, 0.001, 1] })).toBe(false)
   })
@@ -384,6 +387,40 @@ describe('the scene', () => {
         expect(reach).toBeLessThan(1.1)
       }
       expect(treeMesh(kind, true)).toEqual(near)
+    }
+  })
+
+  it('rounds cushion seams without holes, reversed faces or growing the collision envelope', () => {
+    const shape: WorkshopBox = [-0.4, -0.5, -0.2, 0.4, 0.5, 0.2, 15]
+    const room = workshopMesh([shape])
+    furnish(room, [shape])
+    const point = (k: number) =>
+      Array.from(room.vertices.subarray(k * FACE_STRIDE, k * FACE_STRIDE + 3)) as Vec
+    const difference = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+    for (let i = 0; i < room.indices.length; i += 3) {
+      const [a, b, c] = Array.from(room.indices.slice(i, i + 3), point) as [Vec, Vec, Vec]
+      expect(dot(a, cross(difference(b, a), difference(c, a)))).toBeGreaterThan(0)
+      expect(a.every((x, j) => Math.abs(x) <= (shape[j + 3] as number) + 1e-6)).toBe(true)
+    }
+  })
+
+  it('fits a curved opening and folded leaves to the indoor hull after the light bake', () => {
+    const boxes: WorkshopBox[] = [
+      [0, 3.65, 3.48, 0.05, 4.07, 3.51, 30],
+      [-0.385, 1, 0.407, 0.385, 1.77, 1.42, 32],
+    ]
+    const room = workshopMesh(boxes)
+    const shade = room.shade
+    furnish(room, boxes)
+    expect(room.shade).toBe(shade)
+    expect(room.vertices.every(Number.isFinite)).toBe(true)
+    expect(room.vertices[2]).toBeCloseTo(3.49)
+    expect(Math.max(...room.indices)).toBeLessThan(room.vertices.length / FACE_STRIDE)
+    expect(room.indices.slice(36).every((i) => i >= 48)).toBe(true)
+    for (let i = 48 * FACE_STRIDE; i < room.vertices.length; i += FACE_STRIDE) {
+      const [x, y, z] = Array.from(room.vertices.subarray(i, i + 3)) as Vec
+      if (Math.abs(x) > 0.3851 || y < 0.9999 || y > 1.7701 || z < 0.4069 || z > 1.4201)
+        throw Error('Foliage outside planter')
     }
   })
 

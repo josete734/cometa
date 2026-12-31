@@ -96,6 +96,7 @@ export function observerCamera(grid: Grid, boxes: WorkshopBox[]) {
       !before?.observer ||
       pose.epoch !== before.epoch ||
       pose.workshop !== before.workshop ||
+      pose.interior !== before.interior ||
       pilot.whoop !== before.observer.whoop ||
       dt < 0 ||
       dt > 0.5 ||

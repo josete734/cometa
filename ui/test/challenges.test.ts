@@ -15,6 +15,9 @@ it('offers the indoor exercise only in a paused, manual Meteor free flight', () 
   const sim = { running: true, workshop: true, craft: 'gas', external: false } as SimSetup
   expect(offersCrossing(practice, sim)).toBe(true)
   expect(offersCrossing(practice)).toBe(false)
+  for (const interior of ['loft', 'museum', 'garage'] as const) {
+    expect(offersCrossing(practice, { ...sim, interior })).toBe(false)
+  }
   for (const craft of ['neo', 'angle', 'acro', null] as const) {
     expect(offersCrossing(practice, { ...sim, craft })).toBe(false)
   }

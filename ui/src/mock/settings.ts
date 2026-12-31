@@ -199,7 +199,8 @@ export const slices = {
   sim_setup: {
     running: has('sim'),
     site: has('alba') ? 'alba' : has('cobre') ? 'cobre' : has('salina') ? 'salina' : 'woods',
-    workshop: has('workshop'),
+    workshop: has('workshop') || has('loft') || has('museum') || has('garage'),
+    interior: has('loft') ? 'loft' : has('museum') ? 'museum' : has('garage') ? 'garage' : 'room',
     woodsCredit: 'Obra derivada de PNOA (consulta 2026) y MDT05-cob1 2008-2015 CC-BY 4.0 scne.es',
     wind: !has('workshop'),
     sound: true,

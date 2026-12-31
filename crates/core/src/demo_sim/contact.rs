@@ -17,6 +17,29 @@ enum Surface {
     Leaves = 1,
     Wood = 2,
     Floor = 3,
+    Fabric = 4,
+    Metal = 5,
+}
+
+impl Surface {
+    fn indoor(room: crate::interiors::Interior, material: f64) -> Self {
+        use crate::interiors::{
+            Interior, BOOKS, BRASS, EMBER, IRON, LEAVES, LINEN, OAK, PIPE, RUG, SAGE, SHUTTER,
+            SIENNA,
+        };
+        // Preserve the scored workshop, including its legacy material IDs.
+        if room == Interior::Workshop {
+            return Self::Wood;
+        }
+        match material {
+            LEAVES => Self::Leaves,
+            LINEN | RUG => Self::Fabric,
+            SIENNA if room == Interior::Loft => Self::Fabric,
+            OAK | BOOKS | SAGE => Self::Wood,
+            IRON | BRASS | PIPE | SHUTTER | EMBER => Self::Metal,
+            _ => Self::Floor,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -223,7 +246,8 @@ impl Sim {
     fn obstacle(&self) -> Option<(Hit, Surface)> {
         let radius = self.hull_radius();
         if self.workshop {
-            return crate::demo_workshop::collide(self.pos, radius).map(|hit| (hit, Surface::Wood));
+            return crate::demo_workshop::collide_in(self.interior.boxes(), self.pos, radius)
+                .map(|(hit, material)| (hit, Surface::indoor(self.interior, material)));
         }
         self.world
             .tree_contact(self.pos, radius)
@@ -246,7 +270,7 @@ impl Sim {
         let radius = self.hull_radius();
         let mut floor = 0.0_f64;
         let mut ceiling = f64::INFINITY;
-        for b in &crate::demo_workshop::BOXES[1..] {
+        for b in &self.interior.boxes()[1..] {
             if x < b[0] || x > b[3] || y < b[1] || y > b[4] {
                 continue;
             }
@@ -320,7 +344,7 @@ impl Sim {
                 // A gentle arrival or idling on a workbench is support,
                 // not an impact at every gravity step after arming.
                 if closing > 0.16 {
-                    self.contacts.strike(self.time, Surface::Wood, closing);
+                    self.contacts.strike(self.time, surface, closing);
                 }
                 if matches!(self.phase, Phase::Landing | Phase::ForceLanding) {
                     self.touch_down(notes);
@@ -378,6 +402,10 @@ impl Sim {
                 (1.0 - 1.8 * dt, 0.0)
             } else if soft {
                 (0.91, 0.02)
+            } else if surface == Surface::Fabric {
+                (0.58, 0.035)
+            } else if surface == Surface::Metal {
+                (0.84, 0.22)
             } else {
                 (0.78, 0.18)
             };

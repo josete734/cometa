@@ -270,6 +270,7 @@ function live(now: number, scene: Scene | null) {
     current &&
     (current.epoch !== view.epoch ||
       current.workshop !== view.workshop ||
+      current.interior !== view.interior ||
       !!current.observer !== !!view.observer)
   ) {
     resetFrames()

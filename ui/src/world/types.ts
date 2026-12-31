@@ -11,6 +11,8 @@ export type Vec = [number, number, number]
 
 export type Site = 'woods' | 'cobre' | 'alba' | 'salina'
 
+export type Interior = 'room' | 'loft' | 'museum' | 'garage'
+
 export type Sky = 'day' | 'front' | 'mist' | 'rain'
 
 export interface Pose extends Camera {
@@ -27,6 +29,7 @@ export interface Pose extends Camera {
   /** Local wind in east, north and up metres per second. */
   air?: Vec
   workshop?: boolean
+  interior?: Interior
   /** The camera on board is the one of a whoop: a fisheye. */
   whoop?: boolean
   /** One generation per restart, one sequence number per update. */

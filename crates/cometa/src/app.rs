@@ -624,6 +624,7 @@ pub struct CometaApp {
     /// Local simulator choices only. Never copied into the real pilot settings.
     demo_site: Landscape,
     demo_workshop: bool,
+    demo_interior: cometa_core::interiors::Interior,
     demo_sound: bool,
     demo_wind: [bool; 2],
     /// Challenge marks while the simulator is closed.
@@ -987,6 +988,7 @@ impl CometaApp {
             demo,
             demo_site: Landscape::Encinar,
             demo_workshop: false,
+            demo_interior: Default::default(),
             demo_sound: true,
             demo_wind: [true, false],
             demo_marks: Default::default(),
@@ -5300,9 +5302,16 @@ impl CometaApp {
     }
 
     fn change_workshop(&mut self, workshop: bool) {
+        self.select_room(workshop, Default::default());
+    }
+
+    fn select_room(&mut self, workshop: bool, interior: cometa_core::interiors::Interior) {
         self.demo_workshop = workshop;
+        self.demo_interior = interior;
         if self.demo.as_ref().is_some_and(|d| {
-            d.sim.workshop() != workshop || d.sim.world().landscape() != self.demo_site
+            d.sim.workshop() != workshop
+                || d.sim.interior() != interior
+                || d.sim.world().landscape() != self.demo_site
         }) {
             let paused = self.demo_paused;
             self.restart_demo(self.sim_craft == cometa_core::demo_sim::SimProfile::MeteorElrs);
@@ -5326,7 +5335,9 @@ impl CometaApp {
             snap.dry = false;
             self.dry = false;
             snap.recording = false;
-            let changed = demo.sim.world().landscape() != self.demo_site;
+            let changed = demo.sim.world().landscape() != self.demo_site
+                || demo.sim.interior() != self.demo_interior
+                || demo.sim.workshop() != self.demo_workshop;
             let replace_cpu = changed && matches!(demo.fpv, Some(DemoFeed::Cpu(_)));
             if changed {
                 self.last_rgb = None;
@@ -5338,8 +5349,12 @@ impl CometaApp {
                 *lock(&demo.worker.frame_slot) = None;
                 demo.sim.set_landscape(self.demo_site);
             }
-            demo.sim
-                .reset_free_flight_with_pack(landed, self.demo_workshop, demo.meteor_charge);
+            if self.demo_workshop {
+                demo.sim.reset_indoor(landed, self.demo_interior);
+            } else {
+                demo.sim
+                    .reset_free_flight_with_pack(landed, false, demo.meteor_charge);
+            }
             // Only assisted courses override the free-flight weather. The
             // Meteor keeps its independent wind and stick curve on reset.
             if demo.sim.profile() != cometa_core::demo_sim::SimProfile::MeteorElrs {

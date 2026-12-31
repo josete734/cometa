@@ -4,7 +4,7 @@ import { Icon } from '../kit/Icon'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 
-import type { Site, Sky } from '../world/types'
+import type { Interior, Site, Sky } from '../world/types'
 
 export function SkyChoices({ value, onChange }: { value: Sky; onChange: (sky: Sky) => void }) {
   return (
@@ -30,17 +30,27 @@ const room = new URL('../assets/taller.jpg', import.meta.url).href
 const pictures = {
   woods,
   room,
+  loft: new URL('../assets/loft.jpg', import.meta.url).href,
+  museum: new URL('../assets/museum.jpg', import.meta.url).href,
+  garage: new URL('../assets/garage.jpg', import.meta.url).href,
   cobre: new URL('../assets/cobre.jpg', import.meta.url).href,
   alba: new URL('../assets/alba.jpg', import.meta.url).href,
   salina: new URL('../assets/salina.jpg', import.meta.url).href,
 }
-type Location = Site | 'room'
+type Location = Site | Interior
 const outdoors: Site[] = ['woods', 'cobre', 'alba', 'salina']
-const locations: Location[] = [...outdoors, 'room']
+const locations: Location[] = [...outdoors, 'room', 'loft', 'museum', 'garage']
 export function siteName(site: Location) {
-  return site === 'room'
-    ? t('Taller')
-    : { woods: 'El Encinar', cobre: 'Cobre', alba: 'Alba', salina: 'Salina' }[site]
+  return {
+    woods: 'El Encinar',
+    cobre: 'Cobre',
+    alba: 'Alba',
+    salina: 'Salina',
+    room: t('Taller'),
+    loft: t('Loft'),
+    museum: t('Museo'),
+    garage: t('Garaje'),
+  }[site]
 }
 
 export function Sites({
@@ -62,10 +72,7 @@ export function Sites({
       onChange={(id) => ask('sim.site', { id })}
       class={cx(
         'grid min-w-0 gap-1.5',
-        planner
-          ? 'grid-cols-2'
-          : 'grid-cols-[1.65fr_1fr_1fr] [&>label:last-child]:col-span-2 @min-[21rem]/sites:grid-cols-3',
-        preview && '@min-[31rem]/sites:grid-cols-5 @min-[31rem]/sites:[&>label:last-child]:col-span-1',
+        planner ? 'grid-cols-2' : 'grid-cols-4 @max-[19rem]/sites:grid-cols-2',
       )}
       each={(_, here) =>
         cx(
@@ -98,7 +105,9 @@ export function Sites({
               !planner && '@max-[21rem]/sites:px-1 @max-[21rem]/sites:pb-1 @max-[21rem]/sites:text-xs',
             )}
           >
-            <span class="mr-auto min-w-0 truncate">{siteName(id)}</span>
+            <span title={siteName(id)} class="mr-auto min-w-0 truncate">
+              {siteName(id)}
+            </span>
             {here && (
               <Icon
                 name="check"
@@ -114,6 +123,9 @@ export function Sites({
 }
 
 function route(site: Location) {
+  if (site === 'loft') return t('Cruza el salón, rodea la mesa del comedor y vuelve por la puerta lateral.')
+  if (site === 'museum') return t('Atraviesa los tres marcos de bronce y vuelve por la galería lateral.')
+  if (site === 'garage') return t('Sigue las flechas y cruza la barrera por arriba o por debajo.')
   if (site === 'cobre') return t('Sigue el cauce seco entre las torres de arenisca.')
   if (site === 'alba') return t('Remonta el valle entre abetos y cumbres nevadas.')
   if (site === 'salina') return t('Rodea los islotes. Tocar el agua termina el vuelo.')
@@ -127,7 +139,7 @@ function route(site: Location) {
 export function Playground() {
   const sim = useSlice('sim_setup')
   if (!sim) return null
-  const site = sim.workshop ? 'room' : (sim.site ?? 'woods')
+  const site = sim.workshop ? (sim.interior ?? 'room') : (sim.site ?? 'woods')
   return (
     <div class="absolute inset-0 flex flex-col justify-end">
       <img
@@ -159,7 +171,7 @@ export function FlightOptions({
 }) {
   const sim = useSlice('sim_setup')
   if (!sim) return null
-  const site = sim.workshop ? 'room' : (sim.site ?? 'woods')
+  const site = sim.workshop ? (sim.interior ?? 'room') : (sim.site ?? 'woods')
   return (
     <div
       class={cx(

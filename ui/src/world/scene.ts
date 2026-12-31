@@ -1,5 +1,5 @@
 import type { Grid } from './math'
-import type { Site, Vec, WorkshopBox } from './types'
+import type { Interior, Site, Vec, WorkshopBox } from './types'
 
 /** 4096 × 1024: the upper half of a sky whose sun stands where the scene has it. */
 export const SKY = new URL('../assets/sky.webp', import.meta.url).href
@@ -21,6 +21,7 @@ export interface Assets {
   mean: Vec
   sun: Vec
   workshop: WorkshopBox[]
+  interiors?: Partial<Record<Interior, WorkshopBox[]>>
 }
 
 interface Slot {
@@ -52,6 +53,7 @@ export function unpack(file: ArrayBuffer) {
     ortho: head.ortho as { xform: number[]; fade: number[] }[],
     mean: head.mean as Vec,
     sun: head.sun as Vec,
+    interiors: head.interiors as Assets['interiors'],
     workshop: (head.workshop ?? []) as WorkshopBox[],
   }
 }

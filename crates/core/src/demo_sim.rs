@@ -521,6 +521,7 @@ pub struct Pose {
     pub profile: SimProfile,
     /// Interior coordinates have a flat, local floor, independent of the DEM.
     pub workshop: bool,
+    pub interior: crate::interiors::Interior,
     /// Degrees a knock shakes the stabilised camera; the whoop's moves with its body.
     pub jolt: f64,
 }
@@ -544,6 +545,7 @@ impl Default for Pose {
             fov_h_deg: NEO_FOV_DEG,
             profile: SimProfile::Assisted,
             workshop: false,
+            interior: Default::default(),
             jolt: 0.0,
         }
     }
@@ -651,6 +653,7 @@ pub struct Sim {
     channels: [u16; 4],
     world: &'static World,
     workshop: bool,
+    interior: crate::interiors::Interior,
     contacts: Contacts,
     /// Start the HUD at the same place as the camera, even before the first input.
     at_start: bool,
@@ -746,6 +749,7 @@ impl Sim {
             channels: start.last_sticks,
             world: World::flat(),
             workshop: false,
+            interior: Default::default(),
             contacts: Contacts::default(),
             at_start: false,
             outdoor_wind: true,
@@ -801,6 +805,9 @@ impl Sim {
         let mut next = Self::new(&self.base);
         next.world = self.world;
         next.workshop = workshop;
+        if workshop {
+            next.interior = self.interior;
+        }
         next.profile = self.profile;
         next.outdoor_wind = self.outdoor_wind;
         next.meteor_wind = self.meteor_wind;
@@ -890,6 +897,16 @@ impl Sim {
         self.world = landscape.world();
         self.wind_shadow = None;
         self.wind_estimate = None;
+    }
+
+    pub fn interior(&self) -> crate::interiors::Interior {
+        self.interior
+    }
+
+    /// Enter a furnished course only as part of a free-flight reset.
+    pub fn reset_indoor(&mut self, landed: bool, interior: crate::interiors::Interior) {
+        self.reset_free_flight(landed, true);
+        self.interior = interior;
     }
 
     pub fn workshop(&self) -> bool {
@@ -2165,6 +2182,7 @@ impl Sim {
             },
             profile: self.profile,
             workshop: self.workshop,
+            interior: self.interior,
             jolt: self.jolt(),
         }
     }

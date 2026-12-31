@@ -822,7 +822,7 @@ fn terrain_wind_replays_exactly_and_switching_it_off_clears_the_wake() {
     let mut sim = hovering(w, 27., 39., 5., 0.);
     sim.set_wind(true);
     sim.engaged = true;
-    sim.update_wind_shadow();
+    sim.step(0.02, &SimInput::neutral(), &cfg());
     let air = sim.local_air();
     assert!(air[2].abs() > 1e-6);
     let mut replay = sim.clone();

@@ -64,10 +64,10 @@ function Course({ film, at }: { film: Trial; at: number }) {
         class="hidden [@container(height>=17rem)]:block w-24 bg-night/70"
         fill="none"
       >
-        <path d="M50 0V100M0 50H100" stroke="#fff" opacity=".23" strokeDasharray="2 3" />
+        <path d="M50 0V100M0 50H100" stroke="#fff" opacity=".23" stroke-dasharray="2 3" />
         <path d="M7 14L10 6L13 14L10 12Z" fill="#fff" />
-        <polyline points={map.line} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
-        <circle cx={map.x(mark[0])} cy={map.y(mark[1])} r="3" stroke="#8fe3b0" strokeWidth="1.8" />
+        <polyline points={map.line} stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
+        <circle cx={map.x(mark[0])} cy={map.y(mark[1])} r="3" stroke="#8fe3b0" stroke-width="1.8" />
         <path
           d="M0 -7L5 5L0 3L-5 5Z"
           fill="#ff5a2a"
@@ -115,9 +115,11 @@ export function Forecast({
   site,
   timedLoss,
   indoor,
+  pending = false,
   children,
 }: {
   indoor?: Trial
+  pending?: boolean
   site: Site
   timedLoss: boolean
   children: ComponentChildren
@@ -178,6 +180,11 @@ export function Forecast({
       setFilm(data)
       const duration = data.samples.at(-1)?.t ?? 0
       const state = play.current
+      if (indoor) {
+        state.t = Math.min(state.t, duration)
+        state.last = 0
+        setAt(state.t)
+      }
       let announced = -1
       leave = showReplay({
         box: frame.current,
@@ -223,7 +230,7 @@ export function Forecast({
           <Button
             class="pointer-events-auto bg-night/90!"
             icon="play"
-            disabled={!linked.value || leaving.value}
+            disabled={pending || !linked.value || leaving.value}
             onClick={() => {
               sky.value = practiceSky.peek()
               setFailed(false)
@@ -253,7 +260,11 @@ export function Forecast({
       onCancel={(e) => e.preventDefault()}
       class="absolute inset-0 isolate h-full w-full open:flex flex-col bg-night! [&:modal]:fixed!"
       data-forecast
+      aria-busy={pending}
     >
+      {pending && (
+        <div class="absolute inset-0 z-10 grid place-items-center bg-night/80">{t('Calculando…')}</div>
+      )}
       <div class="@container-size relative flex-1 min-h-0">
         {!ready && (
           <p role="status" class="absolute inset-0 grid place-items-center">

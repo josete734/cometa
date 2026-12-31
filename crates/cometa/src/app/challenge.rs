@@ -484,6 +484,7 @@ impl Run {
 
 #[derive(Default)]
 pub(super) struct Challenges {
+    pub(super) previous_field: Option<(Landscape, bool, cometa_core::interiors::Interior)>,
     run: Option<Box<Run>>,
     crossing: Option<workshop::Crossing>,
     marks: Vec<Marks>,
@@ -505,6 +506,7 @@ impl Challenges {
     }
 
     pub(super) fn reset(&mut self) {
+        self.previous_field = None;
         self.run = None;
         self.crossing = None;
     }
@@ -589,6 +591,12 @@ fn begin(app: &mut CometaApp, trial: Trial, checkpoint: Option<Box<Checkpoint>>)
     if app.demo.is_none() {
         return DONE;
     }
+    // Retrying either a whole course or one section must keep the original field.
+    let previous_field = app
+        .demo
+        .as_ref()
+        .and_then(|d| d.challenge.previous_field)
+        .unwrap_or((app.demo_site, app.demo_workshop, app.demo_interior));
     // Recorded gates and best times belong to El Encinar.
     app.change_site(Landscape::Encinar);
     app.set_demo_profile(trial.profile);
@@ -614,6 +622,7 @@ fn begin(app: &mut CometaApp, trial: Trial, checkpoint: Option<Box<Checkpoint>>)
         .write(&mut d.snapshot, &DemoState::sim_config(&app.settings));
     app.snapshot = d.snapshot.clone();
     d.challenge.start(trial, checkpoint, &p);
+    d.challenge.previous_field = Some(previous_field);
     DONE
 }
 
@@ -714,7 +723,16 @@ pub(super) fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
                 .as_mut()
                 .filter(|d| app.demo_paused && d.challenge.run.is_some())
             {
+                let previous = d.challenge.previous_field;
                 d.challenge.reset();
+                if let Some((site, workshop, interior)) =
+                    previous.filter(|(site, workshop, _)| *site != Landscape::Encinar || *workshop)
+                {
+                    app.demo_site = site;
+                    app.select_room(workshop, interior);
+                    app.resume_demo();
+                    return DONE;
+                }
                 // The precision trial chooses its own crosswind. Give free
                 // flight the pilot's selection back on leaving the course.
                 d.sim.set_wind(app.demo_wind[0]);

@@ -5200,6 +5200,11 @@ impl CometaApp {
         if self.demo.is_some() {
             self.set_immersive(false);
             if let Some(mut demo) = self.demo.take() {
+                if let Some((site, workshop, interior)) = demo.challenge.previous_field {
+                    self.demo_site = site;
+                    self.demo_workshop = workshop;
+                    self.demo_interior = interior;
+                }
                 demo.challenge.reset();
                 self.demo_marks = std::mem::take(&mut demo.challenge);
             }

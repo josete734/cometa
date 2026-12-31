@@ -241,6 +241,9 @@ async function planner(chrome) {
           }
           if (name === 'pilot.preview') return chosen.forecast
           if (name === 'pilot.indoor') {
+            window.indoorDraft = payload
+            if (window.editing && payload.room === 'garage' && payload.points.length === 3)
+              return new Promise((resolve) => setTimeout(() => resolve(chosen.indoors.garage), 650))
             if (
               payload.speed !== 1.15 ||
               JSON.stringify(payload.points) !== JSON.stringify(chosen.pilot.rooms[payload.room][0])
@@ -347,9 +350,18 @@ async function planner(chrome) {
         await page.run("btn('Mapa').click()")
         await until("!!btn('Ensayo 3D') && !document.querySelector('[data-forecast]')")
       }
+      await page.run("window.editing=true;btn('Añadir').click()")
+      await until(
+        `!!document.querySelector('[data-indoor="garage"][aria-busy="true"]') && !!btn('Ensayo 3D')?.disabled && !!document.querySelector('button svg #metres')`,
+      )
+      await until("window.indoorDraft.points.length===3 && !btn('Ensayo 3D')?.disabled")
+      const edited = await page.run('window.indoorDraft')
       await page.run("btn('Exteriores').click()")
       await until("!!btn('Vuelo en interiores')")
-      assert.deepEqual(await page.run('window.orders.slice(6)'), Array(4).fill('pilot.indoor'))
+      await page.run("btn('Vuelo en interiores').click()")
+      await until(`!!document.querySelector('[data-indoor="garage"]') && !!btn('Ensayo 3D')`)
+      assert.deepEqual(await page.run('window.indoorDraft'), edited)
+      assert.deepEqual(await page.run('window.orders.slice(6)'), Array(6).fill('pilot.indoor'))
       console.log('Autopilot indoors: four plans, cameras, closest pauses and no cockpit orders')
       assert.deepEqual(page.problems, [])
       console.log('Autopilot planner: 3 charts, 3 previews, seek, speed, exit, no flight commands')

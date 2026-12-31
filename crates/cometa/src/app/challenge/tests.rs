@@ -944,6 +944,29 @@ fn a_hard_impact_plays_the_fall_before_pausing_and_counts_only_one_contact() {
 }
 
 #[test]
+fn leaving_a_course_restores_the_original_field_even_after_a_retry() {
+    for close in [false, true] {
+        let mut app = isolated_app();
+        app.change_site(Landscape::Alba);
+        ask(&mut app, "challenge.start", json!({"kind":"pad"}));
+        assert_eq!(app.demo_site, Landscape::Encinar);
+        app.demo_paused = true;
+        ask(&mut app, "challenge.retry", json!({}));
+        app.demo_paused = true;
+        if close {
+            app.toggle_demo();
+            assert!(app.demo.is_none());
+        } else {
+            ask(&mut app, "challenge.free", json!({}));
+            let d = app.demo.as_ref().unwrap();
+            assert_eq!(d.sim.world().landscape(), Landscape::Alba);
+            assert!(!d.challenge.active());
+        }
+        assert_eq!(app.demo_site, Landscape::Alba);
+    }
+}
+
+#[test]
 fn returning_automatically_cannot_win_and_the_free_flight_keeps_its_own_weather() {
     let mut app = isolated_app();
     app.demo_wind[0] = false;

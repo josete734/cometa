@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { call } from '../bridge/client'
 import { Sites, siteName } from '../cockpit/FlightOptions'
 import { Button, Segmented, Slider } from '../kit/controls'
@@ -33,12 +33,14 @@ function Plan({
   selected,
   select,
   film,
+  pending,
   move,
 }: {
   points: Vec[]
   selected: number
   select: (i: number) => void
   film: Run
+  pending: boolean
   move: (p: Vec) => void
 }) {
   const z = points[selected]?.[2] ?? 1.2
@@ -99,13 +101,15 @@ function Plan({
             stroke-dasharray=".18 .16"
             stroke-width=".064"
           />
-          <polyline
-            points={film.samples.map((s) => xy(s.drone)).join(' ')}
-            fill="none"
-            stroke={ink}
-            stroke-width=".107"
-            stroke-linejoin="round"
-          />
+          {!pending && (
+            <polyline
+              points={film.samples.map((s) => xy(s.drone)).join(' ')}
+              fill="none"
+              stroke={ink}
+              stroke-width=".107"
+              stroke-linejoin="round"
+            />
+          )}
           <circle r=".37" fill="#222" stroke="white" stroke-width=".04" />
           <text fill="white" font-size=".42" text-anchor="middle" y=".14">
             H
@@ -123,7 +127,7 @@ function Plan({
               </text>
             </g>
           ))}
-          {closest && (
+          {!pending && closest && (
             <circle cx={closest[0]} cy={-closest[1]} r=".54" fill="none" stroke={ink} stroke-width=".078" />
           )}
         </svg>
@@ -133,15 +137,28 @@ function Plan({
   )
 }
 
+// Four in-memory drafts only. They survive tab changes but never enter a pilot
+// profile, map library, flight recorder or cockpit command.
+type Draft = { route: 'direct' | 'loop'; points: Vec[]; selected: number; speed: number }
+const drafts = new Map<Interior, Draft>()
+let lastRoom: Interior = 'room'
+
 export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site; back: () => void }) {
-  const [room, setRoom] = useState(rooms.selected ?? 'room')
-  const [route, setRoute] = useState<'direct' | 'loop'>('direct')
-  const [points, setPoints] = useState(rooms[room][0])
-  const [selected, select] = useState(0)
-  const [speed, setSpeed] = useState(1.15)
+  const [room, setRoom] = useState(rooms.selected ?? lastRoom)
+  const saved = drafts.get(room)
+  const [route, setRoute] = useState<Draft['route']>(saved?.route ?? 'direct')
+  const [points, setPoints] = useState(saved?.points ?? rooms[room][0])
+  const [selected, select] = useState(saved?.selected ?? 0)
+  const [speed, setSpeed] = useState(saved?.speed ?? 1.15)
+  useLayoutEffect(() => {
+    lastRoom = room
+    drafts.set(room, { route, points, selected, speed })
+  }, [room, route, points, selected, speed])
   const [result, setResult] = useState<{ key: string; film: Run | null }>()
   const key = JSON.stringify({ room, points, speed, site })
-  const film = result?.key === key ? result.film : undefined
+  const pending = result?.key !== key
+  const film =
+    !pending || (result?.film?.site === site && result.film.interior === room) ? result?.film : undefined
   useEffect(() => {
     let current = true
     const delay = setTimeout(() => {
@@ -165,16 +182,32 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
     select(0)
     setPoints(rooms[to][kind === 'loop' ? 1 : 0])
   }
+  const changeRoom = (to: Interior) => {
+    const draft = drafts.get(to)
+    if (!draft) {
+      preset(to, route)
+      return
+    }
+    setRoom(to)
+    setRoute(draft.route)
+    select(draft.selected)
+    setPoints(draft.points)
+    setSpeed(draft.speed)
+  }
   const point = points[selected]
   if (!point) return null
   const move = (p: Vec) => setPoints(points.map((v, i) => (i === selected ? p : v)))
-  const map = film && <Plan points={points} select={select} selected={selected} film={film} move={move} />
+  const map = film && (
+    <Plan pending={pending} points={points} select={select} selected={selected} film={film} move={move} />
+  )
   return (
     <>
       <Side
         foot={
-          <div role="status" data-indoor={room} class="grid gap-1">
-            {film ? (
+          <div role="status" aria-busy={pending} data-indoor={room} class="grid gap-1">
+            {pending && film ? (
+              t('Calculando…')
+            ) : film ? (
               <>
                 <p class={film.complete ? 'text-ice' : 'text-amber'}>
                   {film.complete
@@ -204,7 +237,7 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
           <h2 class="font-medium">
             {t('Vuelo en interiores')} · {siteName(room)}
           </h2>
-          <Sites value={room} planner indoor={(to) => preset(to, route)} />
+          <Sites value={room} planner indoor={changeRoom} />
           <Segmented
             label={t('Ruta')}
             value={route}
@@ -292,7 +325,7 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
       </Side>
       <div class="relative tight:min-h-[30rem] min-w-0 flex-1 bg-night">
         {film?.webgl ? (
-          <Forecast site={site} indoor={film} timedLoss={false}>
+          <Forecast site={site} indoor={film} pending={pending} timedLoss={false}>
             {map}
           </Forecast>
         ) : (

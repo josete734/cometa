@@ -1489,6 +1489,7 @@ impl Sim {
             return;
         }
         self.flight_s += h;
+        self.update_wind_shadow();
         self.tick_gimbal(h, i);
         self.safety(cfg, i, notes);
         let thr = self.throttle_stick(cfg, i);

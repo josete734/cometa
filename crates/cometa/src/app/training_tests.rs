@@ -1245,6 +1245,30 @@ fn export_simulator_fields_for_autopilot() {
 }
 
 #[test]
+fn assisted_rehearsals_include_terrain_lift_on_all_new_landscapes() {
+    let mut app = isolated_app();
+    app.show_tab(Tab::Autopilot);
+    for (site, task) in Landscape::NEW
+        .into_iter()
+        .zip(["orbit", "follow", "search"])
+    {
+        app.change_site(site);
+        app.demo_wind[0] = true;
+        ask(&mut app, "pilot.task", json!({"to":task}));
+        let film = preview(&app, false).unwrap();
+        assert_eq!(film["complete"], true, "{site:?}");
+        assert!(
+            film["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["air"][2].as_f64().unwrap().abs() > 1e-6),
+            "{site:?}"
+        );
+    }
+}
+
+#[test]
 fn changing_sites_discards_the_old_flight_and_rehearses_in_the_new_world() {
     let (mut app, _dir) = demo_app("landscape-change");
     for site in Landscape::NEW {

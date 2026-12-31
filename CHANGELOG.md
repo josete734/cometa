@@ -4,26 +4,24 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ## [2.4.0] — 2026-12-31
 
-### Autopilot indoors · Autopilot en interiores
+### Autopilot indoors and three new landscapes
 
 [Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip)
 
 - **Autopilot (F10)**. Plot up to eight waypoints, change speed and height, and check clearance along an assisted flight in a separate simulator. Jump to the closest pass in the 3D rehearsal. No commands go to an aircraft.
-- **Autopilot (F10)**. Traza hasta ocho puntos, cambia velocidad y altura y comprueba el margen durante el vuelo asistido en una copia del simulador. Salta al paso más estrecho en el ensayo 3D. No se envían órdenes a ninguna aeronave.
-
 - **Indoor flight**. Fly through a furnished loft, a museum and a garage. Listen for changes in echo and impact sound. Nearby objects blur as the camera moves past them.
-- **Vuelo en interiores**. Recorre un loft amueblado, un museo y un garaje. Cambian el eco de cada sala y el sonido de los golpes. Al pasar junto a un objeto, la cámara desenfoca más los detalles cercanos.
-
 - **Simulator**. Fly three original offline landscapes with local charts, terrain shadows and an adaptive 4K option. Rehearse a virtual Autopilot route in 3D before starting it.
-- **Simulador**. Vuela en tres escenarios originales sin conexión, con mapas locales, sombras del terreno y una opción de 4K adaptativo. Ensaya una ruta virtual de Autopilot en 3D antes de iniciarla.
-
 - **Weather and terrain**. Compare sun, clouds, fog and rain at the same instant in a rehearsal. Local slopes affect wind, gusts and rotor sound in the three new landscapes.
-- **Tiempo y relieve**. Compara sol, nubes, niebla y lluvia en el mismo instante del ensayo. Las laderas influyen en el viento, las rachas y el sonido de los motores en los tres escenarios nuevos.
-
 - **Focus changes**. The assistant releases the microphone on loss of focus or pointer capture. 3D rehearsals pause when you switch windows.
-- **Cambio de ventana**. El asistente suelta el micrófono si pierde el foco o la captura del puntero. Los ensayos 3D se pausan al cambiar de ventana.
-
 - **Limitations**. Simulator results are unverified in flight. The previously reported Neo “Send queue full” interruption remains under investigation.
+
+### Autopilot en interiores y tres paisajes nuevos
+
+- **Autopilot (F10)**. Traza hasta ocho puntos, cambia velocidad y altura y comprueba el margen durante el vuelo asistido en una copia del simulador. Salta al paso más estrecho en el ensayo 3D. No se envían órdenes a ninguna aeronave.
+- **Vuelo en interiores**. Recorre un loft amueblado, un museo y un garaje. Cambian el eco de cada sala y el sonido de los golpes. Al pasar junto a un objeto, la cámara desenfoca más los detalles cercanos.
+- **Simulador**. Vuela en tres escenarios originales sin conexión, con mapas locales, sombras del terreno y una opción de 4K adaptativo. Ensaya una ruta virtual de Autopilot en 3D antes de iniciarla.
+- **Tiempo y relieve**. Compara sol, nubes, niebla y lluvia en el mismo instante del ensayo. Las laderas influyen en el viento, las rachas y el sonido de los motores en los tres escenarios nuevos.
+- **Cambio de ventana**. El asistente suelta el micrófono si pierde el foco o la captura del puntero. Los ensayos 3D se pausan al cambiar de ventana.
 - **Límites**. Sin pruebas de vuelo real. Sigue en investigación la interrupción del control del Neo con el aviso «Cola de envío llena».
 
 ## [2.3.2] — 2026-12-31

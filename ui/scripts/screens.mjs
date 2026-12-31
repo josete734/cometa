@@ -226,6 +226,7 @@ const SCREENS = [
   'linked,elrs,noimage&page=settings&at=stream',
   'flying,maps&page=autopilot',
   'flying,maps,offline&page=autopilot',
+  'flying,maps,offline,indoorplan&page=autopilot',
   'flying,maps,astray&page=autopilot',
   'flying,maps,search&page=autopilot',
   'flying,maps,search,windtrial&page=autopilot',
@@ -340,6 +341,24 @@ async function look(screen, size) {
   try {
     await page.ask('Page.navigate', { url: `${base}?mock=${screen}` })
     await page.run(READY)
+    if (screen.includes(',indoorplan')) {
+      await page.run(`(async()=>{
+        const bridge=await import('/src/bridge/client.ts')
+        const line=Array.from({length:8},(_,i)=>[0,i+1,1.2])
+        const rooms={selected:'room',room:[line,line]}
+        bridge.setStandIn((name,payload)=>{
+          if(name!=='pilot.indoor')throw Error('Unexpected indoor command '+name)
+          return {site:'woods',interior:'room',samples:[{t:0,drone:[0,0,1.2]},{t:80,drone:line[7]}],webgl:true,
+            end:'clearance',complete:false,reached:7,nearest:0.08,closest:80,solids:[],distance:25}
+        })
+        bridge.setSlice('pilot',{...bridge.slice('pilot').peek(),site:'woods',rooms})
+        const end=performance.now()+4000
+        while(!document.querySelector('[data-indoor="room"]')?.textContent.includes('7/8')){
+          if(performance.now()>end)throw Error('Indoor editor did not open')
+          await new Promise(resolve=>setTimeout(resolve,30))
+        }
+      })()`)
+    }
     if (screen === 'ground,chat,provider,voice&page=assistant') {
       await page.run(`(async()=>{
         const bridge=await import('/src/bridge/client.ts')

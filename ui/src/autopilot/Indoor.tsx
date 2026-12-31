@@ -31,11 +31,13 @@ const axes = [
 function Plan({
   points,
   selected,
+  select,
   film,
   move,
 }: {
   points: Vec[]
   selected: number
+  select: (i: number) => void
   film: Run
   move: (p: Vec) => void
 }) {
@@ -56,6 +58,11 @@ function Plan({
           if (!matrix) return
           const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
           if (Math.abs(x) > 6 || y < -12 || y > 4) return
+          const target = points.findIndex((p) => Math.hypot(p[0] - x, p[1] + y) <= 0.4)
+          if (target >= 0 && target !== selected) {
+            select(target)
+            return
+          }
           move([
             Math.max(-5.7, Math.min(5.7, Math.round(x * 20) / 20)),
             Math.max(-3.7, Math.min(11.7, -Math.round(y * 20) / 20)),
@@ -161,7 +168,7 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
   const point = points[selected]
   if (!point) return null
   const move = (p: Vec) => setPoints(points.map((v, i) => (i === selected ? p : v)))
-  const map = film && <Plan points={points} selected={selected} film={film} move={move} />
+  const map = film && <Plan points={points} select={select} selected={selected} film={film} move={move} />
   return (
     <>
       <Side
@@ -192,7 +199,7 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
           </div>
         }
       >
-        <div class="grid gap-3 p-5 compact:p-4">
+        <div class="grid gap-2 p-4 compact:p-3">
           <Button onClick={back}>{t('Exteriores')}</Button>
           <h2 class="font-medium">
             {t('Vuelo en interiores')} · {siteName(room)}
@@ -247,7 +254,7 @@ export function Indoor({ rooms, site, back }: { rooms: IndoorRoutes; site: Site;
               </div>
             )
           })}
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-1">
             <Button
               class="px-1! text-sm"
               disabled={points.length >= 8}

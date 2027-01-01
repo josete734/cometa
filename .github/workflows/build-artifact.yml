@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'cometa-stable.zip'
-          Invoke-WebRequest 'https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Windows-x64.zip' -OutFile $previous
+          Invoke-WebRequest 'https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-Windows-x64.zip' -OutFile $previous
           python scripts/windows-portable.py --check-upgrade-from $previous
 
       - name: Compilar el instalador por usuario con Inno Setup x64

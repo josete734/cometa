@@ -202,7 +202,13 @@ El banco `cometa --firefight` ejecuta 5 casos (ENLACE, BATERÍA, MANDO, VÍDEO, 
 
 Esta sección resume solo lo que está en el código. El detalle byte a byte está en los comentarios de `duml.rs`, `swudp.rs`, `flight.rs` y `ble.rs`.
 
-**SWUDP** (`swudp.rs`). UDP al puerto 9003 del dron. Cabecera de 8 bytes little-endian: longitud con el bit `0x8000`, id de sesión aleatorio, número de secuencia (paso +8 en los tipos `0x02`, `0x03` y `0x05`), tipo de paquete y un XOR de los 7 primeros bytes. Tipos: `0x00` SYN, `0x01` STAT/telemetría, `0x02` vídeo, `0x03` datos, `0x04` ACK, `0x05` comando, `0x06` ACK alterno. Ventana de 48 unidades de secuencia (6 paquetes con paso +8), máximo 256 entradas retenidas sin ACK, retransmisión comprobada cada 25 ms.
+**SWUDP** (`swudp.rs`). UDP al puerto 9003 del dron. Cabecera de 8 bytes little-endian: longitud con el bit `0x8000`, id de sesión aleatorio, número de secuencia (paso +8 en los tipos `0x02`, `0x03` y `0x05`), tipo de paquete y un XOR de los 7 primeros bytes. Tipos: `0x00` SYN, `0x01` STAT/telemetría, `0x02` vídeo, `0x03` datos, `0x04` ACK, `0x05` comando, `0x06` ACK alterno. Se permite enviar si la distancia al siguiente número esperado por el dron es como máximo 48, con paso de 8 y aritmética de 16 bits. Se conservan hasta 256 entradas para retransmisión y se comprueba el progreso cada 25 ms.
+
+**Prioridad del control del Neo.** El bucle atiende las palancas y el teclado a 20 Hz antes del mantenimiento periódico. Reserva tres huecos para las próximas muestras. Entre los mensajes de presencia, cámara, modo y autoridad, elige el más atrasado y deja al menos 8 ms hasta el siguiente. Las tres tramas de cámara rotan cada 110 ms. Tras una pausa se omiten los periodos vencidos. Las peticiones de imagen de referencia se agrupan en una sola mientras falta sitio. Los ACK de vídeo usan otra vía y continúan durante el atasco.
+
+**Recuperación de la cola.** Solo el avance de una confirmación válida del Neo (STAT) libera espacio. Cuando quedan tres huecos o menos, o durante la recuperación, Cometa puede adelantar el primer reintento a los 50 ms si otro STAT sigue indicando el mismo paquete pendiente. Si se pierde otra vez, el bucle espera los 300 ms habituales para repetirlo. La retransmisión de una orden de dirección lleva los ejes en neutro.
+
+Cuando la cola rechaza una muestra de control, Cometa marca el final del bloque que ya ha enviado. Mientras el receptor termina de confirmar ese bloque, el motor lee las entradas, evalúa las protecciones y mantiene el envío de órdenes de aterrizaje. Aplaza las nuevas muestras periódicas para evitar rellenar cada hueco que se libera. Si había teclas de vuelo pulsadas, hay que soltarlas antes de volver a dar la orden.
 
 **DUML v1** (`duml.rs`). Comienza con `0x55`. Los bytes 1 y 2 llevan versión y longitud (`(versión << 10) | longitud`, con longitud = 13 + payload). Sigue un CRC-8 (polinomio reflejado `0x8C`, semilla `0x77`), emisor, receptor, secuencia, tipo de comando, `cmd_set`, `cmd_id`, payload y un CRC-16 final (polinomio reflejado `0x8408`, semilla `0x3692`). Las tablas de CRC se generan en `const fn`.
 
@@ -221,7 +227,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | Ubicación | Contenido |
 |---|---|
 | Tests unitarios en `src/` | Concentrados en `drivers/neo.rs`, `wifi.rs`, `flight.rs`, `detect.rs`, `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` y `format.rs` en `cometa` |
-| `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
+| `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (5) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
 | `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado con un par de sockets en Unix y TCP local en Windows |

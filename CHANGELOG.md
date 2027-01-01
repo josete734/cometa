@@ -2,6 +2,11 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.4.0.
 
+**Unreleased · Pendiente de publicación**
+
+- **DJI Neo**. Keyboard and gamepad input now take priority over periodic camera and link traffic. Cometa retries a missing direction in neutral sooner when the drone keeps reporting a gap. Verified with a simulated receiver over local UDP.
+- **DJI Neo**. El teclado y el mando tienen prioridad sobre el mantenimiento periódico de la cámara y el enlace. Si el dron sigue indicando que le falta una orden de dirección, Cometa adelanta su reenvío en neutro. Comprobado con un receptor simulado por UDP local.
+
 ## [2.4.0] — 2026-12-31
 
 ### Autopilot indoors and three new landscapes

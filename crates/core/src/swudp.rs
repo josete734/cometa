@@ -38,9 +38,8 @@ const HELLO_TAIL: &str =
 pub const HELLO_CAPTURED: &str =
     "30804d6e00000093687264006400c005140000640000019001c005140000640014006400c00514000064000101040102";
 
-/// Tras un reenvío que hace avanzar la ventana del dron, el hueco siguiente de la
-/// misma ráfaga se reenvía a los 50 ms en vez de esperar otro umbral completo.
-const RTX_CHAIN_S: f64 = 0.05;
+/// First repair under pressure or the next gap in a burst of losses.
+const RTX_FAST_S: f64 = 0.05;
 
 fn hex_bytes(h: &str) -> Vec<u8> {
     (0..h.len())
@@ -213,6 +212,7 @@ pub struct Link {
     pub stat_len_max: usize,
     pub stat_gap_max: f64,
     stat_at: Option<Instant>,
+    recovery_end: Option<u16>,
 
     next_seen: Option<u16>,
     next_since: Option<Instant>,
@@ -279,6 +279,7 @@ impl Link {
             stat_len_max: 0,
             stat_gap_max: 0.0,
             stat_at: None,
+            recovery_end: None,
             next_seen: None,
             next_since: None,
             rtx_chain: false,
@@ -394,6 +395,7 @@ impl Link {
         self.ack_telemetry = 0;
         self.progress_at = None;
         self.stat_at = None;
+        self.recovery_end = None;
         self.stat_gap_max = 0.;
         self.next_seen = None;
         self.next_since = None;
@@ -480,6 +482,19 @@ impl Link {
         }) {
             if end != self.drone_next {
                 self.progress_at = Some(now);
+                // Safety commands may have gone out since the first rejection.
+                // A cumulative ACK can therefore pass the recovery boundary.
+                if self.recovery_end.is_some_and(|target| {
+                    target.wrapping_sub(self.drone_next) <= end.wrapping_sub(self.drone_next)
+                }) {
+                    self.recovery_end = None;
+                }
+                // A fully drained window ends the loss burst, even if a new
+                // sample is sent before the next retry poll.
+                if end == self.seq {
+                    self.rtx_chain = false;
+                    self.rtx_fast = false;
+                }
             }
             let delta = start.wrapping_sub(self.send_start);
             if delta > 0 && delta < 0x8000 {
@@ -543,6 +558,23 @@ impl Link {
         self.seq.wrapping_sub(self.drone_next)
     }
 
+    /// After an actual control rejection, finish repairing the packets already
+    /// in flight. Otherwise each partial ACK admits one more out-of-order
+    /// sample and a receiver without a reorder buffer can stay full forever.
+    pub(crate) fn begin_control_recovery(&mut self) {
+        self.recovery_end.get_or_insert(self.seq);
+    }
+
+    pub(crate) fn recovering_control(&self) -> bool {
+        self.recovery_end.is_some()
+    }
+
+    /// Keep three more 20 Hz samples admissible after a maintenance send.
+    /// WINDOW is inclusive and type-5 sequence numbers advance by eight.
+    pub(crate) fn has_maintenance_room(&self) -> bool {
+        !self.recovering_control() && self.ahead() <= Self::WINDOW - 3 * 8
+    }
+
     /// Reenvía el type-5 perdido más viejo si la ventana RX del dron se atasca.
     pub fn retransmit_if_stuck(&mut self, stuck: f64) -> bool {
         if self.sock.is_none() {
@@ -552,15 +584,20 @@ impl Link {
         if self.drone_next != self.next_seen.unwrap_or(self.drone_next.wrapping_add(1)) {
             self.next_seen = Some(self.drone_next);
             self.next_since = Some(now);
-            // Solo acelera el hueco que destapa un reenvío; si el reenvío se pierde,
-            // el mismo paquete vuelve a esperar el umbral normal (sin tormenta).
+            // An advancing retry can expose a second gap in the same burst.
             self.rtx_fast = self.rtx_chain && self.ahead() > 0 && self.ahead() <= 0x8000;
             self.rtx_chain = false;
             return false;
         }
         let since = self.next_since.unwrap_or(now);
-        let threshold = if self.rtx_fast {
-            stuck.min(RTX_CHAIN_S)
+        // While short of room or draining a full window, allow one early
+        // repair if a fresh, validated STAT still expects this sequence.
+        // Video alone is not evidence of an uplink gap.
+        let early_repair = !self.rtx_chain
+            && !self.has_maintenance_room()
+            && self.stat_at.is_some_and(|at| at > since);
+        let threshold = if self.rtx_fast || early_repair {
+            stuck.min(RTX_FAST_S)
         } else {
             stuck
         };
@@ -1065,6 +1102,61 @@ mod tests {
         assert_eq!(link.pop_rx(), Some(stat));
         assert_eq!(link.ack_telemetry, 0x28);
         assert!(link.last_rx_at.is_some());
+    }
+
+    #[test]
+    fn neo_uplink_repairs_a_confirmed_gap_once_before_exhausting_control_room() {
+        let rx = UdpSocket::bind("127.0.0.1:0").unwrap();
+        rx.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut link = Link::new(
+            "127.0.0.1",
+            rx.local_addr().unwrap().port(),
+            Some(0x4444),
+            Some(0xfff0),
+            None,
+        );
+        link.attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
+        let mut stat = udp_header(34, link.session, 0x40, T_STAT).to_vec();
+        stat.resize(34, 0);
+        stat[24..26].copy_from_slice(&0xfff0u16.to_le_bytes());
+        stat[26..28].copy_from_slice(&0xfff8u16.to_le_bytes());
+        link.note(&stat);
+        let first = link.send_sample(b"right", b"idle").unwrap();
+        assert!(!link.retransmit_if_stuck(0.3));
+        link.next_since = Some(Instant::now() - Duration::from_millis(80));
+        link.stat_at = Some(Instant::now() - Duration::from_secs(1));
+        for _ in 0..3 {
+            link.send(b"later", false).unwrap();
+        }
+        assert_eq!(link.ahead(), 32);
+        let mut video = udp_header(64, link.session, 8, T_VIDEO).to_vec();
+        video.resize(64, 0);
+        link.note(&video);
+        assert!(!link.retransmit_if_stuck(0.3));
+        link.note(&stat);
+        assert!(link.retransmit_if_stuck(0.3));
+        let mut buf = [0; 128];
+        for _ in 0..4 {
+            rx.recv(&mut buf).unwrap();
+        }
+        let n = rx.recv(&mut buf).unwrap();
+        assert_eq!(parse_datagram(&buf[..n]).unwrap().seq, first);
+        assert_eq!(&buf[20..n], b"idle");
+        assert_eq!(link.ahead(), 32);
+        link.next_since = Some(Instant::now() - Duration::from_millis(80));
+        link.note(&stat);
+        assert!(!link.retransmit_if_stuck(0.3));
+        assert_eq!(link.retransmits, 1);
+        assert_eq!(link.neutral_retries, 1);
+        // Only a valid cumulative STAT frees slots, even across a wrap.
+        stat[24..26].copy_from_slice(&link.seq.wrapping_sub(8).to_le_bytes());
+        stat[26..28].copy_from_slice(&link.seq.to_le_bytes());
+        link.note(&stat);
+        assert_eq!(link.ahead(), 0);
+        link.send(b"new", false).unwrap();
+        assert!(!link.retransmit_if_stuck(0.3));
+        link.next_since = Some(Instant::now() - Duration::from_millis(80));
+        assert!(!link.retransmit_if_stuck(0.3));
     }
 
     #[test]

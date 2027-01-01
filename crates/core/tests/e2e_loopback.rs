@@ -2,11 +2,12 @@
 //!   1. Vuelo completo + vídeo HEVC libx265 en vivo + FFmpeg decode + foto nativa + REC .hevc
 //!      + remux .mp4 + telemetría CSV 5 Hz + captura .pcap + aterrizaje por throttle mínimo
 //!      + invariante de seguridad: jamás se envía 0x02/0xB3 (NORMAL_LANDING).
-//!   2. Ventana RX del dron congelada: keyframe crítico en ventana llena mantiene los ACKs
+//!   2. Ventana RX del dron congelada: keyframe manual en ventana llena mantiene los ACKs
 //!      de vídeo a ~30 Hz (sin bloqueo) y recupera sticks y keyframe al descongelar.
 //!   3. Amnesia de sesión SWUDP del dron: auto-resync (>6 s de silencio) renegocia sesión,
 //!      reenvía INIT + enganche WLM y recupera control_ready y sticks a 20 Hz.
 //!   4. Lista de medios QuickTransfer (0x00/0x26 -> state -> proceed -> chunks -> release).
+//!   5. A lost keyboard packet must be repaired in sequence while video continues.
 
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -580,6 +581,120 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
 }
 
 #[test]
+fn neo_uplink_lost_keyboard_packet_needs_neutral_repair_with_live_video() {
+    let dir = tmp_dir("keyboard-loss");
+    let drone = UdpSocket::bind("127.0.0.1:0").unwrap();
+    drone
+        .set_read_timeout(Some(Duration::from_millis(5)))
+        .unwrap();
+    let mut cfg = SessionConfig::new(Arc::new(LogSink::new(&dir)), Arc::new(NullSticks));
+    cfg.ip = "127.0.0.1".into();
+    cfg.port = drone.local_addr().unwrap().port();
+    cfg.dry = false;
+    cfg.method = "udp".into();
+    cfg.settings.input_source = cometa_core::settings::InputSource::Keyboard;
+    let mut session = Session::new(cfg);
+    let shared = session.shared();
+    session.start();
+
+    let mut peer = None;
+    let mut id = 0;
+    let mut next = 0u16;
+    let mut buffered = std::collections::HashSet::new();
+    let mut lost = None;
+    let mut repaired = false;
+    let mut opposite = false;
+    let mut video_acks = 0;
+    let mut video_seq = 0;
+    let mut frame = 0u8;
+    let mut buf = [0; 4096];
+    let start = Instant::now();
+    let mut beacon = start;
+    let mut baseline = None;
+    while start.elapsed() < Duration::from_secs(8) && !opposite {
+        let snap = session.snapshot();
+        if snap.control_ready() && !snap.awaiting_neutral && baseline.is_none() {
+            baseline = snap.control_tx.map(|tx| tx.dropped);
+        }
+        let roll = if baseline.is_none() {
+            0.
+        } else if lost.is_none() {
+            1.
+        } else {
+            -1.
+        };
+        shared.keyboard.set([0., 0., roll, 0., 0.]);
+        if let Ok((n, from)) = drone.recv_from(&mut buf) {
+            let d = &buf[..n];
+            match d[6] {
+                T_SYN => {
+                    if peer.is_none() {
+                        id = u16::from_le_bytes([d[2], d[3]]);
+                        next = u16::from_le_bytes([d[8], d[9]]).wrapping_add(8);
+                        peer = Some(from);
+                    }
+                    let mut ack = udp_header(9, id, 0, T_SYN).to_vec();
+                    ack.push(1);
+                    drone.send_to(&ack, from).unwrap();
+                }
+                T_CMD => {
+                    let seq = u16::from_le_bytes([d[4], d[5]]);
+                    let sticks = parse_frames(d, true)
+                        .iter()
+                        .find(|f| (f.cmd_set, f.cmd_id) == (0x01, 0x0a))
+                        .and_then(|f| unpack_stick_channels(&f.payload));
+                    if lost.is_none() && sticks.is_some_and(|c| c[0] > CH_CENTER) {
+                        lost = Some(seq);
+                        continue;
+                    }
+                    if lost == Some(seq) {
+                        assert_eq!(sticks, Some([CH_CENTER; 4]));
+                        repaired = true;
+                    } else if repaired && sticks.is_some_and(|c| c[0] < CH_CENTER) {
+                        opposite = true;
+                    }
+                    // Cumulative ACK only. Never advance past the missing packet.
+                    if seq.wrapping_sub(next) <= 48 {
+                        buffered.insert(seq);
+                        while buffered.remove(&next) {
+                            next = next.wrapping_add(8);
+                        }
+                    }
+                }
+                T_ACK if lost.is_some() && !repaired => video_acks += 1,
+                _ => {}
+            }
+        }
+        if let Some(to) = peer.filter(|_| Instant::now() >= beacon) {
+            beacon = Instant::now() + Duration::from_millis(25);
+            let stat = build_stat_beacon_packet(id, next.wrapping_sub(8), next, false, 0, 90);
+            drone.send_to(&stat, to).unwrap();
+            frame = frame.wrapping_add(1);
+            for packet in packetize_video_au(id, frame, &mut video_seq, &[0, 0, 1, 2, 1, 0x80]) {
+                drone.send_to(&packet, to).unwrap();
+            }
+        }
+    }
+    let snap = session.snapshot();
+    session.stop();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        lost.is_some(),
+        "no right roll sent: stage={:?} neutral={} channels={:?} tx={:?}",
+        snap.stage,
+        snap.awaiting_neutral,
+        snap.last_sticks,
+        snap.control_tx
+    );
+    assert!(video_acks > 0 && snap.video_packets > 0);
+    assert!(repaired, "the receiver is still waiting for {lost:?}");
+    assert!(opposite, "the fresh left roll did not arrive");
+    let tx = snap.control_tx.unwrap();
+    assert_eq!(Some(tx.dropped), baseline);
+    assert!(!tx.await_release);
+}
+
+#[test]
 fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
     let dir = tmp_dir("frozen-window");
     let drone = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -606,9 +721,7 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
         let mut client: Option<SocketAddr> = None;
         let mut win_start = 0u16;
         let mut win_end = 0u16;
-        // Último seq recibido por el dron (aunque la ventana esté congelada): un Neo
-        // real lo recuerda y al descongelar reporta la ventana del último recibido.
-        let mut last_rx_seq = 0u16;
+        let mut received_pending_keyframe = false;
         let mut last_beacon = Instant::now() - Duration::from_secs(1);
         let mut last_video = Instant::now() - Duration::from_secs(1);
         let mut vid_seq = 0u16;
@@ -626,10 +739,11 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
                 if d.len() < 8 {
                     continue;
                 }
-                session = u16::from_le_bytes([d[2], d[3]]);
+                let packet_session = u16::from_le_bytes([d[2], d[3]]);
                 match d[6] {
                     T_SYN => {
-                        if n >= 10 {
+                        if n >= 10 && packet_session != session {
+                            session = packet_session;
                             win_start = u16::from_le_bytes([d[8], d[9]]);
                             win_end = win_start.wrapping_add(8);
                         }
@@ -639,19 +753,19 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
                     }
                     T_CMD => {
                         let seq = u16::from_le_bytes([d[4], d[5]]);
-                        last_rx_seq = seq;
-                        if !freeze2.load(Ordering::SeqCst) {
-                            win_start = seq;
-                            win_end = win_start.wrapping_add(8);
+                        // This receiver discards packets during the outage
+                        // and accepts only the next sequence after recovery.
+                        if freeze2.load(Ordering::SeqCst) || seq != win_end {
+                            continue;
                         }
+                        win_start = seq;
+                        win_end = seq.wrapping_add(8);
                         for f in parse_frames(d, true) {
                             if f.cmd_set == 0x18 && f.cmd_id == 0x47 {
                                 kf2.fetch_add(1, Ordering::SeqCst);
+                                received_pending_keyframe = thawed2.load(Ordering::SeqCst);
                             }
-                            if f.cmd_set == 0x01
-                                && f.cmd_id == 0x0A
-                                && thawed2.load(Ordering::SeqCst)
-                            {
+                            if f.cmd_set == 0x01 && f.cmd_id == 0x0A && received_pending_keyframe {
                                 sticks_thaw2.fetch_add(1, Ordering::SeqCst);
                             }
                         }
@@ -665,17 +779,7 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
             if let Some(peer) = client {
                 if session != 0 && last_beacon.elapsed() >= Duration::from_millis(80) {
                     last_beacon = Instant::now();
-                    let (ws, we) = if freeze2.load(Ordering::SeqCst) {
-                        // Ventana llena: send_end == send_start.
-                        (win_start, win_start)
-                    } else if thawed2.load(Ordering::SeqCst) {
-                        // Tras descongelar, el dron reporta la ventana del último seq
-                        // que recibió durante el bloqueo (no rebobina la sesión).
-                        (last_rx_seq, last_rx_seq.wrapping_add(8))
-                    } else {
-                        (win_start, win_end)
-                    };
-                    let pkt = build_stat_beacon_packet(session, ws, we, false, 0, 90);
+                    let pkt = build_stat_beacon_packet(session, win_start, win_end, false, 0, 90);
                     let _ = drone.send_to(&pkt, peer);
                 }
                 if session != 0 && last_video.elapsed() >= Duration::from_millis(33) {
@@ -707,7 +811,7 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
     }
     assert!(session.snapshot().control_ready());
 
-    // Congelar la ventana RX del dron durante 550 ms y pedir un keyframe crítico en medio.
+    // Request a keyframe while the receiver is dropping all uplink commands.
     freeze_window.store(true, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(120));
     ack_times.lock().unwrap().clear();
@@ -715,6 +819,7 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
     session.request_keyframe();
     std::thread::sleep(Duration::from_millis(450));
 
+    assert!(session.snapshot().control_tx.unwrap().dropped > 0);
     let frozen_acks = ack_times.lock().unwrap().clone();
     assert!(
         frozen_acks.len() >= 8,
@@ -730,9 +835,9 @@ fn e2e_frozen_rx_window_keeps_30hz_video_acks_and_recovers_on_thaw() {
         "bloqueo detectado en el hilo de sesión durante ventana llena: max_gap={max_gap_ms:.1} ms"
     );
 
-    // Descongelar: el reintento de keyframe (100 ms) y los sticks a 20 Hz deben salir solos.
-    freeze_window.store(false, Ordering::SeqCst);
+    // Wait for in-order delivery of both the pending request and fresh controls.
     thawed.store(true, Ordering::SeqCst);
+    freeze_window.store(false, Ordering::SeqCst);
     let t_rec = Instant::now();
     while t_rec.elapsed() < Duration::from_secs(2) {
         if keyframes_seen.load(Ordering::SeqCst) > kf_before

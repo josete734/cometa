@@ -11,8 +11,8 @@
 //!   2. INIT de 8 tramas (critical)
 //!   3. Serial real de 20 B -> enganche 0x51/02+06+08 (en frío: negociación paso a paso)
 //!   4. Lazo: pump RX -> vídeo/OSD/Batt/Gimbal/Home/FC, ACK type-4 30 Hz, HELLO 2 Hz,
-//!      presencia 0x51/0x13 5 Hz, CAM keepalive 3 Hz, modo Manual 10 Hz, GPS 1 Hz,
-//!      sticks Modo 2 20 Hz con timestamp ms real y aterrizaje seguro por throttle mínimo.
+//!      20 Hz controls before maintenance (presence 5 Hz, each camera message ~3 Hz,
+//!      Manual mode 10 Hz, authority 1 Hz). Minimum throttle during safe landing.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -1817,6 +1817,65 @@ fn close_off_thread(close: impl FnOnce() + Send + 'static) {
         .spawn(close);
 }
 
+#[derive(Clone, Copy)]
+enum Maintenance {
+    Presence,
+    Camera,
+    Mode,
+    Authority,
+}
+
+impl Maintenance {
+    fn period(self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Presence => 200,
+            Self::Camera => 110, // Rotate D8/E8/EB, each every 330 ms.
+            Self::Mode => 100,
+            Self::Authority => 1000,
+        })
+    }
+}
+
+struct UplinkSchedule {
+    next_stick: Instant,
+    next_gimbal: Instant,
+    next_maintenance: Instant,
+    deadlines: [(Maintenance, Instant); 4],
+    camera: Vec<Vec<u8>>,
+}
+
+impl UplinkSchedule {
+    fn new(now: Instant) -> Self {
+        Self {
+            next_stick: now,
+            next_gimbal: now,
+            next_maintenance: now,
+            deadlines: [
+                (Maintenance::Presence, now),
+                (Maintenance::Camera, now),
+                (Maintenance::Mode, now),
+                (Maintenance::Authority, now),
+            ],
+            camera: cam_keepalive(),
+        }
+    }
+
+    // Serve the oldest deadline first. After a stall, skip missed periods
+    // instead of flushing a backlog in front of the next pilot sample.
+    fn take_due(&mut self, now: Instant) -> Option<Maintenance> {
+        if now < self.next_maintenance {
+            return None;
+        }
+        let (kind, due) = self.deadlines.iter_mut().min_by_key(|(_, due)| *due)?;
+        if now < *due {
+            return None;
+        }
+        *due = now + kind.period();
+        self.next_maintenance = now + Duration::from_millis(8);
+        Some(*kind)
+    }
+}
+
 struct Engine {
     sh: Arc<Shared>,
     stop: Arc<AtomicBool>,
@@ -2639,17 +2698,90 @@ impl Engine {
         }
     }
 
+    fn periodic_uplink(&mut self, now: Instant, schedule: &mut UplinkSchedule) {
+        if now >= schedule.next_stick {
+            let (chans, gimbal_v) = self.safe_controls();
+            self.send_sticks(chans);
+            schedule.next_stick = now + Duration::from_millis(50); // 20 Hz
+
+            if now >= schedule.next_gimbal {
+                let mut gimbal_v = gimbal_v;
+                if gimbal_v.abs() >= 0.08 {
+                    if self.st.gimbal_seek.is_some() {
+                        self.st.gimbal_seek = None;
+                        self.log("[gimbal] seek_cancelled source=pad");
+                    }
+                } else {
+                    gimbal_v = self.gimbal_seek_step(now);
+                }
+                if gimbal_v.abs() >= 0.08 {
+                    // A gimbal stop below must still be attempted under pressure.
+                    if !self.link.has_maintenance_room() {
+                        return;
+                    }
+                    let v_pitch = axis(gimbal_v * 0.5).clamp(CH_MIN, CH_MAX);
+                    let dseq = self.next_dseq();
+                    self.send_wrapped(
+                        &gimbal_control_frame(dseq, v_pitch, CH_CENTER, CH_CENTER),
+                        0xFFFF_FFFF,
+                        false,
+                    );
+                    self.st.gimbal_was_moving = true;
+                    schedule.next_gimbal = now + Duration::from_millis(100); // 10 Hz
+                } else if self.st.gimbal_was_moving {
+                    // Retry a blocked stop at the next control tick.
+                    let dseq = self.next_dseq();
+                    if self
+                        .send_wrapped(
+                            &gimbal_control_frame(dseq, CH_CENTER, CH_CENTER, CH_CENTER),
+                            0xFFFF_FFFF,
+                            false,
+                        )
+                        .is_some()
+                    {
+                        self.st.gimbal_was_moving = false;
+                        schedule.next_gimbal = now + Duration::from_millis(100);
+                    }
+                }
+            }
+        }
+
+        if !self.link.has_maintenance_room() {
+            return;
+        }
+        let Some(kind) = schedule.take_due(now) else {
+            return;
+        };
+        match kind {
+            Maintenance::Presence => {
+                self.send_presence();
+            }
+            Maintenance::Camera => {
+                self.send_wrapped(&schedule.camera[0], 0xFFFF_FFFF, false);
+                schedule.camera.rotate_left(1);
+            }
+            Maintenance::Mode => {
+                let dseq = self.next_dseq();
+                self.send_wrapped(&mode_frame(dseq, MODE_MANUAL), 0xFFFF_FFFF, false);
+            }
+            Maintenance::Authority => {
+                let dseq = self.next_dseq();
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as u32)
+                    .unwrap_or(0);
+                self.link
+                    .send(&authority_frame(dseq, 0x02, 0, 0, ts), false);
+            }
+        }
+    }
+
     fn live_loop(&mut self) {
+        let mut schedule = UplinkSchedule::new(Instant::now());
         let mut engaged_sent = self.st.serial.is_some();
         self.st.last_decoded_ts = Instant::now();
         let mut next_ka = Instant::now();
-        let mut next_sub = Instant::now();
-        let mut next_cam = Instant::now();
         let mut next_ack = Instant::now();
-        let mut next_mode = Instant::now();
-        let mut next_auth = Instant::now();
-        let mut next_stick = Instant::now();
-        let mut next_gimbal = Instant::now();
         let mut next_rtx = Instant::now();
 
         while !self.stop.load(Ordering::Relaxed) {
@@ -2692,74 +2824,7 @@ impl Engine {
                 self.link.keepalive();
                 next_ka = now + Duration::from_millis(500); // 2 Hz
             }
-            if now >= next_sub {
-                self.send_presence();
-                next_sub = now + Duration::from_millis(200); // 5 Hz
-            }
-            if now >= next_cam {
-                for fr in cam_keepalive() {
-                    self.send_wrapped(&fr, 0xFFFF_FFFF, false);
-                }
-                next_cam = now + Duration::from_millis(330); // ~3 Hz
-            }
-            if now >= next_mode {
-                let dseq = self.next_dseq();
-                self.send_wrapped(&mode_frame(dseq, MODE_MANUAL), 0xFFFF_FFFF, false);
-                next_mode = now + Duration::from_millis(100); // 10 Hz
-            }
-            if now >= next_auth {
-                let dseq = self.next_dseq();
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs() as u32)
-                    .unwrap_or(0);
-                self.link
-                    .send(&authority_frame(dseq, 0x02, 0, 0, ts), false);
-                next_auth = now + Duration::from_secs(1); // 1 Hz
-            }
-            if now >= next_stick {
-                let (chans, gimbal_v) = self.safe_controls();
-                self.send_sticks(chans);
-                next_stick = now + Duration::from_millis(50); // 20 Hz
-
-                if now >= next_gimbal {
-                    let mut gimbal_v = gimbal_v;
-                    if gimbal_v.abs() >= 0.08 {
-                        if self.st.gimbal_seek.is_some() {
-                            self.st.gimbal_seek = None;
-                            self.log("[gimbal] seek_cancelled source=pad");
-                        }
-                    } else {
-                        gimbal_v = self.gimbal_seek_step(now);
-                    }
-                    if gimbal_v.abs() >= 0.08 {
-                        let v_pitch = axis(gimbal_v * 0.5).clamp(CH_MIN, CH_MAX);
-                        let dseq = self.next_dseq();
-                        self.send_wrapped(
-                            &gimbal_control_frame(dseq, v_pitch, CH_CENTER, CH_CENTER),
-                            0xFFFF_FFFF,
-                            false,
-                        );
-                        self.st.gimbal_was_moving = true;
-                        next_gimbal = now + Duration::from_millis(100); // 10 Hz
-                    } else if self.st.gimbal_was_moving {
-                        // Con la ventana llena la parada se descarta: reintentar en el
-                        // siguiente tick, o no llega a enviarse nunca.
-                        let dseq = self.next_dseq();
-                        if self
-                            .send_wrapped(
-                                &gimbal_control_frame(dseq, CH_CENTER, CH_CENTER, CH_CENTER),
-                                0xFFFF_FFFF,
-                                false,
-                            )
-                            .is_some()
-                        {
-                            self.st.gimbal_was_moving = false;
-                            next_gimbal = now + Duration::from_millis(100);
-                        }
-                    }
-                }
-            }
+            self.periodic_uplink(now, &mut schedule);
 
             if self.link.drone_next != self.link.seq && now >= next_rtx {
                 self.link.retransmit_if_stuck(0.3);
@@ -3007,6 +3072,13 @@ impl Engine {
     /// Never label requested axes as delivered. One outcome per local attempt,
     /// counted separately from other commands, acknowledgements and retries.
     fn send_sticks(&mut self, chans: [u16; 4]) {
+        if self.link.recovering_control() && !self.st.landing_active {
+            // Keep sampling for safety and release, never enqueue stale input.
+            self.st.last_sticks = NEUTRAL_STICKS;
+            self.st.control_tx.last = StickSend::WindowFull;
+            self.sh.keyboard.sample_neo(&mut self.st.control_tx, true);
+            return;
+        }
         let dseq = self.next_dseq();
         let ms = unix_now_ms();
         let frame = stick_frame(dseq, chans, ms);
@@ -3030,6 +3102,7 @@ impl Engine {
         } else {
             self.st.last_sticks = NEUTRAL_STICKS;
             if self.link.dropped_tx > dropped {
+                self.link.begin_control_recovery();
                 tx.last = StickSend::WindowFull;
                 tx.dropped += 1;
             } else {
@@ -3476,7 +3549,7 @@ impl Engine {
                     }
                 }
                 Action::CrsfEnableThrottle(..) => {}
-                Action::Keyframe => self.request_keyframe(now, "manual", true),
+                Action::Keyframe => self.request_keyframe(now, "manual"),
                 Action::Notice(msg) => {
                     // El snapshot se reconstruye entero cada tick: un aviso
                     // escrito solo en `shared.snapshot` se pierde antes de que
@@ -3525,18 +3598,27 @@ impl Engine {
         0.0
     }
 
-    fn request_keyframe(&mut self, now: Instant, reason: &str, critical: bool) {
-        let retry = self.st.kf_retry_at.is_some();
-        self.st.last_keyframe_req = Some(now);
-        self.st.kf_ssfn = self.st.kf_ssfn.wrapping_add(1);
-        let dseq = self.next_dseq();
-        let sent = self
-            .link
-            .send(&wifi_keyframe_request(dseq, self.st.kf_ssfn), critical);
-        if sent.is_none() {
-            if !retry {
+    fn request_keyframe(&mut self, now: Instant, reason: &str) {
+        // Even a manual IDR must not enter the blocking critical-send path.
+        // Keep only one request pending; the decoder still gets its retry.
+        let room = self.link.has_maintenance_room();
+        let sent = room && {
+            self.st.last_keyframe_req = Some(now);
+            self.st.kf_ssfn = self.st.kf_ssfn.wrapping_add(1);
+            let dseq = self.next_dseq();
+            self.link
+                .send(&wifi_keyframe_request(dseq, self.st.kf_ssfn), false)
+                .is_some()
+        };
+        if !sent {
+            if self.st.kf_retry_at.is_none() {
+                let cause = if room {
+                    "send_error"
+                } else {
+                    "control_reserve"
+                };
                 self.log(&format!(
-                    "[video] keyframe_retry cmd=0x18/0x47 reason={reason} window=full"
+                    "[video] keyframe_retry cmd=0x18/0x47 reason={reason} cause={cause}"
                 ));
             }
             self.st.kf_retry_at = Some(now + Duration::from_secs_f64(KEYFRAME_RETRY_S));
@@ -3590,7 +3672,7 @@ impl Engine {
         // El motor revisa la ventana en cada tick antes de los envíos
         // periódicos. La espera crítica normal (hasta 500 ms) enviaría la
         // orden sin procesar antes la telemetría recibida durante esa espera.
-        if self.link.ahead() > Link::WINDOW {
+        if self.link.recovering_control() || self.link.ahead() > Link::WINDOW {
             return;
         }
         if self.st.next_takeoff.map(|t| now >= t).unwrap_or(true) {
@@ -3863,7 +3945,9 @@ impl Engine {
     }
 
     fn video_keyframe_policy(&mut self, now: Instant) {
-        if self.vs.packets == 0 {
+        // Leave automatic requests pending while the control window is tight.
+        // In particular, do not consume the decoder's one-shot request yet.
+        if !self.link.has_maintenance_room() {
             return;
         }
         if self
@@ -3877,13 +3961,16 @@ impl Engine {
         if let Some(retry) = self.st.kf_retry_at {
             if now >= retry {
                 let reason = self.st.kf_retry_reason.clone();
-                self.request_keyframe(now, &reason, false);
+                self.request_keyframe(now, &reason);
             }
+            return;
+        }
+        if self.vs.packets == 0 {
             return;
         }
         // packets, no kept: sin VPS kept=0 y el primer keyframe tardaba ~23 s en llegar.
         if !self.vs.synced && self.st.last_keyframe_req.is_none() {
-            self.request_keyframe(now, "video_start_no_vps", true);
+            self.request_keyframe(now, "video_start_no_vps");
             return;
         }
         if now.duration_since(self.st.last_decoded_ts).as_secs_f64() > VIDEO_STALL_S
@@ -3899,7 +3986,6 @@ impl Engine {
                     "decode_stall no_frames_s={VIDEO_STALL_S:.0} kept={}",
                     self.vs.kept
                 ),
-                false,
             );
             return;
         }
@@ -3948,7 +4034,7 @@ impl Engine {
         if self.st.kf_loss_times.len() >= KEYFRAME_LOSS_MAX_PER_30S {
             return false;
         }
-        self.request_keyframe(now, reason, false);
+        self.request_keyframe(now, reason);
         self.st.kf_loss_times.push(now);
         true
     }
@@ -5018,6 +5104,166 @@ mod safety_tests {
         chans
     }
 
+    fn acknowledge_uplink(
+        eng: &mut Engine,
+        drone: &UdpSocket,
+        from: std::net::SocketAddr,
+        end: u16,
+    ) {
+        let mut stat = crate::swudp::udp_header(34, eng.link.session, 8, T_STAT).to_vec();
+        stat.resize(34, 0);
+        stat[24..26].copy_from_slice(&end.wrapping_sub(8).to_le_bytes());
+        stat[26..28].copy_from_slice(&end.to_le_bytes());
+        inject(eng, drone, from, &stat);
+    }
+
+    #[test]
+    fn neo_uplink_keyboard_wins_when_all_periodic_deadlines_coincide() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        eng.sh.keyboard.set([0., 0., 1., 0., 0.]);
+        let now = Instant::now();
+        eng.periodic_uplink(now, &mut UplinkSchedule::new(now));
+        let snap = eng.snapshot_now();
+        let tx = snap.control_tx.unwrap();
+        assert_eq!(tx.last, StickSend::Sent);
+        assert!(!tx.await_release);
+        assert_ne!(snap.last_sticks, NEUTRAL_STICKS);
+        receive_stick(&drone, snap.last_sticks);
+    }
+
+    #[test]
+    fn neo_uplink_reserves_three_samples_and_coalesces_manual_video_requests() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        eng.sh.keyboard.set([0., 0., 1., 0., 0.]);
+        let now = Instant::now();
+        let mut schedule = UplinkSchedule::new(now);
+        let mut tick = |eng: &mut Engine, ms| {
+            eng.periodic_uplink(now + Duration::from_millis(ms), &mut schedule);
+        };
+        tick(&mut eng, 0);
+        let right = eng.st.last_sticks;
+        let (from, _) = receive_stick(&drone, right);
+        tick(&mut eng, 10);
+        assert_eq!(drain_sent(&drone).len(), 2);
+        assert_eq!(eng.link.ahead(), 32);
+        for ms in [20, 30, 50, 100, 150] {
+            eng.request_keyframe(now + Duration::from_millis(ms), "manual");
+            eng.sh.keyboard.set([0., 0., 1., 0., 0.]);
+            tick(&mut eng, ms);
+        }
+        for _ in 0..3 {
+            receive_stick(&drone, right);
+        }
+        assert_eq!(eng.link.ahead(), 56);
+        eng.request_keyframe(now + Duration::from_millis(160), "manual");
+        assert_eq!(eng.link.dropped_tx, 0);
+        assert_eq!(eng.link.ahead(), 56);
+        assert_eq!(eng.st.control_tx.sent, 4);
+        assert!(!eng.st.control_tx.await_release);
+        assert!(eng.st.last_keyframe_req.is_none());
+        let retry = eng.st.kf_retry_at.unwrap();
+        let end = eng.link.seq;
+        acknowledge_uplink(&mut eng, &drone, from, end);
+        eng.video_keyframe_policy(retry);
+        eng.video_keyframe_policy(retry);
+        assert_eq!(count_cmd(&drain_sent(&drone), 0x18, 0x47, None), 1);
+        assert!(eng.st.kf_retry_at.is_none());
+    }
+
+    #[test]
+    fn neo_uplink_keeps_all_maintenance_streams_without_catch_up_bursts() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        let now = Instant::now();
+        let mut schedule = UplinkSchedule::new(now);
+        let mut commands = Vec::new();
+        let mut camera = Vec::new();
+        let mut buf = [0; 512];
+        // Two seconds of normal operation followed by a five-second pause.
+        for ms in (0..2000).chain([7000, 7001]) {
+            let tx = eng.link.tx_packets;
+            eng.periodic_uplink(now + Duration::from_millis(ms), &mut schedule);
+            let count = eng.link.tx_packets - tx;
+            assert!(count <= 2);
+            if ms == 7000 {
+                assert_eq!(count, 2);
+            } else if ms == 7001 {
+                assert_eq!(count, 0);
+            }
+            for _ in 0..count {
+                let (len, from) = drone.recv_from(&mut buf).unwrap();
+                let mut cmd = parse_frames(&buf[..len], true).remove(0);
+                if (cmd.cmd_set, cmd.cmd_id) == (0x51, 0x01) {
+                    cmd = parse_frames(&cmd.payload, true).remove(0);
+                }
+                if cmd.cmd_set == 0x02 {
+                    camera.push(cmd.cmd_id);
+                }
+                if ms < 2000 {
+                    commands.push((cmd.cmd_set, cmd.cmd_id));
+                }
+                let end = u16::from_le_bytes([buf[4], buf[5]]).wrapping_add(8);
+                acknowledge_uplink(&mut eng, &drone, from, end);
+            }
+        }
+        let count = |cmd| commands.iter().filter(|&&c| c == cmd).count();
+        assert_eq!(count((0x01, 0x0a)), 40);
+        assert_eq!(count((0x51, 0x13)), 10);
+        assert_eq!(count((0x03, 0xf9)), 20);
+        assert_eq!(count((0x03, 0x20)), 2);
+        assert!(camera.len() >= 18);
+        for (i, id) in camera.into_iter().enumerate() {
+            assert_eq!(id, [0xd8, 0xe8, 0xeb][i % 3]);
+        }
+        assert_eq!(eng.link.dropped_tx, 0);
+    }
+
+    #[test]
+    fn neo_uplink_partial_ack_keeps_old_keys_blocked_but_allows_landing() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        // Start near wrap to exercise cumulative acknowledgements across zero.
+        eng.link = Link::new(
+            "127.0.0.1",
+            drone.local_addr().unwrap().port(),
+            Some(0x4444),
+            Some(0xffe0),
+            None,
+        );
+        eng.link
+            .attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
+        for _ in 0..6 {
+            eng.send_sticks(NEUTRAL_STICKS);
+            receive_stick(&drone, NEUTRAL_STICKS);
+        }
+        let end = eng.link.seq;
+        let right = send_keyboard(&mut eng, 1.);
+        assert_ne!(right, NEUTRAL_STICKS);
+        assert!(eng.link.recovering_control());
+        // Obtain the session address from the outstanding packet's neutral retry.
+        assert!(!eng.link.retransmit_if_stuck(0.));
+        assert!(eng.link.retransmit_if_stuck(0.));
+        let (from, _) = receive_stick(&drone, NEUTRAL_STICKS);
+        acknowledge_uplink(&mut eng, &drone, from, end.wrapping_sub(8));
+        assert!(!eng.link.has_maintenance_room());
+        assert_eq!(send_keyboard(&mut eng, 1.), NEUTRAL_STICKS);
+        assert_eq!(eng.link.seq, end);
+        assert_eq!(eng.st.control_tx.last, StickSend::WindowFull);
+        eng.st.landing_active = true;
+        eng.send_sticks(THROTTLE_MIN_STICKS);
+        receive_stick(&drone, THROTTLE_MIN_STICKS);
+        eng.st.landing_active = false;
+        let past = end.wrapping_add(8);
+        acknowledge_uplink(&mut eng, &drone, from, past);
+        assert!(!eng.link.recovering_control());
+        assert_eq!(send_keyboard(&mut eng, 1.), NEUTRAL_STICKS);
+        receive_stick(&drone, NEUTRAL_STICKS);
+        eng.sh.keyboard.set([0.; 5]);
+        assert_eq!(send_keyboard(&mut eng, 1.), right);
+        receive_stick(&drone, right);
+    }
+
     #[test]
     fn p0_video_continues_when_control_window_stalls_and_recovers() {
         let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
@@ -5048,11 +5294,7 @@ mod safety_tests {
         assert!(tx.attempted_at >= tx.sent_at && tx.sent_at.is_some());
         assert_eq!(tx.progress_at, None);
         let end = eng.link.seq;
-        let mut stat = crate::swudp::udp_header(34, eng.link.session, 8, T_STAT).to_vec();
-        stat.resize(34, 0);
-        stat[24..26].copy_from_slice(&end.wrapping_sub(8).to_le_bytes());
-        stat[26..28].copy_from_slice(&end.to_le_bytes());
-        inject(&mut eng, &drone, from, &stat);
+        acknowledge_uplink(&mut eng, &drone, from, end);
         assert_eq!(send_keyboard(&mut eng, 1.), NEUTRAL_STICKS);
         receive_stick(&drone, NEUTRAL_STICKS);
         let resumed = eng.snapshot_now().control_tx.unwrap();

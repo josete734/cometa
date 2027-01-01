@@ -11,7 +11,11 @@
 | Derecha, soltar, foco en botón y derecha de nuevo | La segunda pulsación devolvía 0. | El eje de la interfaz sigue la secuencia 1 → 0 → 1. El foco de edición de texto sí inhibe el control. |
 | Salir del menú con la dirección mantenida | La dirección volvía a 1 sin una nueva pulsación. | 1 → 0 → 0 hasta soltar y volver a pulsar. Se cubren también mapa, foco, edición, cambio de mando y pérdida de autoridad. |
 | Entrada del teclado caducada o cambio de fuente | Podía continuar una intención anterior. | Al caducar la muestra de teclado a los 250 ms se invalida la dirección anterior. Dos direcciones opuestas no cuentan como soltar todas las teclas. |
+| Temporizadores del Neo vencidos a la vez | Con un hueco ya ocupado, seis mensajes periódicos agotaban la ventana. La orden de teclado devolvía `WindowFull`. | La primera trama recibida es la orden del piloto. La cámara mantiene las tres tramas por turnos y el mantenimiento deja tres huecos libres. |
+| Se pierde una orden a la derecha con tráfico de vídeo | El receptor local deja de confirmar a partir del paquete perdido, aunque reciba los siguientes. | La misma secuencia se repara en neutro. Llega una nueva orden a la izquierda sin aumentar el contador de descartes del piloto. |
+| Se solicita una imagen de referencia con la ventana ocupada | La petición manual podía esperar hasta medio segundo en el hilo de sesión. | Las peticiones pendientes se agrupan. Las tres muestras siguientes conservan su sitio y el receptor recibe una sola petición al volver a confirmar. |
 | Vídeo entrante mientras se detiene el progreso del envío | Se fuerza la saturación de la cola del emisor local. | Llegan seis paquetes de vídeo sintético. De siete intentos de control, seis salen y uno se descarta. El indicador registra la cola llena. Recuperar el progreso no reactiva la dirección mantenida. |
+| El receptor descarta paquetes fuera de orden y confirma uno por uno | Cada confirmación parcial dejaba entrar otra muestra y la cola volvía a llenarse indefinidamente. | El receptor acepta en orden las retransmisiones, la petición de vídeo pendiente y cuatro muestras posteriores de control. Una confirmación parcial permite enviar el aterrizaje sin recuperar la tecla mantenida. |
 | Indicador de mandos tras un error | El pie trataba la última muestra como un envío válido incluso al rechazarla. | El pie y el visor comparten el motivo. Durante un fallo o una muestra vencida se dejan de dibujar ejes antiguos. Abrir F3 conserva tanto el motivo como el contexto del menú. |
 | Retransmisión pendiente | Una muestra de control anterior podía repetirse después de soltar. | El receptor local recibe una muestra neutra en el reintento. El aterrizaje conserva su contenido. El despegue tiene un tratamiento específico. |
 | Esc y otra tecla en el mismo ciclo | Al cerrar un diálogo con Esc y L, se encolaba también un aterrizaje. | Esc consume la acción de cierre en ambos órdenes. Se comprueban también F, T y Tab en capas distintas. |
@@ -40,6 +44,7 @@ Desde la raíz del proyecto, con las dependencias de desarrollo instaladas, ejec
 cargo test --locked -p cometa --bin cometa -- app::interaction::controls:: app::alerts::
 cargo test --locked -p cometa --bin cometa -- neo_keyboard_takeoff sighting_feedback sightings_require_fresh
 cargo test --locked -p cometa-core --lib -- drivers::neo::tests:: swudp::tests::
+cargo test --locked -p cometa-core neo_uplink_
 cargo test --locked -p cometa-core --test integration e2e_loopback::
 cargo test --locked -p cometa-core --lib -- encounters:: frozen_capture
 cargo test --locked -p cometa --bin cometa -- lessons:: guide_replay:: hiker_uses

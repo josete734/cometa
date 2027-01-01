@@ -6,11 +6,11 @@
 
 Cometa requires **Apple Silicon and macOS 14 or later** (see **Apple menu › About This Mac**). It does not run on Intel Macs. The app is signed with Developer ID, notarized by Apple and includes FFmpeg and ONNX Runtime. You don’t need Rust, Homebrew or Xcode.
 
-1. Download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip) and double-click it if it hasn’t expanded.
+1. Download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip) and double-click it if it hasn’t expanded.
 2. Drag `Cometa.app` to **Applications**, or to `~/Applications` for your account only.
 3. Open it from there. To try it without a drone, pick **Simulator** in **Connection** and press **Fly**. **F9** leaves the simulator. You may need to hold **fn** for the F keys.
 
-**Optional download check.** Save the [SHA-256 file](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip.sha256) next to the ZIP and run `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` there. Keep Gatekeeper enabled.
+**Optional download check.** Save the [SHA-256 file](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip.sha256) next to the ZIP and run `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` there. Keep Gatekeeper enabled.
 
 **Updating.** Updates on Mac are manual. Disconnect, quit Cometa, download the new ZIP from [Releases](https://github.com/josete734/cometa/releases) and replace `Cometa.app` in the same folder. Settings and models stay in `~/.cometa-rs`. The version is shown in **Settings › System**.
 
@@ -28,13 +28,13 @@ You need a native arm64 Terminal, Xcode Command Line Tools, [Homebrew](https://b
 3. In a folder where you can create a checkout, paste the commands together. If one fails, the rest stop.
 
    ```sh
-   git clone --depth 1 --branch v2.4.0 https://github.com/josete734/cometa.git cometa-2.4.0 &&
-   cd cometa-2.4.0 &&
+   git clone --depth 1 --branch v2.4.1 https://github.com/josete734/cometa.git cometa-2.4.1 &&
+   cd cometa-2.4.1 &&
    bash scripts/install-macos.sh &&
    open "$HOME/Applications/Cometa.app"
    ```
 
-   With the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v2.4.0.zip), extract it, open Terminal in that folder and run the last two commands.
+   With the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v2.4.1.zip), extract it, open Terminal in that folder and run the last two commands.
 
 **Finder shortcut.** After steps 1 and 2, open **Install Cometa.command** in the extracted source folder. It checks the tools, builds and shows the app in Finder. If macOS blocks it, use the commands above.
 
@@ -57,11 +57,11 @@ To keep the current app, install a second copy with `COMETA_INSTALL_DIR="$HOME/A
 
 Cometa requiere **Apple Silicon y macOS 14 o posterior** (míralo en **Menú Apple › Acerca de este Mac**). No funciona en Mac con Intel. La aplicación está firmada con Developer ID, notarizada por Apple e incluye FFmpeg y ONNX Runtime. No necesitas Rust, Homebrew ni Xcode.
 
-1. Descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip) y haz doble clic si no se descomprime solo.
+1. Descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip) y haz doble clic si no se descomprime solo.
 2. Arrastra `Cometa.app` a **Aplicaciones**, o a `~/Applications` para instalarla solo en tu usuario.
 3. Ábrela desde allí. Para probarla sin dron, elige **Simulador** en **Conexión** y pulsa **Volar**. **F9** sale del simulador. Puede que las teclas F pidan mantener **fn**.
 
-**Comprobación opcional.** Guarda el [archivo SHA-256](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip.sha256) junto al ZIP y ejecuta allí `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256`. Mantén Gatekeeper activado.
+**Comprobación opcional.** Guarda el [archivo SHA-256](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip.sha256) junto al ZIP y ejecuta allí `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256`. Mantén Gatekeeper activado.
 
 **Actualizar.** En Mac es manual. Desconecta, cierra Cometa, descarga el ZIP nuevo de [GitHub](https://github.com/josete734/cometa/releases) y sustituye `Cometa.app` en la misma carpeta. Los ajustes y modelos se quedan en `~/.cometa-rs`. La versión se ve en **Ajustes › Sistema**.
 
@@ -69,7 +69,7 @@ Cometa requiere **Apple Silicon y macOS 14 o posterior** (míralo en **Menú App
 
 Necesitas un Terminal arm64 nativo, las herramientas de línea de órdenes de Xcode, [Homebrew](https://brew.sh/), Rust estable, Python 3.9 o posterior y FFmpeg 9.1. El instalador necesita Internet y genera una aplicación firmada solo para este Mac. La interfaz ya va compilada en el repositorio: no necesitas Node.
 
-Sigue los tres pasos de [Install from source](#install-from-source): las órdenes son las mismas. Con el [código fuente en ZIP](https://github.com/josete734/cometa/archive/refs/tags/v2.4.0.zip), descomprímelo, abre Terminal en esa carpeta y ejecuta las dos últimas. También puedes abrir **Install Cometa.command** desde Finder; si macOS lo bloquea, usa las órdenes.
+Sigue los tres pasos de [Install from source](#install-from-source): las órdenes son las mismas. Con el [código fuente en ZIP](https://github.com/josete734/cometa/archive/refs/tags/v2.4.1.zip), descomprímelo, abre Terminal en esa carpeta y ejecuta las dos últimas. También puedes abrir **Install Cometa.command** desde Finder; si macOS lo bloquea, usa las órdenes.
 
 El instalador compila con las dependencias fijadas, incluye tus bibliotecas de FFmpeg, comprueba el SHA-256 de ONNX Runtime y prueba la aplicación nueva antes de sustituir la anterior, que guarda en una carpeta `Cometa-backup.*` de `~/Applications`.
 

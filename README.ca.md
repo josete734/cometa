@@ -8,7 +8,7 @@
 
 **Estació de terra de codi obert per a drons, a Windows i a Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Prova’l sense dron](#proval-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -16,13 +16,15 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
+**Cometa 2.4.1.** Al DJI Neo, el teclat i el comandament tenen prioritat sobre els missatges periòdics de la càmera. Si s’omple la cua d’enviament, deixa anar les tecles de vol i torna-les a prémer quan es recuperi l’enllaç. Provat amb un receptor simulat.
+
 **Cometa 2.4.0.** Vola en tres paisatges nous sense connexió. Obre **Autopilot** (F10), traça una ruta en un dels quatre interiors, ajusta l’altura de cada punt i repassa en 3D el pas més estret.
 
 **Novetats de la 2.3.0.** Un simulador amb pes, vent i xocs. Prem **F9** i ets a tres metres sobre un camp amb què pots xocar: el Neo s’inclina, deriva i necessita espai per frenar, el Meteor75 porta quatre motors propis, i hi ha reptes, un taller per volar sota sostre i una vista des de terra. [Tots els canvis](CHANGELOG.md#230--2026-12-26).
 
 ## Prova’l sense dron
 
-1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.4.0/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
+1. Instal·la la [versió per a Windows](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-Setup-x64.exe) o, en un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip) i arrossega `Cometa.app` a **Aplicacions**. [Guia d’instal·lació](docs/instalar.md) (en castellà).
 2. Obre el Cometa. A **Connexió**, tria **Simulador** i prem **Volar**. Funciona sense Internet.
 3. Pilota amb **WASD** i les fletxes, o amb un comandament. **F8** passa al visor a pantalla completa, **C** ensenya el dron des de terra, **Esc** posa la pausa i obre els reptes, i **F9** surt del simulador.
 

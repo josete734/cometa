@@ -1,11 +1,24 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.4.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.4.1.
 
-**Unreleased · Pendiente de publicación**
+## [2.4.1] — 2027-01-01
 
-- **DJI Neo**. Keyboard and gamepad input now take priority over periodic camera and link traffic. Cometa retries a missing direction in neutral sooner when the drone keeps reporting a gap. Verified with a simulated receiver over local UDP.
-- **DJI Neo**. El teclado y el mando tienen prioridad sobre el mantenimiento periódico de la cámara y el enlace. Si el dron sigue indicando que le falta una orden de dirección, Cometa adelanta su reenvío en neutro. Comprobado con un receptor simulado por UDP local.
+### DJI Neo control and send queue recovery
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.4.1/Cometa-macOS-arm64.zip)
+
+- **Keyboard and gamepad.** Flight input now goes first when camera, mode and link messages are due at the same time. Cometa spreads those messages out and reserves room for three more control samples.
+- **Recovery.** When the Neo keeps reporting a missing packet, Cometa can retry it sooner. It resends a missed direction in neutral. If the send queue fills up, Cometa lets the receiver catch up without blocking landing commands. A manual video refresh can wait without holding up flight input.
+- **If you see “Send queue full”.** Release the flight keys. Once the receiver confirms the pending packets, press again to give a new command. Live video alone does not confirm that the aircraft is receiving commands.
+- **Testing.** Reproduced packet loss and a stalled queue with simulated UDP receivers on Windows and macOS. This fix has not been tested in flight.
+
+### Control del DJI Neo y recuperación de la cola de envío
+
+- **Teclado y mando.** Si coinciden varios mensajes de cámara, modo y enlace, Cometa envía primero la orden de vuelo. Reparte esos mensajes en el tiempo y reserva espacio para tres muestras de control más.
+- **Recuperación.** Si el Neo sigue indicando que le falta un paquete, Cometa puede adelantar el reintento. Si era una orden de dirección, la reenvía en neutro. Cuando se llena la cola, deja que el receptor se ponga al día y mantiene el envío de órdenes de aterrizaje. Pedir una imagen nueva de vídeo ya no bloquea la lectura de los mandos.
+- **Si ves «Cola de envío llena».** Suelta las teclas de vuelo. Cuando el receptor confirme los paquetes pendientes, vuelve a pulsarlas para dar una orden nueva. Que siga llegando vídeo no garantiza que el dron reciba las órdenes.
+- **Pruebas.** Reprodujimos la pérdida de paquetes y el bloqueo de la cola con receptores UDP simulados en Windows y macOS. La corrección sigue pendiente de prueba en vuelo.
 
 ## [2.4.0] — 2026-12-31
 

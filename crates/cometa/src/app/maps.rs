@@ -1225,7 +1225,11 @@ fn scenes() -> Vec<CometaApp> {
     quiet.tracker.previous = Some(tests::left_behind());
     let mut full = tests::stocked();
     full.toggle_demo();
-    full.missions.map.enaire.data = Some(Arc::new(tests::zone()));
+    // Keep this contract scene fresh across the 30-day boundary. The
+    // airspace scene covers old data and map export tests use the fixed date.
+    let mut zone = tests::zone();
+    zone.downloaded = chrono::Utc::now().date_naive().to_string();
+    full.missions.map.enaire.data = Some(Arc::new(zone));
     command(
         &mut full,
         "maps.here",
